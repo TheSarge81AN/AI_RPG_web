@@ -1,21 +1,21 @@
-import base64
 import getpass
 import html
 import io
 import json
 import os
 import re
-import secrets
 import sys
 import threading
 import uuid
 import webbrowser
 from contextlib import redirect_stdout
 from datetime import datetime
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 import dnd_fork as game
+import web_auth
 
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -25,29 +25,53 @@ HOST = os.environ.get("HOST", "0.0.0.0" if IS_RENDER else "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8765"))
 WEB_USERNAME = os.environ.get("WEB_USERNAME", "")
 WEB_PASSWORD = os.environ.get("DnD_USER_PASSWORD", "")
-AUTH_ENABLED = bool(WEB_USERNAME and WEB_PASSWORD)
+USERS_FILE = os.path.join(ROOT, "utenti_web.json")
 DB = game.DnDDatabase(game.DB_FILE)
+AUTH_STORE = web_auth.WebAuthStore(game.DB_FILE, USERS_FILE, WEB_USERNAME, WEB_PASSWORD)
 LOCK = threading.Lock()
+ADVENTURE_LOCKS_LOCK = threading.Lock()
+ADVENTURE_LOCKS = {}
 game.migra_json_in_sqlite(DB)
 
 
 def api_key_active():
     key = getattr(game, "API_KEY_ATTIVA", "")
-    if not key:
-        key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not key:
-        key = game.carica_api_key_salvata()
-    return key
+    if key:
+        return key
+    return game.carica_api_key_salvata() or os.environ.get("GEMINI_API_KEY", "").strip()
 
 
-def json_response(handler, status, data):
+def api_key_status():
+    saved_key = game.carica_api_key_salvata()
+    environment_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    active_key = api_key_active()
+    if active_key and active_key == saved_key:
+        source = "file"
+    elif active_key and active_key == environment_key:
+        source = "variabile d'ambiente"
+    elif active_key:
+        source = "argomento o pannello admin"
+    else:
+        source = "non configurata"
+    masked = f"{active_key[:4]}…{active_key[-4:]}" if len(active_key) > 8 else "****" if active_key else ""
+    return {"configured": bool(active_key), "source": source, "masked": masked}
+
+
+def json_response(handler, status, data, headers=None):
     payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(payload)))
     handler.send_header("Cache-Control", "no-store")
+    for name, value in (headers or {}).items():
+        handler.send_header(name, value)
     handler.end_headers()
     handler.wfile.write(payload)
+
+
+def adventure_lock_for(adventure_id):
+    with ADVENTURE_LOCKS_LOCK:
+        return ADVENTURE_LOCKS.setdefault(adventure_id, threading.Lock())
 
 
 def body_json(handler):
@@ -203,42 +227,100 @@ def execute_slash(adventure, party, action):
     return False, ""
 
 
+def perform_action(adventure_id, action, user):
+    with adventure_lock_for(adventure_id):
+        with LOCK:
+            adventure = safe_adventures().get(adventure_id)
+            characters = safe_characters()
+            if adventure:
+                party = get_party(adventure, characters)
+        if not adventure:
+            return 404, {"error": "Avventura non trovata."}
+        if not AUTH_STORE.is_member(user["id"], adventure_id):
+            return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+
+        with LOCK:
+            slash, slash_output = execute_slash(adventure, party, action)
+        if slash:
+            clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)
+            return 200, {"ok": True, "output": clean_output, "adventure": adventure_view(adventure)}
+
+        key = api_key_active()
+        if not key:
+            return 400, {"error": "Chiave Gemini non configurata."}
+
+        st_d = adventure.setdefault("stato_dungeon", {})
+        for warning in game.aggiorna_tempo_e_torce(adventure, party):
+            action += "\n" + warning
+        turn = (len(adventure["storia"]) // 2) + 1
+        encounter = game.verifica_incontro_errante(adventure, turn)
+        if encounter:
+            action += "\n" + encounter
+        if st_d.get("modalita_gioco") == "classica":
+            action += "\n" + "\n".join(game.genera_batteria_dadi(hero["nome"])["testo"] for hero in party)
+        if adventure.get("buio_totale"):
+            action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
+
+        action = f"[{user['username']}] {action}"
+        adventure["storia"].append({"role": "user", "parts": [{"text": action}]})
+        with LOCK:
+            DB.aggiungi_messaggio(adventure_id, "user", action)
+            DB.salva_metadati_avventura(adventure)
+
+        pdf_path = adventure.get("modulo_pdf") if adventure.get("modulo_pdf") and not adventure.get("modulo_testo") else None
+        response = game.chiama_gemini(
+            adventure["storia"], key,
+            game.costruisci_system_prompt(party, adventure),
+            pdf_path=pdf_path,
+            desc_attesa="sta valutando la scena",
+        )
+        adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+        game.aggiorna_party_da_riquadro(party, response)
+        with LOCK:
+            for hero in party:
+                DB.salva_personaggio(hero)
+            DB.aggiungi_messaggio(adventure_id, "model", response)
+            DB.salva_metadati_avventura(adventure)
+        return 200, {"ok": True, "adventure": adventure_view(adventure)}
+
+
 class WebHandler(BaseHTTPRequestHandler):
     server_version = "DndScatolaRossa/1.0"
 
-    def authorized(self):
-        if not AUTH_ENABLED:
-            return True
-        header = self.headers.get("Authorization", "")
-        scheme, separator, encoded = header.partition(" ")
-        if not separator or scheme.lower() != "basic":
-            return False
-        try:
-            credentials = base64.b64decode(encoded, validate=True).decode("utf-8")
-        except (ValueError, UnicodeDecodeError):
-            return False
-        username, separator, password = credentials.partition(":")
-        return bool(
-            separator
-            and secrets.compare_digest(username.encode("utf-8"), WEB_USERNAME.encode("utf-8"))
-            and secrets.compare_digest(password.encode("utf-8"), WEB_PASSWORD.encode("utf-8"))
-        )
+    def session_token(self):
+        cookie = SimpleCookie()
+        cookie.load(self.headers.get("Cookie", ""))
+        morsel = cookie.get("dnd_session")
+        return morsel.value if morsel else ""
+
+    def session_cookie(self, token=""):
+        max_age = web_auth.SESSION_TTL_SECONDS if token else 0
+        secure = "; Secure" if IS_RENDER else ""
+        return f"dnd_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
 
     def require_auth(self):
-        if self.authorized():
+        try:
+            self.current_user = AUTH_STORE.get_user(self.session_token())
+        except (OSError, ValueError) as exc:
+            json_response(self, 500, {"error": str(exc)})
+            return False
+        if self.current_user:
             return True
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="D&D Scatola Rossa", charset="UTF-8"')
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        json_response(self, 401, {"error": "Accedi per continuare."})
+        return False
+
+    def require_admin(self):
+        if not hasattr(self, "current_user") and not self.require_auth():
+            return False
+        if self.current_user.get("is_admin"):
+            return True
+        json_response(self, 403, {"error": "Accesso riservato all'amministratore."})
         return False
 
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/health":
             json_response(self, 200, {"status": "ok"})
-            return
-        if not self.require_auth():
             return
         if path == "/" or path == "/index.html":
             self.send_response(200)
@@ -248,14 +330,42 @@ class WebHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
+        if path == "/api/session":
+            try:
+                user = AUTH_STORE.get_user(self.session_token())
+            except (OSError, ValueError) as exc:
+                json_response(self, 500, {"error": str(exc)})
+                return
+            json_response(self, 200, {"authenticated": bool(user), "user": user})
+            return
+        if path == "/api/admin":
+            if not self.require_admin():
+                return
+            try:
+                json_response(self, 200, {"users": AUTH_STORE.list_users(), "api_key": api_key_status()})
+            except (OSError, ValueError) as exc:
+                json_response(self, 500, {"error": str(exc)})
+            return
+        if not self.require_auth():
+            return
         if path == "/api/state":
             with LOCK:
                 adventures = safe_adventures()
                 characters = safe_characters()
+            owned_names = AUTH_STORE.character_names(self.current_user["id"])
             key = api_key_active()
+            adventure_data = []
+            for adventure in adventures.values():
+                view = adventure_view(adventure)
+                view["joined"] = AUTH_STORE.is_member(self.current_user["id"], adventure["id"])
+                view["can_delete"] = AUTH_STORE.is_adventure_owner(self.current_user["id"], adventure["id"])
+                view["members"] = AUTH_STORE.member_names(adventure["id"])
+                adventure_data.append(view)
             json_response(self, 200, {
-                "adventures": [adventure_view(v) for v in adventures.values()],
+                "user": self.current_user,
+                "adventures": adventure_data,
                 "characters": [character_view(v) for v in characters.values()],
+                "my_characters": [character_view(characters[name]) for name in owned_names if name in characters],
                 "classes": [
                     {"key": k, "nome": v["classe"], "livello_max": v["max_liv"]}
                     for k, v in game.CLASSI_BASE.items()
@@ -268,11 +378,64 @@ class WebHandler(BaseHTTPRequestHandler):
         json_response(self, 404, {"error": "Endpoint non trovato"})
 
     def do_POST(self):
-        if not self.require_auth():
-            return
         path = urlparse(self.path).path
         try:
             data = body_json(self)
+
+            if path == "/api/login":
+                user = AUTH_STORE.authenticate(data.get("username"), data.get("password"))
+                if not user:
+                    json_response(self, 401, {"error": "Nome utente o password non validi."})
+                    return
+                token = AUTH_STORE.create_session(user["id"])
+                json_response(self, 200, {"ok": True, "user": user}, {"Set-Cookie": self.session_cookie(token)})
+                return
+
+            if path == "/api/logout":
+                AUTH_STORE.delete_session(self.session_token())
+                json_response(self, 200, {"ok": True}, {"Set-Cookie": self.session_cookie()})
+                return
+
+            if path.startswith("/api/admin/"):
+                if not self.require_admin():
+                    return
+                if path == "/api/admin/users":
+                    operation = str(data.get("operation", ""))
+                    username = str(data.get("username", "")).strip()
+                    if operation == "create":
+                        AUTH_STORE.add_user(username, data.get("password"))
+                    elif operation == "update":
+                        AUTH_STORE.update_password(username, data.get("password"))
+                    elif operation == "delete":
+                        AUTH_STORE.delete_user(username)
+                    else:
+                        json_response(self, 400, {"error": "Operazione utenti non valida."})
+                        return
+                    json_response(self, 200, {"ok": True, "users": AUTH_STORE.list_users()})
+                    return
+                if path == "/api/admin/api-key":
+                    api_key = str(data.get("api_key", "")).strip()
+                    if len(api_key) > 2048:
+                        json_response(self, 400, {"error": "La chiave API supera la lunghezza consentita."})
+                        return
+                    if api_key:
+                        if not game.salva_api_key(api_key):
+                            json_response(self, 500, {"error": "Impossibile salvare la chiave API sul server."})
+                            return
+                        game.API_KEY_ATTIVA = api_key
+                    else:
+                        if os.path.exists(game.KEY_FILE) and not game.elimina_api_key_salvata():
+                            json_response(self, 500, {"error": "Impossibile rimuovere la chiave API salvata."})
+                            return
+                        game.API_KEY_ATTIVA = os.environ.get("GEMINI_API_KEY", "").strip()
+                    json_response(self, 200, {"ok": True, "api_key": api_key_status()})
+                    return
+                json_response(self, 404, {"error": "Endpoint amministrazione non trovato."})
+                return
+
+            if not self.require_auth():
+                return
+            user = self.current_user
 
             if path == "/api/character":
                 name = str(data.get("nome", "")).strip()
@@ -282,6 +445,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 base = game.CLASSI_BASE.get(class_key, game.CLASSI_BASE["1"])
                 if not name:
                     name = f"{base['classe']} {len(safe_characters()) + 1}"
+                if len(name) > 60:
+                    json_response(self, 400, {"error": "Il nome del personaggio non può superare 60 caratteri."})
+                    return
                 level = max(1, min(level, base["max_liv"]))
                 pf_max = max(1, base["dado_vita"] + game.mod_caratteristica(base["costituzione"]))
                 hero = {
@@ -305,8 +471,43 @@ class WebHandler(BaseHTTPRequestHandler):
                 }
                 game.sincronizza_statistiche_becmi(hero)
                 with LOCK:
+                    if name in safe_characters():
+                        json_response(self, 409, {"error": "Esiste già un personaggio con questo nome."})
+                        return
                     DB.salva_personaggio(hero)
+                    AUTH_STORE.claim_character(user["id"], name)
                 json_response(self, 200, {"ok": True, "character": character_view(hero)})
+                return
+
+            if path == "/api/join":
+                adventure_id = str(data.get("adventure_id", ""))
+                character_name = str(data.get("character", "")).strip()
+                with adventure_lock_for(adventure_id):
+                    with LOCK:
+                        adventure = safe_adventures().get(adventure_id)
+                        characters = safe_characters()
+                    if not adventure:
+                        json_response(self, 404, {"error": "Avventura non trovata."})
+                        return
+                    if AUTH_STORE.is_member(user["id"], adventure_id):
+                        json_response(self, 409, {"error": "Sei già parte di questa avventura."})
+                        return
+                    if not AUTH_STORE.owns_character(user["id"], character_name):
+                        json_response(self, 403, {"error": "Puoi unirti solo con un tuo personaggio."})
+                        return
+                    character = next((name for name in characters if name.lower() == character_name.lower()), None)
+                    if not character:
+                        json_response(self, 404, {"error": "Personaggio non trovato."})
+                        return
+                    if any(name.lower() == character.lower() for name in adventure.get("party", [])):
+                        json_response(self, 409, {"error": "Questo personaggio è già nel party."})
+                        return
+                    adventure.setdefault("party", []).append(character)
+                    adventure["eroe"] = adventure["party"][0]
+                    with LOCK:
+                        DB.salva_metadati_avventura(adventure)
+                    AUTH_STORE.add_member(user["id"], adventure_id)
+                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
                 return
 
             if path == "/api/adventure":
@@ -316,10 +517,16 @@ class WebHandler(BaseHTTPRequestHandler):
                 if not party_names:
                     json_response(self, 400, {"error": "Seleziona almeno un personaggio."})
                     return
-                characters = safe_characters()
-                party_names = [name for name in party_names if name in characters]
-                if not party_names:
-                    json_response(self, 400, {"error": "Personaggi non validi."})
+                with LOCK:
+                    characters = safe_characters()
+                owned_names = AUTH_STORE.character_names(user["id"])
+                if any(name not in characters or name not in owned_names for name in party_names):
+                    json_response(self, 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi."})
+                    return
+
+                key = api_key_active()
+                if not key:
+                    json_response(self, 400, {"error": "Chiave Gemini non configurata."})
                     return
 
                 module_name = str(data.get("modulo", "")).strip()
@@ -365,14 +572,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     prompt += "\n" + "\n".join(game.genera_batteria_dadi(name)["testo"] for name in party_names)
                 adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
                 with LOCK:
-                    DB.salva_metadati_avventura(adventure)
-                    DB.aggiungi_messaggio(adventure_id, "user", prompt)
-
-                key = api_key_active()
-                if not key:
-                    json_response(self, 400, {"error": "Chiave Gemini non configurata."})
-                    return
-                party = get_party(adventure, characters)
+                    party = get_party(adventure, characters)
                 pdf_path = module_pdf if module_pdf and not module_text and os.path.isfile(module_pdf) else None
                 response = game.chiama_gemini(
                     adventure["storia"], key,
@@ -382,8 +582,11 @@ class WebHandler(BaseHTTPRequestHandler):
                 )
                 adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
                 with LOCK:
-                    DB.aggiungi_messaggio(adventure_id, "model", response)
                     DB.salva_metadati_avventura(adventure)
+                    DB.aggiungi_messaggio(adventure_id, "user", prompt)
+                    DB.aggiungi_messaggio(adventure_id, "model", response)
+                    AUTH_STORE.add_member(user["id"], adventure_id)
+                    AUTH_STORE.add_adventure_owner(user["id"], adventure_id)
                 json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
                 return
 
@@ -393,65 +596,28 @@ class WebHandler(BaseHTTPRequestHandler):
                 if not action:
                     json_response(self, 400, {"error": "Inserisci un'azione."})
                     return
-                adventures = safe_adventures()
-                adventure = adventures.get(adventure_id)
-                if not adventure:
-                    json_response(self, 404, {"error": "Avventura non trovata."})
+                if len(action) > 4000:
+                    json_response(self, 400, {"error": "L'azione non può superare 4000 caratteri."})
                     return
-                characters = safe_characters()
-                party = get_party(adventure, characters)
-
-                slash, slash_output = execute_slash(adventure, party, action)
-                if slash:
-                    clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)
-                    json_response(self, 200, {"ok": True, "output": clean_output, "adventure": adventure_view(adventure)})
-                    return
-
-                key = api_key_active()
-                if not key:
-                    json_response(self, 400, {"error": "Chiave Gemini non configurata."})
-                    return
-
-                st_d = adventure.setdefault("stato_dungeon", {})
-                for warning in game.aggiorna_tempo_e_torce(adventure, party):
-                    action += "\n" + warning
-                turn = (len(adventure["storia"]) // 2) + 1
-                encounter = game.verifica_incontro_errante(adventure, turn)
-                if encounter:
-                    action += "\n" + encounter
-                if st_d.get("modalita_gioco") == "classica":
-                    action += "\n" + "\n".join(game.genera_batteria_dadi(e["nome"])["testo"] for e in party)
-                if adventure.get("buio_totale"):
-                    action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
-
-                adventure["storia"].append({"role": "user", "parts": [{"text": action}]})
-
-                pdf_path = adventure.get("modulo_pdf") if adventure.get("modulo_pdf") and not adventure.get("modulo_testo") else None
-                response = game.chiama_gemini(
-                    adventure["storia"], key,
-                    game.costruisci_system_prompt(party, adventure),
-                    pdf_path=pdf_path,
-                    desc_attesa="sta valutando la scena",
-                )
-                adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
-                game.aggiorna_party_da_riquadro(party, response)
-                for hero in party:
-                    DB.salva_personaggio(hero)
-                with LOCK:
-                    DB.aggiungi_messaggio(adventure_id, "user", action)
-                    DB.aggiungi_messaggio(adventure_id, "model", response)
-                    DB.salva_metadati_avventura(adventure)
-                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
+                status, result = perform_action(adventure_id, action, user)
+                json_response(self, status, result)
                 return
 
             if path == "/api/delete":
                 adventure_id = str(data.get("adventure_id", ""))
-                with LOCK:
-                    DB.elimina_avventura(adventure_id)
+                with adventure_lock_for(adventure_id):
+                    if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+                        json_response(self, 403, {"error": "Solo chi ha creato l'avventura può eliminarla."})
+                        return
+                    with LOCK:
+                        DB.elimina_avventura(adventure_id)
+                        AUTH_STORE.remove_adventure(adventure_id)
                 json_response(self, 200, {"ok": True})
                 return
 
             json_response(self, 404, {"error": "Endpoint non trovato"})
+        except (ValueError, TypeError) as exc:
+            json_response(self, 400, {"error": str(exc)})
         except Exception as exc:
             json_response(self, 500, {"error": str(exc)})
 
@@ -469,6 +635,15 @@ PAGE = r"""<!doctype html>
     :root { --red:#9c1c20; --gold:#d5ad55; --ink:#191512; --paper:#efe6cf; --panel:#fffaf0; --green:#4a6944; }
     * { box-sizing:border-box; }
     body { margin:0; background:#17130f; color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
+    #gameView[hidden], #loginView[hidden], #adminView[hidden] { display:none; }
+    .login-view { min-height:100vh; display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at top,#492020,#17130f 70%); }
+
+    .login-card { width:min(420px,100%); padding:28px; background:var(--paper); border:2px solid var(--gold); border-radius:6px; box-shadow:0 16px 48px #0008; }
+    .login-card h1 { margin:0 0 8px; color:var(--red); text-align:center; }
+    .login-card p { color:#5d5138; line-height:1.45; }
+    .login-card .login-actions { display:flex; gap:8px; margin-top:16px; }
+    .login-card .login-actions button { flex:1; }
+    #loginMessage { min-height:20px; color:var(--red); }
     header { height:58px; display:flex; align-items:center; justify-content:space-between; padding:0 20px;
       background:linear-gradient(90deg,#321313,var(--red)); color:white; border-bottom:3px solid var(--gold); }
     header h1 { margin:0; font-size:21px; letter-spacing:.5px; }
@@ -523,6 +698,11 @@ PAGE = r"""<!doctype html>
     #inventoryContent { white-space:pre-wrap; line-height:1.5; }
     .muted { color:#756d5a; font-size:12px; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    #adminView main.admin-main { height:auto; min-height:calc(100vh - 58px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
+    .admin-user-row { display:flex; align-items:center; gap:8px; border-bottom:1px dashed #d5cba8; padding:8px 0; }
+    .admin-user-row strong { min-width:120px; }
+    .admin-user-row input { min-width:100px; }
+    .admin-key-status { margin-top:10px; color:#5d5138; }
     .chat { min-width:0; }
     @media (max-width:900px) {
       main { grid-template-columns:220px minmax(0, 1fr); }
@@ -533,6 +713,7 @@ PAGE = r"""<!doctype html>
       header .status { display:none; }
       #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
       main { display:block; height:calc(100vh - 58px); }
+      #adminView main.admin-main { display:block; height:auto; }
       #sidebar {
         position:fixed; z-index:20; top:58px; bottom:0; left:0;
         width:min(86vw, 320px); border-right:1px solid #baaa88;
@@ -552,10 +733,23 @@ PAGE = r"""<!doctype html>
   </style>
 </head>
 <body>
+<section id="loginView" class="login-view">
+  <form id="loginForm" class="login-card">
+    <h1>D&amp;D - Scatola Rossa</h1>
+    <p>Accedi con le credenziali fornite dall'amministratore per continuare l'avventura o unirti a una sessione.</p>
+    <label for="loginUsername">Nome utente</label>
+    <input id="loginUsername" name="username" autocomplete="username" minlength="3" maxlength="32" required>
+    <label for="loginPassword">Password</label>
+    <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+    <p id="loginMessage" role="alert"></p>
+    <div class="login-actions"><button id="loginSubmit" type="submit">Accedi</button></div>
+  </form>
+</section>
+<div id="gameView" hidden>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <h1>D&amp;D - Scatola Rossa</h1>
-  <div class="status" id="status">Caricamento...</div>
+  <div style="display:flex;align-items:center;gap:12px"><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
@@ -628,6 +822,49 @@ PAGE = r"""<!doctype html>
     </div>
   </form>
 </dialog>
+
+<dialog id="joinDialog">
+  <form method="dialog" style="min-width:min(420px,90vw)">
+    <h2 style="color:#9c1c20">Unisciti alla sessione</h2>
+    <p id="joinAdventureTitle"></p>
+    <label for="joinCharacter">Personaggio da portare</label>
+    <select id="joinCharacter" required></select>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button value="cancel" class="secondary">Annulla</button>
+      <button value="ok" id="joinSubmit">Unisciti</button>
+    </div>
+  </form>
+</dialog>
+</div>
+
+<section id="adminView" hidden>
+  <header>
+    <h1>Amministrazione</h1>
+    <div style="display:flex;align-items:center;gap:12px"><span id="adminCurrentUser" class="status"></span><button id="adminBack" class="secondary" type="button">Torna al gioco</button><button id="adminLogoutBtn" class="secondary" type="button">Esci</button></div>
+  </header>
+  <main class="admin-main">
+    <section class="panel">
+      <h2>Account giocatori</h2>
+      <p class="muted">Gli account sono salvati in <code>utenti_web.json</code>; le password nel file sono protette con hash e salt.</p>
+      <form id="adminUserForm">
+        <label for="newUsername">Nome utente</label><input id="newUsername" minlength="3" maxlength="32" required>
+        <label for="newUserPassword">Password (almeno 10 caratteri)</label><input id="newUserPassword" type="password" minlength="10" required>
+        <button type="submit" style="margin-top:10px">Crea utente</button>
+      </form>
+      <div id="adminUsers" style="margin-top:14px"></div>
+      <p id="adminUserMessage" class="admin-key-status" role="status"></p>
+    </section>
+    <section class="panel">
+      <h2>Chiave API Gemini</h2>
+      <p class="muted">La chiave salvata qui ha priorità su <code>GEMINI_API_KEY</code> e viene scritta nel file locale protetto.</p>
+      <label for="adminApiKey">Nuova chiave API</label>
+      <input id="adminApiKey" type="password" autocomplete="new-password" placeholder="Incolla la chiave per sostituirla">
+      <div style="display:flex;gap:8px;margin-top:12px"><button id="saveApiKey" type="button">Salva chiave</button><button id="clearApiKey" class="secondary" type="button">Rimuovi chiave salvata</button></div>
+      <p id="adminApiKeyStatus" class="admin-key-status" role="status"></p>
+      <p id="adminApiKeyMessage" class="admin-key-status" role="alert"></p>
+    </section>
+  </main>
+</section>
 
 <script>
 let state = null;
@@ -707,6 +944,151 @@ async function api(url, data) {
   return json;
 }
 
+let refreshing = false;
+let renderedAdventureId = null;
+
+function showLogin(message = '') {
+  document.getElementById('gameView').hidden = true;
+  document.getElementById('adminView').hidden = true;
+  document.getElementById('loginView').hidden = false;
+  document.getElementById('loginMessage').textContent = message;
+  activeId = null;
+  state = null;
+  renderedAdventureId = null;
+}
+
+async function showGame(user) {
+  document.getElementById('loginView').hidden = true;
+  document.getElementById('adminView').hidden = true;
+  document.getElementById('gameView').hidden = false;
+  document.getElementById('currentUser').textContent = user.username;
+  document.getElementById('adminBtn').hidden = !user.is_admin;
+  await refresh();
+}
+
+document.getElementById('loginForm').onsubmit = async event => {
+  event.preventDefault();
+  const message = document.getElementById('loginMessage');
+  try {
+    const result = await api('/api/login', {
+      username:document.getElementById('loginUsername').value,
+      password:document.getElementById('loginPassword').value
+    });
+    document.getElementById('loginPassword').value = '';
+    await showGame(result.user);
+  } catch(e) { message.textContent = e.message; }
+};
+
+document.getElementById('logoutBtn').onclick = async () => {
+  try {
+    await api('/api/logout', {});
+    activeId = null;
+    showLogin();
+  } catch(e) { document.getElementById('status').textContent = e.message; }
+};
+
+document.getElementById('adminBtn').onclick = openAdmin;
+document.getElementById('adminLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
+document.getElementById('adminBack').onclick = async () => {
+  document.getElementById('adminView').hidden = true;
+  document.getElementById('gameView').hidden = false;
+  await refresh();
+};
+
+async function openAdmin() {
+  document.getElementById('gameView').hidden = true;
+  document.getElementById('adminView').hidden = false;
+  document.getElementById('adminCurrentUser').textContent = document.getElementById('currentUser').textContent;
+  await loadAdmin();
+}
+
+async function loadAdmin() {
+  try {
+    const result = await api('/api/admin');
+    const list = document.getElementById('adminUsers');
+    list.replaceChildren();
+    result.users.forEach(username => {
+      const row = document.createElement('div');
+      row.className = 'admin-user-row';
+      const name = document.createElement('strong');
+      name.textContent = username;
+      const password = document.createElement('input');
+      password.type = 'password';
+      password.minLength = 10;
+      password.placeholder = 'Nuova password';
+      password.autocomplete = 'new-password';
+      const update = document.createElement('button');
+      update.type = 'button';
+      update.textContent = 'Aggiorna';
+      update.onclick = async () => {
+        try {
+          await api('/api/admin/users', {operation:'update', username, password:password.value});
+          password.value = '';
+          document.getElementById('adminUserMessage').textContent = `Password aggiornata per ${username}.`;
+          await loadAdmin();
+        } catch(e) { document.getElementById('adminUserMessage').textContent = e.message; }
+      };
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'danger';
+      remove.textContent = 'Elimina';
+      remove.onclick = async () => {
+        if (!confirm(`Eliminare l'account ${username}?`)) return;
+        try {
+          await api('/api/admin/users', {operation:'delete', username});
+          await loadAdmin();
+        } catch(e) { document.getElementById('adminUserMessage').textContent = e.message; }
+      };
+      row.append(name, password, update, remove);
+      list.append(row);
+    });
+    const key = result.api_key;
+    document.getElementById('adminApiKeyStatus').textContent = key.configured
+      ? `Configurata (${key.source}): ${key.masked}` : 'Nessuna chiave Gemini configurata.';
+  } catch(e) {
+    document.getElementById('adminApiKeyMessage').textContent = e.message;
+  }
+}
+
+document.getElementById('adminUserForm').onsubmit = async event => {
+  event.preventDefault();
+  const message = document.getElementById('adminUserMessage');
+  try {
+    const result = await api('/api/admin/users', {
+      operation:'create',
+      username:document.getElementById('newUsername').value,
+      password:document.getElementById('newUserPassword').value
+    });
+    document.getElementById('newUsername').value = '';
+    document.getElementById('newUserPassword').value = '';
+    message.textContent = 'Utente creato.';
+    await loadAdmin();
+  } catch(e) { message.textContent = e.message; }
+};
+
+document.getElementById('saveApiKey').onclick = async () => {
+  const message = document.getElementById('adminApiKeyMessage');
+  try {
+    const result = await api('/api/admin/api-key', {api_key:document.getElementById('adminApiKey').value});
+    document.getElementById('adminApiKey').value = '';
+    message.textContent = 'Chiave API salvata.';
+    const key = result.api_key;
+    document.getElementById('adminApiKeyStatus').textContent = `Configurata (${key.source}): ${key.masked}`;
+  } catch(e) { message.textContent = e.message; }
+};
+
+document.getElementById('clearApiKey').onclick = async () => {
+  if (!confirm('Rimuovere la chiave API salvata sul server?')) return;
+  const message = document.getElementById('adminApiKeyMessage');
+  try {
+    const result = await api('/api/admin/api-key', {api_key:''});
+    message.textContent = 'Chiave salvata rimossa; se presente verrà usata GEMINI_API_KEY.';
+    const key = result.api_key;
+    document.getElementById('adminApiKeyStatus').textContent = key.configured
+      ? `Configurata (${key.source}): ${key.masked}` : 'Nessuna chiave Gemini configurata.';
+  } catch(e) { message.textContent = e.message; }
+};
+
 function escapeHtml(value) {
   const div = document.createElement('div');
   div.textContent = value;
@@ -714,9 +1096,12 @@ function escapeHtml(value) {
 }
 
 async function refresh() {
-  state = await api('/api/state');
-  document.getElementById('status').textContent =
-    `${state.characters.length} personaggi | ${state.adventures.length} avventure | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'} | DB: ${state.db}`;
+  if (refreshing || document.getElementById('gameView').hidden) return;
+  refreshing = true;
+  try {
+    state = await api('/api/state');
+    document.getElementById('status').textContent =
+      `${state.my_characters.length} personaggi | ${state.adventures.length} sessioni | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'}`;
 
   const list = document.getElementById('adventureList');
   list.innerHTML = '';
@@ -726,39 +1111,92 @@ async function refresh() {
     const b = document.createElement('button');
     b.className = 'adv' + (a.id === activeId ? ' active' : '');
     b.textContent = a.titolo;
-    b.onclick = () => { activeId = a.id; renderActive(); renderAdventureList(); closeSidebar(); };
-    const del = document.createElement('button');
-    del.className = 'adv-delete';
-    del.textContent = '×';
-    del.title = 'Elimina avventura';
-    del.onclick = async () => {
-      if (!confirm(`Eliminare "${a.titolo}"?`)) return;
-      await api('/api/delete',{adventure_id:a.id});
-      if (activeId === a.id) activeId = null;
-      await refresh();
-    };
+    b.title = a.joined ? `Partecipanti: ${a.members.join(', ') || 'nessuno'}` : 'Sessione attiva: seleziona per unirti';
+    b.onclick = () => a.joined ? selectAdventure(a.id) : openJoinDialog(a);
     wrap.appendChild(b);
-    wrap.appendChild(del);
+    if (!a.joined) {
+      const join = document.createElement('button');
+      join.className = 'adv-delete';
+      join.textContent = '+';
+      join.title = 'Unisciti alla sessione';
+      join.disabled = !state.my_characters.length;
+      join.onclick = () => openJoinDialog(a);
+      wrap.appendChild(join);
+    } else if (a.can_delete) {
+      const del = document.createElement('button');
+      del.className = 'adv-delete';
+      del.textContent = '×';
+      del.title = 'Elimina avventura';
+      del.onclick = async () => {
+        if (!confirm(`Eliminare "${a.titolo}"?`)) return;
+        await api('/api/delete',{adventure_id:a.id});
+        if (activeId === a.id) activeId = null;
+        await refresh();
+      };
+      wrap.appendChild(del);
+    }
     list.appendChild(wrap);
   });
   renderAdventureList();
 
   const chars = document.getElementById('characterList');
-  chars.innerHTML = state.characters.map(c =>
+  chars.innerHTML = state.my_characters.length ? state.my_characters.map(c =>
     `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><br><span class="muted">${escapeHtml(c.classe)} Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
-  ).join('');
+  ).join('') : '<div class="muted">Crea un personaggio per partecipare.</div>';
 
   document.getElementById('charClass').innerHTML = state.classes.map(c =>
     `<option value="${c.key}">${escapeHtml(c.nome)} (max Liv. ${c.livello_max})</option>`
   ).join('');
   document.getElementById('advModule').innerHTML = '<option value="">Scenario predefinito</option>' +
     state.modules.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
-  document.getElementById('advParty').innerHTML = state.characters.map(c =>
+  document.getElementById('advParty').innerHTML = state.my_characters.map(c =>
     `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - ${escapeHtml(c.classe)} Liv. ${c.livello}</option>`
   ).join('');
-  if (!activeId && state.adventures.length) activeId = state.adventures[0].id;
+  document.getElementById('joinCharacter').innerHTML = state.my_characters.map(c =>
+    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - ${escapeHtml(c.classe)} Liv. ${c.livello}</option>`
+  ).join('');
+  if (!state.adventures.some(a => a.id === activeId && a.joined)) {
+    activeId = state.adventures.find(a => a.joined)?.id || null;
+  }
   renderActive();
+  } finally {
+    refreshing = false;
+  }
 }
+
+function selectAdventure(id) {
+  activeId = id;
+  renderActive();
+  renderAdventureList();
+  closeSidebar();
+}
+
+let joiningAdventureId = null;
+function openJoinDialog(adventure) {
+  if (!state.my_characters.length) {
+    alert('Crea prima un personaggio per unirti a una sessione.');
+    return;
+  }
+  joiningAdventureId = adventure.id;
+  document.getElementById('joinAdventureTitle').textContent = adventure.titolo;
+  document.getElementById('joinDialog').showModal();
+}
+
+document.getElementById('joinSubmit').onclick = async event => {
+  event.preventDefault();
+  const button = document.getElementById('joinSubmit');
+  button.disabled = true;
+  try {
+    await api('/api/join', {
+      adventure_id:joiningAdventureId,
+      character:document.getElementById('joinCharacter').value
+    });
+    document.getElementById('joinDialog').close();
+    selectAdventure(joiningAdventureId);
+    await refresh();
+  } catch(e) { alert(e.message); }
+  finally { button.disabled = false; }
+};
 
 function renderAdventureList() {
   document.querySelectorAll('.adv').forEach((b,i) => {
@@ -767,23 +1205,31 @@ function renderAdventureList() {
 }
 
 function renderActive() {
-  const adv = state?.adventures.find(a => a.id === activeId);
+  const adv = state?.adventures.find(a => a.id === activeId && a.joined);
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
   if (!adv) {
     title.textContent = 'Nessuna avventura selezionata';
-    messages.innerHTML = '<div class="message">Seleziona o crea un\'avventura.</div>';
+    const placeholder = '<div class="message">Seleziona una sessione a cui partecipi o unisciti a una sessione disponibile.</div>';
+    if (messages.innerHTML !== placeholder) messages.innerHTML = placeholder;
+    renderedAdventureId = null;
     party.innerHTML = '';
     return;
   }
-  title.textContent = adv.titolo;
-  messages.innerHTML = adv.storia.map(m =>
+  title.textContent = `${adv.titolo} — ${adv.members.join(', ') || 'nessun partecipante'}`;
+  const messageHtml = adv.storia.map(m =>
     `<div class="message ${m.role === 'model' ? 'model' : 'user'}">${escapeHtml(m.text)}</div>`
   ).join('');
-  requestAnimationFrame(() => {
-    messages.scrollTop = messages.scrollHeight;
-  });
+  const wasAtBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
+  const adventureChanged = renderedAdventureId !== adv.id;
+  if (adventureChanged || messages.innerHTML !== messageHtml) {
+    messages.innerHTML = messageHtml;
+    renderedAdventureId = adv.id;
+    if (adventureChanged || wasAtBottom) {
+      requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
+    }
+  }
   party.innerHTML = adv.party.map(name => {
     const c = state.characters.find(x => x.nome === name);
     return c ? `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${escapeHtml(c.nome)}" data-character="${escapeHtml(c.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>${escapeHtml(c.classe)} Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>` : '';
@@ -834,7 +1280,7 @@ document.getElementById('createChar').onclick = async (event) => {
 };
 
 document.getElementById('newBtn').onclick = () => {
-  if (!state.characters.length) { alert('Crea prima almeno un personaggio.'); return; }
+  if (!state.my_characters.length) { alert('Crea prima almeno un personaggio.'); return; }
   document.getElementById('adventureDialog').showModal();
 };
 document.getElementById('createAdv').onclick = async (event) => {
@@ -882,7 +1328,22 @@ async function sendAction() {
   }
 }
 
-refresh().catch(e => document.getElementById('status').textContent = e.message);
+async function initialize() {
+  try {
+    const session = await api('/api/session');
+    if (session.authenticated) await showGame(session.user);
+    else showLogin();
+  } catch(e) { showLogin(e.message); }
+}
+
+initialize();
+window.setInterval(async () => {
+  try { await refresh(); }
+  catch(e) {
+    if (e.message === 'Accedi per continuare.') showLogin('La sessione è scaduta. Accedi di nuovo.');
+    else document.getElementById('status').textContent = e.message;
+  }
+}, 2500);
 </script>
 </body>
 </html>
@@ -890,7 +1351,7 @@ refresh().catch(e => document.getElementById('status').textContent = e.message);
 
 
 def main():
-    global PORT, WEB_USERNAME, WEB_PASSWORD, AUTH_ENABLED
+    global PORT, WEB_USERNAME, WEB_PASSWORD
     if len(sys.argv) > 1 and not sys.argv[1].startswith("--"):
         game.API_KEY_ATTIVA = sys.argv[1].strip()
     else:
@@ -898,14 +1359,12 @@ def main():
 
     if bool(WEB_USERNAME) != bool(WEB_PASSWORD):
         raise RuntimeError("WEB_USERNAME e DnD_USER_PASSWORD devono essere impostate entrambe.")
-    if not AUTH_ENABLED:
+    if not WEB_USERNAME:
         if IS_RENDER:
             raise RuntimeError("Configura WEB_USERNAME e DnD_USER_PASSWORD nelle variabili d'ambiente Render.")
-        WEB_USERNAME = input("Nome utente per l'interfaccia web: ").strip()
-        WEB_PASSWORD = getpass.getpass("Password per l'interfaccia web: ")
-        if not WEB_USERNAME or not WEB_PASSWORD:
-            raise RuntimeError("Nome utente e password sono obbligatori.")
-        AUTH_ENABLED = True
+        WEB_USERNAME = input("Nome utente amministratore: ").strip()
+        WEB_PASSWORD = getpass.getpass("Password amministratore: ")
+    AUTH_STORE.configure_admin(WEB_USERNAME, WEB_PASSWORD)
 
     server = ThreadingHTTPServer((HOST, PORT), WebHandler)
     url = f"http://{HOST}:{PORT}"

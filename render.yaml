@@ -3,7 +3,7 @@ services:
     name: dnd-scatola-rossa
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt && python -m compileall -q dnd_web.py dnd_fork.py
+    buildCommand: pip install -r requirements.txt && python -m compileall -q dnd_web.py dnd_fork.py web_auth.py
     startCommand: python dnd_web.py
     healthCheckPath: /health
     envVars:

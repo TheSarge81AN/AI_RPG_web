@@ -35,29 +35,23 @@ python dnd_web.py
 python dnd_web.py LA_CHIAVE_GEMINI
 ```
 
-La pagina usa API HTTP JSON sulla stessa sorgente `dnd_becmi.db` e riusa funzioni di `dnd-fork.py` per personaggi, avventure, Gemini, comandi e PDF. Funzionalita web:
+La pagina usa API HTTP JSON sulla stessa sorgente `dnd_becmi.db` e riusa funzioni di `dnd-fork.py` per personaggi, avventure, Gemini, comandi e PDF. `web_auth.py` gestisce account, hash password, cookie di sessione, proprietà personaggi e appartenenza alle avventure. Funzionalita web:
 
-- menu avventure con selezione ed eliminazione;
-- creazione personaggio;
-- creazione avventura e selezione modulo PDF;
-- sidebar con riepilogo party sopra le avventure, richiudibile su mobile;
-- pulsante zaino per aprire l'inventario e helper con comandi web cliccabili;
-- cronaca in tempo reale e invio azioni;
-- comandi `/...` attraverso la casella azione;
-- riepilogo party.
+- login con cookie HttpOnly, logout e provisioning account riservato all'amministratore;
+- gestione account in `utenti_web.json` con hash/salt scrypt, reimpostazione password e revoca degli account;
+- pagina amministrativa per chiave Gemini e gestione account;
+- personaggi associati all'account che li crea;
+- elenco delle avventure condivise e join con un personaggio proprio;
+- azioni e risposte Gemini salvate in SQLite e visualizzate dagli altri partecipanti tramite polling ogni 2,5 secondi;
+- azioni concorrenti serializzate per singola avventura per preservare l'ordine del transcript;
+- eliminazione consentita solo al creatore dell'avventura;
+- selezione modulo PDF, inventario, comandi slash, cronaca e riepilogo party.
 
-L'accesso e protetto da HTTP Basic Authentication (`WEB_USERNAME`, `DnD_USER_PASSWORD`). In locale, se le variabili non sono impostate, l'avvio chiede le credenziali nel terminale; su Render le variabili sono obbligatorie. L'endpoint `/health` resta accessibile al controllo salute della piattaforma. `render.yaml` definisce un servizio gratuito.
+L'amministratore è identificato da `WEB_USERNAME` e `DnD_USER_PASSWORD`; su Render la password è generata dal Blueprint. Solo l'amministratore può creare, aggiornare ed eliminare account nella pagina admin. Gli account giocatore sono definiti in `utenti_web.json` con salt/hash scrypt, mai con password in chiaro. La stessa pagina aggiorna la chiave Gemini salvandola nel file protetto `.gemini_api_key`; una chiave salvata ha precedenza su `GEMINI_API_KEY`. Gli endpoint di gioco richiedono un account autenticato; `/health` resta pubblico e i cookie su Render sono marcati `Secure`.
 
-Il filesystem del piano Free e effimero: il database SQLite e i salvataggi runtime non sono persistenti ai riavvii/redeploy. La migrazione JSON viene tentata all'avvio per inizializzare un DB vuoto.
+Account, associazioni, avventure e transcript sono conservati nel DB SQLite. Il filesystem del piano Free è effimero: dati e account possono essere persi a riavvii/redeploy; serve storage persistente per conservarli. La migrazione JSON viene tentata all'avvio per inizializzare un DB vuoto.
 
-La chiave viene risolta in questo ordine per avvio normale:
-
-1. argomento CLI;
-2. variabile `GEMINI_API_KEY`;
-3. file `.gemini_api_key`;
-4. richiesta interattiva.
-
-Il file `.gemini_api_key` viene scritto con permessi Unix `0600` dove supportato. Le credenziali non devono essere versionate.
+Per il motore CLI la chiave viene risolta nell'ordine: argomento CLI, `GEMINI_API_KEY`, `.gemini_api_key`, richiesta interattiva. Per `dnd_web.py` l'argomento CLI ha precedenza; altrimenti `.gemini_api_key` salvata dal pannello admin precede `GEMINI_API_KEY`. Il file chiave usa permessi Unix `0600` dove supportato; `utenti_web.json` è ignorato da Git.
 
 ## Architettura
 
@@ -127,9 +121,12 @@ Il database ha priorita una volta migrato. Evitare modifiche alla migrazione sen
 ## Struttura repository
 
 ```text
-dnd-fork.py                 Entry point principale
-dnd_fork.py                 Alias esatto del punto d'ingresso
+dnd-fork.py                 Entry point principale CLI
+dnd_fork.py                 Alias esatto del punto d'ingresso CLI
 dnd.py / dnd-v9_1_5.py      Copia storica della versione precedente
+dnd_web.py                  Entry point dell'interfaccia web e deploy Render
+web_auth.py                 Account JSON, sessioni e partecipazione web
+utenti_web.json              Account giocatori runtime (ignorato da Git)
 db_manager.py               Database demo indipendente non usato dal gioco
 avventure_dnd.json          Seed/migrazione avventure legacy
 personaggi_dnd.json         Seed/migrazione personaggi legacy
@@ -199,7 +196,7 @@ Cartella `suoni/`. Il motore prova prima player disponibili (`paplay`, `pw-play`
 Verifica minima:
 
 ```bash
-python -m compileall dnd-fork.py dnd_fork.py dnd.py dnd-v9_1_5.py db_manager.py
+python -m compileall dnd-fork.py dnd_fork.py dnd.py dnd-v9_1_5.py db_manager.py dnd_web.py web_auth.py
 ```
 
 Non esiste uno script ufficiale di test. Per una modifica mirata, creare o usare uno snippet diretto che eserciti la funzione modificata senza avviare Gemini o una partita interattiva. I test devono coprire: migrazioni SQLite, salvataggi JSON, calcoli BECMI, parsing comandi/dadi, generazione PDF e timeout/fallback API.
