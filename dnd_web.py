@@ -11,7 +11,7 @@ import tempfile
 import threading
 import uuid
 import webbrowser
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -150,6 +150,8 @@ def character_view(character):
         "razza": character.get("razza", "Umano"),
         "livello": character["livello"],
         "allineamento": character["allineamento"],
+        "deceduto": bool(character.get("deceduto", False) or character["pf_attuali"] <= 0),
+        "avventura_morte": character.get("avventura_morte", ""),
         "pf_attuali": character["pf_attuali"],
         "pf_max": character["pf_max"],
         "ca": character["ca"],
@@ -303,6 +305,10 @@ def perform_action(adventure_id, action, user):
                 return 409, {"error": "Non è possibile identificare il tuo personaggio in questa avventura. Contatta il proprietario della sessione."}
             AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
+        selected_character = characters.get(character_name)
+        if not selected_character or selected_character.get("deceduto") or selected_character["pf_attuali"] <= 0:
+            return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+
         with LOCK:
             slash, slash_output = execute_slash(adventure, party, action)
         if slash:
@@ -339,7 +345,14 @@ def perform_action(adventure_id, action, user):
             desc_attesa="sta valutando la scena",
         )
         adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+        previously_alive = {
+            hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0
+            for hero in party
+        }
         game.aggiorna_party_da_riquadro(party, response)
+        for hero in party:
+            if previously_alive[hero["nome"]] and (hero.get("deceduto") or hero["pf_attuali"] <= 0):
+                hero["avventura_morte"] = adventure["titolo"]
         with LOCK:
             for hero in party:
                 DB.salva_personaggio(hero)
@@ -446,11 +459,25 @@ class WebHandler(BaseHTTPRequestHandler):
                 view["can_delete"] = AUTH_STORE.is_adventure_owner(self.current_user["id"], adventure["id"])
                 view["members"] = AUTH_STORE.member_names(adventure["id"])
                 adventure_data.append(view)
+            cemetery = []
+            for character in characters.values():
+                if not (character.get("deceduto") or character["pf_attuali"] <= 0):
+                    continue
+                view = character_view(character)
+                if not view["avventura_morte"]:
+                    party_adventures = [
+                        adventure["titolo"] for adventure in adventures.values()
+                        if any(name.casefold() == character["nome"].casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+                    ]
+                    view["avventura_morte"] = party_adventures[-1] if party_adventures else "Avventura non registrata"
+                cemetery.append(view)
             json_response(self, 200, {
                 "user": self.current_user,
                 "adventures": adventure_data,
                 "characters": [character_view(v) for v in characters.values()],
-                "my_characters": [character_view(characters[name]) for name in owned_names if name in characters],
+                "owned_characters": [character_view(characters[name]) for name in owned_names if name in characters],
+                "my_characters": [character_view(characters[name]) for name in owned_names if name in characters and not characters[name].get("deceduto") and characters[name]["pf_attuali"] > 0],
+                "cemetery": cemetery,
                 "classes": [
                     {"key": k, "nome": v["classe"], "livello_max": v["max_liv"]}
                     for k, v in game.CLASSI_BASE.items() if k not in CLASSI_RAZZA_BECMI
@@ -499,6 +526,15 @@ class WebHandler(BaseHTTPRequestHandler):
                         return
                     json_response(self, 200, {"ok": True, "users": AUTH_STORE.list_users()})
                     return
+                if path == "/api/admin/cleanup-adventures":
+                    adventure_ids = list(safe_adventures())
+                    for adventure_id in adventure_ids:
+                        with adventure_lock_for(adventure_id):
+                            with LOCK:
+                                DB.elimina_avventura(adventure_id)
+                                AUTH_STORE.remove_adventure(adventure_id)
+                    json_response(self, 200, {"ok": True, "deleted": len(adventure_ids)})
+                    return
                 if path == "/api/admin/api-key":
                     api_key = str(data.get("api_key", "")).strip()
                     if len(api_key) > 2048:
@@ -522,6 +558,67 @@ class WebHandler(BaseHTTPRequestHandler):
             if not self.require_auth():
                 return
             user = self.current_user
+
+            if path == "/api/character/delete":
+                requested_name = str(data.get("character", "")).strip()
+                if not requested_name or not AUTH_STORE.owns_character(user["id"], requested_name):
+                    json_response(self, 403, {"error": "Puoi eliminare solo un tuo personaggio."})
+                    return
+                with LOCK:
+                    characters = safe_characters()
+                    character_name = next((name for name in characters if name.casefold() == requested_name.casefold()), None)
+                    adventures = safe_adventures()
+                    affected_ids = [
+                        adventure_id for adventure_id, adventure in adventures.items()
+                        if any(name.casefold() == requested_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+                    ]
+                if not character_name:
+                    json_response(self, 404, {"error": "Personaggio non trovato."})
+                    return
+                with ExitStack() as locks:
+                    for adventure_id in sorted(affected_ids):
+                        locks.enter_context(adventure_lock_for(adventure_id))
+                    with LOCK:
+                        adventures = safe_adventures()
+                        current_ids = [
+                            adventure_id for adventure_id, adventure in adventures.items()
+                            if any(name.casefold() == character_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+                        ]
+                        if any(adventure_id not in affected_ids for adventure_id in current_ids):
+                            json_response(self, 409, {"error": "Il personaggio è stato assegnato a una nuova avventura. Riprova."})
+                            return
+                        updated_parties = {}
+                        for adventure_id in current_ids:
+                            adventure = adventures[adventure_id]
+                            party_names = adventure.get("party") or [adventure.get("eroe", "")]
+                            remaining = [name for name in party_names if name.casefold() != character_name.casefold()]
+                            if not remaining:
+                                json_response(self, 409, {"error": "Non puoi eliminare l'ultimo personaggio di un'avventura. Elimina prima l'avventura."})
+                                return
+                            updated_parties[adventure_id] = remaining
+                        owned_names = {name.casefold() for name in AUTH_STORE.character_names(user["id"])}
+                        owned_names.discard(character_name.casefold())
+                        for adventure_id, party_names in updated_parties.items():
+                            adventure = adventures[adventure_id]
+                            adventure["party"] = party_names
+                            adventure["eroe"] = party_names[0]
+                            DB.salva_metadati_avventura(adventure)
+                            if AUTH_STORE.is_member(user["id"], adventure_id):
+                                replacement = next((
+                                    name for name in party_names
+                                    if name.casefold() in owned_names
+                                    and name in characters
+                                    and not characters[name].get("deceduto")
+                                    and characters[name]["pf_attuali"] > 0
+                                ), None)
+                                if replacement:
+                                    AUTH_STORE.set_member_character(user["id"], adventure_id, replacement)
+                                else:
+                                    AUTH_STORE.remove_member(user["id"], adventure_id)
+                        DB.elimina_personaggio(character_name)
+                        AUTH_STORE.release_character(user["id"], character_name)
+                json_response(self, 200, {"ok": True, "character": character_name})
+                return
 
             if path == "/api/character":
                 name = str(data.get("nome", "")).strip()
@@ -550,6 +647,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     "livello": level,
                     "allineamento": alignment,
                     "immortale": False,
+                    "deceduto": False,
                     "forza": base["forza"],
                     "intelligenza": base["intelligenza"],
                     "saggezza": base["saggezza"],
@@ -593,6 +691,9 @@ class WebHandler(BaseHTTPRequestHandler):
                     if not character:
                         json_response(self, 404, {"error": "Personaggio non trovato."})
                         return
+                    if characters[character].get("deceduto") or characters[character]["pf_attuali"] <= 0:
+                        json_response(self, 403, {"error": "Questo personaggio è nel cimitero e non può unirsi a una sessione."})
+                        return
                     if any(name.lower() == character.lower() for name in adventure.get("party", [])):
                         json_response(self, 409, {"error": "Questo personaggio è già nel party."})
                         return
@@ -617,6 +718,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 owned_names = AUTH_STORE.character_names(user["id"])
                 if any(name not in characters or name not in owned_names for name in party_names):
                     json_response(self, 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi."})
+                    return
+                if any(characters[name].get("deceduto") or characters[name]["pf_attuali"] <= 0 for name in party_names):
+                    json_response(self, 403, {"error": "Un personaggio nel cimitero non può partecipare a una nuova avventura."})
                     return
 
                 key = api_key_active()
@@ -769,7 +873,7 @@ PAGE = r"""<!doctype html>
     }
     * { box-sizing:border-box; }
     body { margin:0; background:var(--app-bg); color:var(--ink); font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; transition:background-color .2s ease,color .2s ease; }
-    #gameView[hidden], #loginView[hidden], #adminView[hidden] { display:none; }
+    #gameView[hidden], #loginView[hidden], #adminView[hidden], #cemeteryView[hidden] { display:none; }
     .login-view { min-height:100vh; display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at top,var(--red),var(--app-bg) 70%); }
     .login-card { width:min(440px,100%); padding:32px; background:var(--paper); border:1px solid var(--gold); border-radius:18px; box-shadow:0 24px 64px #0005; }
     .login-card h1 { margin:0 0 8px; color:var(--red); text-align:center; letter-spacing:-.04em; }
@@ -856,6 +960,13 @@ PAGE = r"""<!doctype html>
     .muted { color:var(--muted); font-size:12px; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
     #adminView main.admin-main { height:auto; min-height:calc(100vh - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
+    #cemeteryView main.cemetery-main { height:calc(100vh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
+    .cemetery-heading { max-width:1100px; margin:0 auto 18px; }
+    .cemetery-heading h2 { margin:0 0 6px; color:var(--red); }
+    .cemetery-grid { max-width:1100px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:14px; }
+    .cemetery-card { background:var(--panel); border:1px solid var(--panel-border); border-left:4px solid var(--muted); border-radius:14px; padding:16px; box-shadow:var(--card-shadow); }
+    .cemetery-card h3 { margin:0 0 8px; color:var(--red); }
+    .cemetery-empty { max-width:1100px; margin:auto; padding:24px; text-align:center; color:var(--muted); background:var(--panel); border:1px dashed var(--panel-border); border-radius:14px; }
     .admin-user-row { display:flex; align-items:center; gap:8px; border-bottom:1px dashed var(--panel-heading-border); padding:8px 0; }
     .admin-user-row strong { min-width:120px; }
     .admin-user-row input { min-width:100px; }
@@ -877,6 +988,7 @@ PAGE = r"""<!doctype html>
       #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
       main { display:block; height:calc(100vh - 64px); }
       #adminView main.admin-main { display:block; height:auto; }
+      #cemeteryView main.cemetery-main { height:calc(100vh - 64px); }
       #sidebar {
         position:fixed; z-index:20; top:64px; bottom:0; left:0;
         width:min(86vw, 320px); border-right:1px solid var(--line);
@@ -938,6 +1050,7 @@ PAGE = r"""<!doctype html>
       <summary>Comandi disponibili</summary>
       <ul id="commandList"></ul>
     </details>
+    <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
   </aside>
   <section class="chat">
     <div id="messages"></div>
@@ -1025,6 +1138,12 @@ PAGE = r"""<!doctype html>
       <p id="adminUserMessage" class="admin-key-status" role="status"></p>
     </section>
     <section class="panel">
+      <h2>Manutenzione avventure</h2>
+      <p class="muted">Elimina tutte le avventure dal database, comprese quelle iniziali o prive di proprietario.</p>
+      <button id="cleanupAdventuresBtn" class="danger" type="button">Pulisci tutte le avventure</button>
+      <p id="cleanupAdventuresMessage" class="admin-key-status" role="status"></p>
+    </section>
+    <section class="panel">
       <h2>Chiave API Gemini</h2>
       <p class="muted">La chiave salvata qui ha priorità su <code>GEMINI_API_KEY</code> e viene scritta nel file locale protetto.</p>
       <label for="adminApiKey">Nuova chiave API</label>
@@ -1033,6 +1152,16 @@ PAGE = r"""<!doctype html>
       <p id="adminApiKeyStatus" class="admin-key-status" role="status"></p>
       <p id="adminApiKeyMessage" class="admin-key-status" role="alert"></p>
     </section>
+  </main>
+</section>
+<section id="cemeteryView" hidden>
+  <header>
+    <h1>Cimitero degli Eroi</h1>
+    <div class="header-actions"><div class="palette-control"><label for="cemeteryPalette">Palette</label><select class="palette-select" id="cemeteryPalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="cemeteryBack" class="secondary" type="button">Torna all'avventura</button><button id="cemeteryLogoutBtn" class="secondary" type="button">Esci</button></div>
+  </header>
+  <main class="cemetery-main">
+    <div class="cemetery-heading"><h2>Caduti in avventura</h2><p class="muted">I personaggi nel cimitero non possono essere scelti per nuove sessioni.</p></div>
+    <div id="cemeteryList" class="cemetery-grid"></div>
   </main>
 </section>
 <span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Salvataggio sul database in corso" aria-live="polite" aria-hidden="true" title="Salvataggio sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
@@ -1106,6 +1235,14 @@ function closeSidebar() {
 
 let activeInventoryName = null;
 
+function openDrawer(title, content) {
+  activeInventoryName = null;
+  document.getElementById('inventoryTitle').textContent = title;
+  document.getElementById('inventoryContent').textContent = content;
+  document.body.classList.add('inventory-open');
+  document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'false');
+}
+
 function closeInventory() {
   document.body.classList.remove('inventory-open');
   document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'true');
@@ -1174,6 +1311,7 @@ const STORY_PAGE_LINE_LIMIT = 60;
 function showLogin(message = '') {
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
+  document.getElementById('cemeteryView').hidden = true;
   document.getElementById('loginView').hidden = false;
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
@@ -1187,6 +1325,7 @@ function showLogin(message = '') {
 async function showGame(user) {
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
+  document.getElementById('cemeteryView').hidden = true;
   document.getElementById('gameView').hidden = false;
   document.getElementById('currentUser').textContent = user.username;
   document.getElementById('adminBtn').hidden = !user.is_admin;
@@ -1216,6 +1355,19 @@ document.getElementById('logoutBtn').onclick = async () => {
 
 document.getElementById('adminBtn').onclick = openAdmin;
 document.getElementById('adminLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
+document.getElementById('cemeteryBtn').onclick = () => {
+  closeSidebar();
+  closeInventory();
+  document.getElementById('gameView').hidden = true;
+  document.getElementById('cemeteryView').hidden = false;
+  renderCemetery();
+};
+document.getElementById('cemeteryBack').onclick = async () => {
+  document.getElementById('cemeteryView').hidden = true;
+  document.getElementById('gameView').hidden = false;
+  await refresh();
+};
+document.getElementById('cemeteryLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
 document.getElementById('adminBack').onclick = async () => {
   document.getElementById('adminView').hidden = true;
   document.getElementById('gameView').hidden = false;
@@ -1304,6 +1456,19 @@ document.getElementById('saveApiKey').onclick = async () => {
   } catch(e) { message.textContent = e.message; }
 };
 
+document.getElementById('cleanupAdventuresBtn').onclick = async () => {
+  if (!confirm('Eliminare tutte le avventure, incluse quelle iniziali e senza proprietario? Questa operazione non si può annullare.')) return;
+  const button = document.getElementById('cleanupAdventuresBtn');
+  const message = document.getElementById('cleanupAdventuresMessage');
+  button.disabled = true;
+  try {
+    const result = await api('/api/admin/cleanup-adventures', {});
+    message.textContent = `Eliminate ${result.deleted} avventure.`;
+    await refresh();
+  } catch(e) { message.textContent = e.message; }
+  finally { button.disabled = false; }
+};
+
 document.getElementById('clearApiKey').onclick = async () => {
   if (!confirm('Rimuovere la chiave API salvata sul server?')) return;
   const message = document.getElementById('adminApiKeyMessage');
@@ -1320,6 +1485,33 @@ function escapeHtml(value) {
   const div = document.createElement('div');
   div.textContent = value;
   return div.innerHTML;
+}
+
+function renderCemetery() {
+  const cemeteryList = document.getElementById('cemeteryList');
+  if (!state?.cemetery?.length) {
+    cemeteryList.className = 'cemetery-empty';
+    cemeteryList.textContent = 'Il cimitero è vuoto.';
+    return;
+  }
+  cemeteryList.className = 'cemetery-grid';
+  const owned = new Set((state.owned_characters || []).map(character => character.nome.toLocaleLowerCase()));
+  cemeteryList.innerHTML = state.cemetery.map(character =>
+    `<article class="cemetery-card"><h3>${escapeHtml(character.nome)}</h3><div>${escapeHtml(character.classe)}${character.razza ? ` | ${escapeHtml(character.razza)}` : ''}</div><div>Livello ${character.livello} | PF ${character.pf_attuali}/${character.pf_max}</div><div>Caduto nell'avventura: ${escapeHtml(character.avventura_morte || 'Avventura non registrata')}</div><div class="muted">Personaggio non più giocabile</div>${owned.has(character.nome.toLocaleLowerCase()) ? `<button class="character-delete danger" type="button" data-character="${escapeHtml(character.nome)}" style="margin-top:10px">Elimina personaggio</button>` : ''}</article>`
+  ).join('');
+  cemeteryList.querySelectorAll('.character-delete').forEach(button => {
+    button.onclick = () => deleteCharacter(button.dataset.character);
+  });
+}
+
+async function deleteCharacter(name) {
+  if (!confirm(`Eliminare definitivamente il personaggio "${name}"?`)) return;
+  const cemeteryVisible = !document.getElementById('cemeteryView').hidden;
+  try {
+    await api('/api/character/delete', {character:name});
+    await refresh(true);
+    if (!cemeteryVisible) document.getElementById('output').textContent = `Personaggio ${name} eliminato.`;
+  } catch(e) { alert(e.message); }
 }
 
 function requestsDiceRoll(text) {
@@ -1415,8 +1607,8 @@ function paginateStory(story, container) {
   return pages.length ? pages : [[]];
 }
 
-async function refresh() {
-  if (refreshing || document.getElementById('gameView').hidden) return;
+async function refresh(force = false) {
+  if (refreshing || (!force && document.getElementById('gameView').hidden)) return;
   refreshing = true;
   try {
     state = await api('/api/state');
@@ -1461,8 +1653,11 @@ async function refresh() {
 
   const chars = document.getElementById('characterList');
   chars.innerHTML = state.my_characters.length ? state.my_characters.map(c =>
-    `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><br><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
+    `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="character-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
   ).join('') : '<div class="muted">Crea un personaggio per partecipare.</div>';
+  chars.querySelectorAll('.character-delete').forEach(button => {
+    button.onclick = () => deleteCharacter(button.dataset.character);
+  });
 
   const classSelect = document.getElementById('charClass');
   const selectedClass = classSelect.value;
@@ -1499,6 +1694,7 @@ async function refresh() {
     activeId = state.adventures.find(a => a.joined)?.id || null;
   }
   renderActive();
+  renderCemetery();
   } finally {
     refreshing = false;
   }
@@ -1638,20 +1834,15 @@ async function showInventory(name) {
     return;
   }
   activeInventoryName = name;
-  const panel = document.getElementById('inventoryPanel');
-  const content = document.getElementById('inventoryContent');
-  document.getElementById('inventoryTitle').textContent = `Inventario - ${name}`;
-  content.textContent = 'Caricamento inventario...';
-  document.body.classList.add('inventory-open');
-  panel.setAttribute('aria-hidden', 'false');
+  openDrawer(`Inventario - ${name}`, 'Caricamento inventario...');
   try {
     const result = await api('/api/action', {
       adventure_id:activeId,
       action:`/inventario ${name}`
     });
-    if (activeInventoryName === name) content.textContent = result.output || 'Inventario vuoto.';
+    if (activeInventoryName === name) document.getElementById('inventoryContent').textContent = result.output || 'Inventario vuoto.';
   } catch(e) {
-    if (activeInventoryName === name) content.textContent = e.message;
+    if (activeInventoryName === name) document.getElementById('inventoryContent').textContent = e.message;
   }
 }
 
@@ -1717,6 +1908,10 @@ async function sendAction() {
     actionInput.value = '';
     document.getElementById('output').textContent = result.output || '';
     await refresh();
+    if (action.startsWith('/') && typeof result.output === 'string') {
+      const command = action.trim().split(/\s+/, 1)[0];
+      openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.');
+    }
   } catch(e) {
     document.getElementById('output').textContent = e.message;
   } finally {

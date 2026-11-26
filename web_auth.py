@@ -394,6 +394,13 @@ class WebAuthStore:
 			).fetchall()
 		return {row["character_name"] for row in rows}
 
+	def release_character(self, user_id, character_name):
+		with self._connect() as conn:
+			conn.execute(
+				"DELETE FROM web_character_owners WHERE user_id = ? AND character_name = ? COLLATE NOCASE",
+				(user_id, character_name)
+			)
+
 	def add_member(self, user_id, adventure_id):
 		with self._connect() as conn:
 			conn.execute(
@@ -433,6 +440,11 @@ class WebAuthStore:
 				WHERE m.adventure_id = ? ORDER BY u.username COLLATE NOCASE
 			""", (adventure_id,)).fetchall()
 		return [row["username"] for row in rows]
+
+	def remove_member(self, user_id, adventure_id):
+		with self._connect() as conn:
+			conn.execute("DELETE FROM web_adventure_member_characters WHERE adventure_id = ? AND user_id = ?", (adventure_id, user_id))
+			conn.execute("DELETE FROM web_adventure_members WHERE adventure_id = ? AND user_id = ?", (adventure_id, user_id))
 
 	def add_adventure_owner(self, user_id, adventure_id):
 		with self._connect() as conn:
