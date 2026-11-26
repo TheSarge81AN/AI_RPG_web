@@ -325,6 +325,27 @@ class WebHandler(BaseHTTPRequestHandler):
         if path == "/health":
             json_response(self, 200, {"status": "ok"})
             return
+        static_files = {
+            "/app.webmanifest": ("app.webmanifest", "application/manifest+json"),
+            "/imgs/app-icon.svg": (os.path.join("imgs", "app-icon.svg"), "image/svg+xml"),
+            "/imgs/DnD.webp": (os.path.join("imgs", "DnD.webp"), "image/webp"),
+        }
+        if path in static_files:
+            relative_path, content_type = static_files[path]
+            try:
+                with open(os.path.join(ROOT, relative_path), "rb") as asset_file:
+                    payload = asset_file.read()
+            except OSError as exc:
+                json_response(self, 500, {"error": f"Impossibile leggere l'asset {path}: {exc}"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if path == "/" or path == "/index.html":
             self.send_response(200)
             payload = PAGE.encode("utf-8")
@@ -642,6 +663,9 @@ PAGE = r"""<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9c1c20">
+  <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg">
+  <link rel="manifest" href="/app.webmanifest">
   <title>D&D - Scatola Rossa</title>
   <style>
     :root { --red:#9c1c20; --gold:#d5ad55; --ink:#191512; --paper:#efe6cf; --panel:#fffaf0; --green:#4a6944; }
