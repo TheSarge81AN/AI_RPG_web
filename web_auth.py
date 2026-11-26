@@ -12,6 +12,7 @@ from contextlib import contextmanager
 
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+ADMIN_USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.&-]{1,64}$")
 
 
 class WebAuthStore:
@@ -138,8 +139,8 @@ class WebAuthStore:
 	def configure_admin(self, username, password):
 		username = str(username or "").strip()
 		password = str(password or "")
-		if not USERNAME_PATTERN.fullmatch(username) or len(password) < 10 or len(password) > 1024:
-			raise ValueError("WEB_USERNAME deve essere valido e DnD_USER_PASSWORD deve contenere almeno 10 caratteri.")
+		if not ADMIN_USERNAME_PATTERN.fullmatch(username) or len(password) < 10 or len(password) > 1024:
+			raise ValueError("WEB_USERNAME deve contenere 1-64 lettere, numeri, punto, trattino, underscore o '&'; DnD_USER_PASSWORD deve contenere almeno 10 caratteri.")
 		with self.file_lock:
 			users = self._read_users_locked()
 			if any(str(user["username"]).casefold() == username.casefold() for user in users):
