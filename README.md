@@ -74,7 +74,7 @@ Il server apre `http://127.0.0.1:8765`; accedi con l'account amministratore oppu
 python dnd_web.py LA_TUA_CHIAVE_API
 ```
 
-L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali:
+L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. La pagina è servita direttamente da `dnd_web.py` (non usa Flask); l'utente può scegliere tra le palette Scatola Rossa, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
 
 - login e sessione persistente nel browser; gli account sono creati dall'amministratore;
 - gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e della chiave Gemini;
@@ -85,7 +85,8 @@ L'interfaccia web sostituisce il menu e gli input della console per le operazion
 - pulsante zaino per consultare l'inventario dei membri del party e helper dei comandi web;
 - scelta dei moduli in `moduli_pdf/`;
 - invio delle azioni al DM;
-- consultazione del party e della cronaca.
+- consultazione della cronaca, automaticamente suddivisa in pagine da circa 60 righe quando è lunga;
+- icona dei dadi in fondo alle richieste di tiro del Master, con apertura in popup.
 
 I comandi `/...` possono essere inviati dalla casella azione della pagina. In modalità locale il file utenti viene inizializzato con `{"users": []}` e aggiornato dal pannello; in modalità PostgreSQL i dati account sono memorizzati nella tabella `web_users`. In entrambi i casi sono conservati salt e hash scrypt, mai password in chiaro. Crea o reimposta le password dal pannello amministrativo.
 

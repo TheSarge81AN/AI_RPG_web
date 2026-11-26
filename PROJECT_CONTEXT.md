@@ -113,6 +113,7 @@ Il database ha priorita una volta migrato. Evitare modifiche alla migrazione sen
 - Modalita interattiva con chiamata dadi reali; modalita classica con autodadi.
 - Party locale e host/client LAN sulla porta `5555`.
 - Audio 8-bit con sintesi `.wav` se mancanti.
+- Interfaccia web HTML/CSS inclusa in `dnd_web.py` (server HTTP standard library, non Flask), con palette Scatola Rossa, Foresta, Arcano e Notte salvata in `localStorage`.
 - Gemini tramite SDK ufficiale Python, con elenco di modelli fallback.
 - PDF: schede personaggio, mappe tattiche/dossier e manuale comandi.
 - Esportazione cronache Markdown.
