@@ -14,7 +14,7 @@ La priorita operativa per modifiche future e mantenere la coerenza con il codice
 - `dnd-fork.py` e la variante piu recente: aggiunge gestione chiave Gemini da file locale, variabile d'ambiente, argomento CLI e menu `[K]`.
 - `dnd-v9_1_5.py`, `dnd.py`, `dnd-v9_1_4.py`, `dnd-v9_1_3.py`, `dnd-v9_1.py`, `dnd-v9_0.py` e `dnd_legacy_pre915.py` sono snapshot storici, non moduli da importare.
 - `db_manager.py` e un modulo SQLite autonomo/demo separato dal motore persistente interno a `dnd-fork.py`. Non viene importato dagli entry point verificati.
-- Nessun file di dipendenze, framework o suite di test automatica: la base usa esclusivamente la standard library Python.
+- `requirements.txt` dichiara l'SDK ufficiale `google-genai`; il resto del motore usa la standard library Python.
 - Tutti i file Python principali compilano con `python -m compileall`.
 - Non sono presenti database SQLite nel repository allo stato iniziale: sono dati generati/runtime e ignorati da Git.
 
@@ -28,7 +28,7 @@ python dnd-fork.py --join IP_HOST
 
 ## Interfaccia web
 
-Il file `dnd_web.py` espone un'interfaccia locale su `http://127.0.0.1:8765`.
+Il file `dnd_web.py` espone l'interfaccia su `http://127.0.0.1:8765` in locale e si adatta a `PORT`/`0.0.0.0` su Render.
 
 ```bash
 python dnd_web.py
@@ -40,11 +40,15 @@ La pagina usa API HTTP JSON sulla stessa sorgente `dnd_becmi.db` e riusa funzion
 - menu avventure con selezione ed eliminazione;
 - creazione personaggio;
 - creazione avventura e selezione modulo PDF;
+- sidebar con riepilogo party sopra le avventure, richiudibile su mobile;
+- pulsante zaino per aprire l'inventario e helper con comandi web cliccabili;
 - cronaca in tempo reale e invio azioni;
 - comandi `/...` attraverso la casella azione;
 - riepilogo party.
 
-Il server e vincolato a loopback per uso locale. Non espone LAN automaticamente; fermarlo con `Ctrl+C`.
+L'accesso e protetto da HTTP Basic Authentication (`WEB_USERNAME`, `DnD_USER_PASSWORD`). In locale, se le variabili non sono impostate, l'avvio chiede le credenziali nel terminale; su Render le variabili sono obbligatorie. L'endpoint `/health` resta accessibile al controllo salute della piattaforma. `render.yaml` definisce un servizio gratuito.
+
+Il filesystem del piano Free e effimero: il database SQLite e i salvataggi runtime non sono persistenti ai riavvii/redeploy. La migrazione JSON viene tentata all'avvio per inizializzare un DB vuoto.
 
 La chiave viene risolta in questo ordine per avvio normale:
 
@@ -108,13 +112,14 @@ Il database ha priorita una volta migrato. Evitare modifiche alla migrazione sen
 - Regole BECMI: 9 classi includendo le estensioni Druido e Paladino, livelli fino al 36°, fasce Basic/Expert/Companion/Master/Immortal, THAC0, attacchi, tiri salvezza e XP.
 - Classe, slot, grimorio e memorizzazione incantesimi.
 - Tempo di dungeon a turni da 10 minuti, torce, ambienti illuminati e buio totale.
+- Il prompt Gemini include i conteggi correnti di torce, razioni e frecce; le scorte salvate sono autorevoli e non vanno ricalcolate dal modello.
 - Riposo breve/lungo e recupero PF.
 - Reazione 2d6 e morale mostri.
 - Mostri erranti con frequenza configurabile e cooldown.
 - Modalita interattiva con chiamata dadi reali; modalita classica con autodadi.
 - Party locale e host/client LAN sulla porta `5555`.
 - Audio 8-bit con sintesi `.wav` se mancanti.
-- Gemini con elenco di modelli fallback e fallback HTTP REST tramite `curl`.
+- Gemini tramite SDK ufficiale Python, con elenco di modelli fallback.
 - PDF: schede personaggio, mappe tattiche/dossier e manuale comandi.
 - Esportazione cronache Markdown.
 - Controllo automatico hash/manuale PDF all'avvio.
@@ -150,12 +155,15 @@ Non propagare modifiche agli snapshot `dnd-v9_*.py` salvo una migrazione/version
 
 ## Integrazione Gemini
 
-- Richieste inviate tramite `subprocess`/`curl`, non tramite SDK Python.
+- Richieste inviate con `google-genai` tramite `client.models.generate_content()`.
+- La chiave viene passata dal chiamante al client SDK; non viene stampata nei log.
+- Sono mantenuti cronologia, istruzioni di sistema, configurazione di generazione e PDF inline.
+- L'SDK usa le variabili standard `HTTP_PROXY`/`HTTPS_PROXY` se presenti nell'ambiente.
 - Il prompt di sistema e costruito da `costruisci_system_prompt()`.
 - La storia usa il formato Gemini `role/user|model` con blocchi `parts[].text`.
 - Sono presenti normalizzazioni di fallback dei contenuti restituiti e fallback tra modelli.
 - La finestra/cronologia puo essere compressa per evitare prompt troppo grandi.
-- Timeout e modelli sono configurati nelle costanti e in `chiama_gemini()`.
+- Timeout, retry API e fallback modelli sono configurati in `chiama_gemini()`.
 - Le chiamate non devono mai essere effettuate con una chiave segreta in log, screenshot o output.
 
 ## Comandi e convenzioni
@@ -181,9 +189,9 @@ Cartella `suoni/`. Il motore prova prima player disponibili (`paplay`, `pw-play`
 ## Requisiti pratici
 
 - Python 3.10 o superiore suggerito.
-- `curl` disponibile sul sistema per Gemini.
+- `google-genai>=1.75.0,<2.0.0` installato da `requirements.txt` (compatibile con Python 3.10+).
 - Terminale con supporto ANSI consigliato.
-- Nessun ambiente virtuale o pacchetto pip richiesto dal codice principale.
+- `curl` non è richiesto per le chiamate Gemini.
 - Su Windows usare Python nel terminale con percorsi in backslash ed evitare dipendenze Unix non guardate.
 
 ## Validazione attuale
@@ -203,6 +211,6 @@ Non esiste uno script ufficiale di test. Per una modifica mirata, creare o usare
 - Mantenere compatibile SQLite e i dati JSON gia presenti.
 - Non registrare o committare `.gemini_api_key`, `dnd_becmi.db`, export, PDF runtime o WAL.
 - Verificare sempre sintassi prima e dopo modifiche.
-- Non introdurre dipendenze se la stessa funzione e implementabile con standard library.
+- Usare l'SDK Google dichiarato in `requirements.txt` per le chiamate Gemini; evitare altre dipendenze non necessarie.
 - Quando si aggiunge un comando slash, aggiornare: parser/comando in-game, `HELP_TESTO`, hash/manuale PDF e README se la feature e visibile all'utente.
 - Quando si modifica la persistenza, aggiungere migrazione compatibile in `_crea_schema()` e verificare righe gia esistenti.

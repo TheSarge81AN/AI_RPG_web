@@ -2,7 +2,7 @@
 
 Un gioco di ruolo testuale completo per terminale basato sulle regole storiche di **Dungeons & Dragons Edizione BECMI (Scatola Rossa, Frank Mentzer 1983)**, animato dall'intelligenza artificiale **Google Gemini** come Dungeon Master interattivo.
 
-Il progetto è sviluppato in **Python 3 puro** utilizzando esclusivamente la **Standard Library** (nessun `pip install` o libreria esterna richiesta).
+Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SDK ufficiale Google `google-genai`.
 
 ---
 
@@ -42,16 +42,19 @@ Il progetto è sviluppato in **Python 3 puro** utilizzando esclusivamente la **S
 ### Requisiti
 - **Linux / macOS / WSL** (compatibile con qualsiasi terminale ANSI a 256 colori).
 - **Python 3.10+**.
-- **`curl`** installato nel sistema (utilizzato per le chiamate REST a Google Gemini API).
+- **SDK ufficiale Google Gemini** (`google-genai`, installato da `requirements.txt`).
 - Una **Chiave API Google Gemini** (gratuita) ottenibile su [Google AI Studio](https://aistudio.google.com/app/apikey).
 
 ### Installazione
-Non è necessaria alcuna installazione con `pip`! Clona semplicemente il repository:
+Clona il repository e installa la dipendenza Gemini:
 
 ```bash
 git clone https://github.com/nghtcp/Dnd_ScatolaRossa.git
 cd Dnd_ScatolaRossa
+python -m pip install -r requirements.txt
 ```
+
+Se la rete richiede un proxy, impostare `HTTP_PROXY` e `HTTPS_PROXY` nell'ambiente prima di installare le dipendenze e avviare il gioco; `pip` e l'SDK Gemini useranno queste variabili.
 
 ---
 
@@ -65,7 +68,7 @@ Per usare il nuovo menu web locale:
 python dnd_web.py
 ```
 
-Il server apre automaticamente `http://127.0.0.1:8765`. È possibile passare la chiave API come argomento:
+In locale il server chiede nome utente e password nel terminale se `WEB_USERNAME` e `DnD_USER_PASSWORD` non sono configurate, poi apre `http://127.0.0.1:8765`. Il browser richiederà le stesse credenziali. È possibile passare la chiave API come argomento:
 
 ```bash
 python dnd_web.py LA_TUA_CHIAVE_API
@@ -75,11 +78,26 @@ L'interfaccia web sostituisce il menu e gli input della console per le operazion
 
 - creazione e caricamento personaggi;
 - creazione, selezione ed eliminazione avventure;
+- sidebar con riepilogo partita, richiudibile su schermi mobili;
+- pulsante zaino per consultare l'inventario dei membri del party e helper dei comandi web;
 - scelta dei moduli in `moduli_pdf/`;
 - invio delle azioni al DM;
 - consultazione del party e della cronaca.
 
 I comandi `/...` possono essere inviati dalla casella azione della pagina.
+
+### Pubblicazione su Render
+
+Il repository include `render.yaml` per creare un Web Service gratuito. Puoi usarlo come Blueprint oppure impostare manualmente:
+
+- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py`
+- **Start Command:** `python dnd_web.py`
+- **Health Check Path:** `/health`
+- **Environment:** `GEMINI_API_KEY`, `WEB_USERNAME` e `DnD_USER_PASSWORD`
+
+Il servizio usa `PORT` fornita da Render, ascolta su `0.0.0.0` e richiede `WEB_USERNAME` e `DnD_USER_PASSWORD`. La password può essere generata da Render; il browser mostrerà il prompt HTTP Basic Authentication.
+
+**Limite del piano Free:** il filesystem non è persistente. Le campagne e i personaggi creati nel database SQLite possono andare persi quando il servizio viene riavviato o ridistribuito. I JSON nel repository vengono usati solo per inizializzare un database vuoto; per conservare i salvataggi serve uno storage persistente o migrare il database verso un servizio esterno.
 
 Il repository include lo script principale pronto all'uso:
 

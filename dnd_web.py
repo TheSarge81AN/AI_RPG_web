@@ -1,8 +1,11 @@
+import base64
+import getpass
 import html
 import io
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import uuid
@@ -17,10 +20,15 @@ import dnd_fork as game
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 os.chdir(ROOT)
-HOST = "127.0.0.1"
-PORT = 8765
+IS_RENDER = bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"))
+HOST = os.environ.get("HOST", "0.0.0.0" if IS_RENDER else "127.0.0.1")
+PORT = int(os.environ.get("PORT", "8765"))
+WEB_USERNAME = os.environ.get("WEB_USERNAME", "")
+WEB_PASSWORD = os.environ.get("DnD_USER_PASSWORD", "")
+AUTH_ENABLED = bool(WEB_USERNAME and WEB_PASSWORD)
 DB = game.DnDDatabase(game.DB_FILE)
 LOCK = threading.Lock()
+game.migra_json_in_sqlite(DB)
 
 
 def api_key_active():
@@ -198,8 +206,40 @@ def execute_slash(adventure, party, action):
 class WebHandler(BaseHTTPRequestHandler):
     server_version = "DndScatolaRossa/1.0"
 
+    def authorized(self):
+        if not AUTH_ENABLED:
+            return True
+        header = self.headers.get("Authorization", "")
+        scheme, separator, encoded = header.partition(" ")
+        if not separator or scheme.lower() != "basic":
+            return False
+        try:
+            credentials = base64.b64decode(encoded, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            return False
+        username, separator, password = credentials.partition(":")
+        return bool(
+            separator
+            and secrets.compare_digest(username.encode("utf-8"), WEB_USERNAME.encode("utf-8"))
+            and secrets.compare_digest(password.encode("utf-8"), WEB_PASSWORD.encode("utf-8"))
+        )
+
+    def require_auth(self):
+        if self.authorized():
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="D&D Scatola Rossa", charset="UTF-8"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+        return False
+
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == "/health":
+            json_response(self, 200, {"status": "ok"})
+            return
+        if not self.require_auth():
+            return
         if path == "/" or path == "/index.html":
             self.send_response(200)
             payload = PAGE.encode("utf-8")
@@ -228,6 +268,8 @@ class WebHandler(BaseHTTPRequestHandler):
         json_response(self, 404, {"error": "Endpoint non trovato"})
 
     def do_POST(self):
+        if not self.require_auth():
+            return
         path = urlparse(self.path).path
         try:
             data = body_json(self)
@@ -383,8 +425,6 @@ class WebHandler(BaseHTTPRequestHandler):
                     action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
 
                 adventure["storia"].append({"role": "user", "parts": [{"text": action}]})
-                with LOCK:
-                    DB.aggiungi_messaggio(adventure_id, "user", action)
 
                 pdf_path = adventure.get("modulo_pdf") if adventure.get("modulo_pdf") and not adventure.get("modulo_testo") else None
                 response = game.chiama_gemini(
@@ -398,6 +438,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 for hero in party:
                     DB.salva_personaggio(hero)
                 with LOCK:
+                    DB.aggiungi_messaggio(adventure_id, "user", action)
                     DB.aggiungi_messaggio(adventure_id, "model", response)
                     DB.salva_metadati_avventura(adventure)
                 json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
@@ -432,10 +473,11 @@ PAGE = r"""<!doctype html>
       background:linear-gradient(90deg,#321313,var(--red)); color:white; border-bottom:3px solid var(--gold); }
     header h1 { margin:0; font-size:21px; letter-spacing:.5px; }
     header .status { font-size:13px; color:#f4dda0; }
-    main { height:calc(100vh - 58px); display:grid; grid-template-columns:280px 1fr 300px; }
+    main { height:calc(100vh - 58px); display:grid; grid-template-columns:280px minmax(0, 1fr); }
     aside, section { min-height:0; }
     aside { background:var(--paper); border-right:1px solid #baaa88; overflow:auto; padding:14px; }
-    aside.right { border-right:0; border-left:1px solid #baaa88; }
+    #sidebarToggle { display:none; }
+    #sidebarBackdrop { display:none; }
     .panel { background:var(--panel); border:1px solid #b7a778; border-radius:4px; padding:12px; margin-bottom:12px; }
     .panel h2 { margin:0 0 10px; color:var(--red); font-size:16px; border-bottom:1px solid #d5cba8; padding-bottom:6px; }
     button, select, input, textarea { font:inherit; }
@@ -462,24 +504,68 @@ PAGE = r"""<!doctype html>
     #output { min-height:30px; padding:8px 12px 0; color:#74302e; font-size:13px; }
     .hero { border-bottom:1px dashed #baa978; padding:7px 0; }
     .hero strong { color:var(--red); }
+    .party-hero-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+    .inventory-button { position:relative; z-index:32; display:grid; place-items:center; width:32px; height:30px; padding:3px; background:var(--red); border-color:#6f1115; }
+    .inventory-button svg { display:block; width:21px; height:21px; }
+    .party-title { color:var(--red); font-weight:bold; margin-bottom:6px; }
+    .command-help summary { color:var(--red); font-weight:bold; cursor:pointer; }
+    .command-help ul { list-style:none; margin:9px 0 0; padding:0; }
+    .command-help li { display:block; padding:6px 0; border-bottom:1px dashed #d5cba8; font-size:12px; }
+    .command-shortcut { display:block; margin-bottom:4px; padding:3px 5px; font-family:monospace; font-size:11px; }
+    #inventoryBackdrop { position:fixed; z-index:29; inset:0; background:#0008; opacity:0; pointer-events:none; transition:opacity .22s ease; }
+    #inventoryPanel { position:fixed; z-index:30; left:50%; bottom:0; width:min(720px,calc(100vw - 24px)); max-height:min(65vh,600px); overflow:auto; padding:16px; background:var(--paper); border:1px solid #b7a778; border-bottom:0; border-radius:12px 12px 0 0; box-shadow:0 -8px 28px #0005; transform:translate(-50%,calc(100% + 24px)); transition:transform .24s ease; }
+    body.inventory-open #inventoryBackdrop { opacity:1; pointer-events:auto; }
+    body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
+    body.inventory-open #sidebar { z-index:31; }
+    .inventory-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+    .inventory-panel-heading h2 { margin:0; color:var(--red); font-size:18px; }
+    #inventoryClose { width:34px; padding:4px; font-size:20px; line-height:1; }
+    #inventoryContent { white-space:pre-wrap; line-height:1.5; }
     .muted { color:#756d5a; font-size:12px; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-    .keyrow { display:flex; gap:6px; }
-    .keyrow input { flex:1; }
-    .hidden { display:none !important; }
+    .chat { min-width:0; }
     @media (max-width:900px) {
-      main { grid-template-columns:220px 1fr; }
-      aside.right { display:none; }
+      main { grid-template-columns:220px minmax(0, 1fr); }
+    }
+    @media (max-width:700px) {
+      header { justify-content:flex-start; gap:10px; padding:0 12px; }
+      header h1 { font-size:17px; }
+      header .status { display:none; }
+      #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
+      main { display:block; height:calc(100vh - 58px); }
+      #sidebar {
+        position:fixed; z-index:20; top:58px; bottom:0; left:0;
+        width:min(86vw, 320px); border-right:1px solid #baaa88;
+        box-shadow:8px 0 24px #0005; transform:translateX(-105%);
+        transition:transform .22s ease;
+      }
+      body.sidebar-open #sidebar { transform:translateX(0); }
+      #sidebarBackdrop {
+        position:fixed; z-index:19; inset:58px 0 0;
+        background:#0008;
+      }
+      body.sidebar-open #sidebarBackdrop { display:block; }
+      .chat { height:calc(100vh - 58px); }
+      #messages { padding:14px 12px; }
+      .composer { padding:10px; }
     }
   </style>
 </head>
 <body>
 <header>
+  <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <h1>D&amp;D - Scatola Rossa</h1>
   <div class="status" id="status">Caricamento...</div>
 </header>
+<div id="sidebarBackdrop"></div>
+<div id="inventoryBackdrop"></div>
 <main>
-  <aside>
+  <aside id="sidebar">
+    <div class="panel">
+      <h2>Partita</h2>
+      <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
+      <div id="party"></div>
+    </div>
     <div class="panel">
       <h2>Avventure</h2>
       <div id="adventureList"></div>
@@ -490,6 +576,10 @@ PAGE = r"""<!doctype html>
       <div id="characterList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
     </div>
+    <details class="panel command-help">
+      <summary>Comandi disponibili</summary>
+      <ul id="commandList"></ul>
+    </details>
   </aside>
   <section class="chat">
     <div id="messages"></div>
@@ -501,13 +591,15 @@ PAGE = r"""<!doctype html>
       </div>
     </div>
   </section>
-  <aside class="right">
-    <div class="panel">
-      <h2>Partita</h2>
-      <div id="party"></div>
-    </div>
-  </aside>
 </main>
+
+<section id="inventoryPanel" role="dialog" aria-modal="true" aria-labelledby="inventoryTitle" aria-hidden="true">
+  <div class="inventory-panel-heading">
+    <h2 id="inventoryTitle">Inventario</h2>
+    <button id="inventoryClose" type="button" aria-label="Chiudi inventario">×</button>
+  </div>
+  <div id="inventoryContent"></div>
+</section>
 
 <dialog id="characterDialog">
   <form method="dialog" style="min-width:min(420px,90vw)">
@@ -541,6 +633,73 @@ PAGE = r"""<!doctype html>
 let state = null;
 let activeId = null;
 
+const WEB_COMMANDS = [
+  {label:'/help', value:'/help', description:'Mostra la guida rapida.'},
+  {label:'/help pdf', value:'/help pdf', description:'Genera il manuale comandi PDF.'},
+  {label:'/inventario', value:'/inventario', description:'Mostra l’inventario del party.'},
+  {label:'/magia', value:'/magia', description:'Mostra grimorio e slot.'},
+  {label:'/torcia [on|off|auto]', value:'/torcia ', description:'Gestisce torce; completa con on, off o auto.'},
+  {label:'/ambiente [tipo]', value:'/ambiente ', description:'Imposta taverna, citta, dungeon o auto.'},
+  {label:'/incontri [frequenza]', value:'/incontri ', description:'Usa raro, normale, frequente oppure off.'},
+  {label:'/modalita [tipo]', value:'/modalita ', description:'Usa interattiva o classica.'},
+  {label:'/scheda pdf', value:'/scheda pdf', description:'Esporta la scheda del primo eroe del party.'},
+  {label:'/mappa pdf', value:'/mappa pdf', description:'Esporta la mappa tattica PDF.'},
+  {label:'/esporta', value:'/esporta', description:'Esporta la cronaca della campagna.'},
+  {label:'/suoni [test]', value:'/suoni ', description:'Attiva/disattiva gli effetti o prova i suoni.'}
+];
+
+function closeSidebar() {
+  document.body.classList.remove('sidebar-open');
+  document.getElementById('sidebarToggle').setAttribute('aria-expanded', 'false');
+}
+
+let activeInventoryName = null;
+
+function closeInventory() {
+  document.body.classList.remove('inventory-open');
+  document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'true');
+  activeInventoryName = null;
+}
+
+document.getElementById('sidebarToggle').onclick = () => {
+  const open = document.body.classList.toggle('sidebar-open');
+  document.getElementById('sidebarToggle').setAttribute('aria-expanded', String(open));
+};
+document.getElementById('sidebarBackdrop').onclick = closeSidebar;
+document.getElementById('inventoryBackdrop').onclick = closeInventory;
+document.getElementById('inventoryClose').onclick = closeInventory;
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    closeSidebar();
+    closeInventory();
+  }
+});
+
+function renderCommandList() {
+  const list = document.getElementById('commandList');
+  WEB_COMMANDS.forEach(command => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'command-shortcut';
+    button.textContent = command.label;
+    button.title = 'Inserisci ' + command.label;
+    button.onclick = () => {
+      const input = document.getElementById('action');
+      input.value = command.value;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      closeSidebar();
+    };
+    const description = document.createElement('span');
+    description.textContent = command.description;
+    item.append(button, description);
+    list.appendChild(item);
+  });
+}
+
+renderCommandList();
+
 async function api(url, data) {
   const res = await fetch(url, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
   const json = await res.json();
@@ -567,7 +726,7 @@ async function refresh() {
     const b = document.createElement('button');
     b.className = 'adv' + (a.id === activeId ? ' active' : '');
     b.textContent = a.titolo;
-    b.onclick = () => { activeId = a.id; renderActive(); renderAdventureList(); };
+    b.onclick = () => { activeId = a.id; renderActive(); renderAdventureList(); closeSidebar(); };
     const del = document.createElement('button');
     del.className = 'adv-delete';
     del.textContent = '×';
@@ -611,19 +770,50 @@ function renderActive() {
   const adv = state?.adventures.find(a => a.id === activeId);
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
+  const title = document.getElementById('partyAdventureTitle');
   if (!adv) {
+    title.textContent = 'Nessuna avventura selezionata';
     messages.innerHTML = '<div class="message">Seleziona o crea un\'avventura.</div>';
     party.innerHTML = '';
     return;
   }
+  title.textContent = adv.titolo;
   messages.innerHTML = adv.storia.map(m =>
     `<div class="message ${m.role === 'model' ? 'model' : 'user'}">${escapeHtml(m.text)}</div>`
   ).join('');
-  messages.scrollTop = messages.scrollHeight;
+  requestAnimationFrame(() => {
+    messages.scrollTop = messages.scrollHeight;
+  });
   party.innerHTML = adv.party.map(name => {
     const c = state.characters.find(x => x.nome === name);
-    return c ? `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><br>${escapeHtml(c.classe)} Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>` : '';
+    return c ? `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${escapeHtml(c.nome)}" data-character="${escapeHtml(c.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>${escapeHtml(c.classe)} Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>` : '';
   }).join('');
+  party.querySelectorAll('.inventory-button').forEach(button => {
+    button.onclick = () => showInventory(button.dataset.character);
+  });
+}
+
+async function showInventory(name) {
+  if (document.body.classList.contains('inventory-open') && activeInventoryName === name) {
+    closeInventory();
+    return;
+  }
+  activeInventoryName = name;
+  const panel = document.getElementById('inventoryPanel');
+  const content = document.getElementById('inventoryContent');
+  document.getElementById('inventoryTitle').textContent = `Inventario - ${name}`;
+  content.textContent = 'Caricamento inventario...';
+  document.body.classList.add('inventory-open');
+  panel.setAttribute('aria-hidden', 'false');
+  try {
+    const result = await api('/api/action', {
+      adventure_id:activeId,
+      action:`/inventario ${name}`
+    });
+    if (activeInventoryName === name) content.textContent = result.output || 'Inventario vuoto.';
+  } catch(e) {
+    if (activeInventoryName === name) content.textContent = e.message;
+  }
 }
 
 document.getElementById('newCharBtn').onclick = () => document.getElementById('characterDialog').showModal();
@@ -700,20 +890,32 @@ refresh().catch(e => document.getElementById('status').textContent = e.message);
 
 
 def main():
-    global PORT
+    global PORT, WEB_USERNAME, WEB_PASSWORD, AUTH_ENABLED
     if len(sys.argv) > 1 and not sys.argv[1].startswith("--"):
         game.API_KEY_ATTIVA = sys.argv[1].strip()
     else:
         game.API_KEY_ATTIVA = api_key_active()
 
+    if bool(WEB_USERNAME) != bool(WEB_PASSWORD):
+        raise RuntimeError("WEB_USERNAME e DnD_USER_PASSWORD devono essere impostate entrambe.")
+    if not AUTH_ENABLED:
+        if IS_RENDER:
+            raise RuntimeError("Configura WEB_USERNAME e DnD_USER_PASSWORD nelle variabili d'ambiente Render.")
+        WEB_USERNAME = input("Nome utente per l'interfaccia web: ").strip()
+        WEB_PASSWORD = getpass.getpass("Password per l'interfaccia web: ")
+        if not WEB_USERNAME or not WEB_PASSWORD:
+            raise RuntimeError("Nome utente e password sono obbligatori.")
+        AUTH_ENABLED = True
+
     server = ThreadingHTTPServer((HOST, PORT), WebHandler)
     url = f"http://{HOST}:{PORT}"
     print(f"D&D Scatola Rossa web: {url}")
     print("Premi Ctrl+C per fermare il server.")
-    try:
-        webbrowser.open(url)
-    except Exception:
-        pass
+    if not IS_RENDER:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
     try:
         server.serve_forever()
     except KeyboardInterrupt:
