@@ -256,6 +256,7 @@ class DnDDatabase:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     nome TEXT NOT NULL UNIQUE,
                     classe TEXT NOT NULL,
+                    razza TEXT NOT NULL DEFAULT 'Umano',
                     livello INTEGER NOT NULL DEFAULT 1,
                     allineamento TEXT NOT NULL DEFAULT 'Legale',
                     immortale INTEGER NOT NULL DEFAULT 0,
@@ -320,6 +321,8 @@ class DnDDatabase:
             if "stato_dungeon_json" not in cols:
                 self.conn.execute("ALTER TABLE avventure ADD COLUMN stato_dungeon_json TEXT DEFAULT '{}'")
             cols_pg = [r["name"] for r in self.conn.execute("PRAGMA table_info(personaggi)").fetchall()]
+            if "razza" not in cols_pg:
+                self.conn.execute("ALTER TABLE personaggi ADD COLUMN razza TEXT NOT NULL DEFAULT 'Umano'")
             if "incantesimi_json" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN incantesimi_json TEXT DEFAULT '{}'")
 
@@ -336,14 +339,14 @@ class DnDDatabase:
                 pg_id = row["id"]
                 self.conn.execute("""
                     UPDATE personaggi SET
-                        classe = ?, livello = ?, allineamento = ?, immortale = ?,
+                        classe = ?, razza = ?, livello = ?, allineamento = ?, immortale = ?,
                         forza = ?, intelligenza = ?, saggezza = ?, destrezza = ?,
                         costituzione = ?, carisma = ?, pf_attuali = ?, pf_max = ?,
                         ca = ?, mo = ?, pe = ?, ts = ?, attacco = ?,
                         abilita_classe = ?, fascia_becmi = ?, incantesimi_json = ?
                     WHERE id = ?
                 """, (
-                    eroe["classe"], int(eroe["livello"]), eroe["allineamento"], int(bool(eroe.get("immortale", False))),
+                    eroe["classe"], eroe.get("razza", "Umano"), int(eroe["livello"]), eroe["allineamento"], int(bool(eroe.get("immortale", False))),
                     int(eroe["forza"]), int(eroe["intelligenza"]), int(eroe["saggezza"]), int(eroe["destrezza"]),
                     int(eroe["costituzione"]), int(eroe["carisma"]), int(eroe["pf_attuali"]), int(eroe["pf_max"]),
                     int(eroe["ca"]), int(eroe["mo"]), int(eroe["pe"]),
@@ -353,12 +356,12 @@ class DnDDatabase:
             else:
                 cur = self.conn.execute("""
                     INSERT INTO personaggi (
-                        nome, classe, livello, allineamento, immortale,
+                        nome, classe, razza, livello, allineamento, immortale,
                         forza, intelligenza, saggezza, destrezza, costituzione, carisma,
                         pf_attuali, pf_max, ca, mo, pe, ts, attacco, abilita_classe, fascia_becmi, incantesimi_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
-                    eroe["nome"], eroe["classe"], int(eroe["livello"]), eroe["allineamento"], int(bool(eroe.get("immortale", False))),
+                    eroe["nome"], eroe["classe"], eroe.get("razza", "Umano"), int(eroe["livello"]), eroe["allineamento"], int(bool(eroe.get("immortale", False))),
                     int(eroe["forza"]), int(eroe["intelligenza"]), int(eroe["saggezza"]), int(eroe["destrezza"]),
                     int(eroe["costituzione"]), int(eroe["carisma"]), int(eroe["pf_attuali"]), int(eroe["pf_max"]),
                     int(eroe["ca"]), int(eroe["mo"]), int(eroe["pe"]),
@@ -1258,6 +1261,7 @@ def normalizza_personaggio_json(chiave, item):
     car = item.get("caratteristiche") if isinstance(item.get("caratteristiche"), dict) else {}
     item["nome"] = nome
     item.setdefault("classe", base["classe"])
+    item.setdefault("razza", "Umano")
     item.setdefault("livello", 1)
     item.setdefault("allineamento", "Legale")
     item.setdefault("forza", car.get("FOR", base["forza"]))

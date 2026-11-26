@@ -31,6 +31,8 @@ AUTH_STORE = web_auth.WebAuthStore(game.DB_FILE, USERS_FILE, WEB_USERNAME, WEB_P
 LOCK = threading.Lock()
 ADVENTURE_LOCKS_LOCK = threading.Lock()
 ADVENTURE_LOCKS = {}
+RAZZE_PERSONAGGIO = ("Umano", "Elfo", "Nano", "Halfling")
+CLASSI_RAZZA_BECMI = {"2", "3", "7"}
 game.migra_json_in_sqlite(DB)
 
 
@@ -93,6 +95,7 @@ def character_view(character):
     return {
         "nome": character["nome"],
         "classe": character["classe"],
+        "razza": character.get("razza", "Umano"),
         "livello": character["livello"],
         "allineamento": character["allineamento"],
         "pf_attuali": character["pf_attuali"],
@@ -368,8 +371,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 "my_characters": [character_view(characters[name]) for name in owned_names if name in characters],
                 "classes": [
                     {"key": k, "nome": v["classe"], "livello_max": v["max_liv"]}
-                    for k, v in game.CLASSI_BASE.items()
+                    for k, v in game.CLASSI_BASE.items() if k not in CLASSI_RAZZA_BECMI
                 ],
+                "races": RAZZE_PERSONAGGIO,
                 "modules": game.elenca_moduli_pdf(),
                 "key_set": bool(key),
                 "db": game.DB_FILE,
@@ -440,9 +444,16 @@ class WebHandler(BaseHTTPRequestHandler):
             if path == "/api/character":
                 name = str(data.get("nome", "")).strip()
                 class_key = str(data.get("classe", "1"))
+                race = str(data.get("razza", "Umano"))
                 alignment = str(data.get("allineamento", "Legale"))
                 level = int(data.get("livello", 1))
-                base = game.CLASSI_BASE.get(class_key, game.CLASSI_BASE["1"])
+                if class_key not in game.CLASSI_BASE or class_key in CLASSI_RAZZA_BECMI:
+                    json_response(self, 400, {"error": "Seleziona una classe valida."})
+                    return
+                if race not in RAZZE_PERSONAGGIO:
+                    json_response(self, 400, {"error": "Seleziona una razza valida."})
+                    return
+                base = game.CLASSI_BASE[class_key]
                 if not name:
                     name = f"{base['classe']} {len(safe_characters()) + 1}"
                 if len(name) > 60:
@@ -453,6 +464,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 hero = {
                     "nome": name,
                     "classe": base["classe"],
+                    "razza": race,
                     "livello": level,
                     "allineamento": alignment,
                     "immortale": False,
@@ -800,6 +812,7 @@ PAGE = r"""<!doctype html>
     <h2 style="color:#9c1c20">Nuovo personaggio</h2>
     <label>Nome</label><input id="charName" required>
     <label>Classe</label><select id="charClass"></select>
+    <label>Razza</label><select id="charRace"></select>
     <label>Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
     <label>Livello</label><input id="charLevel" type="number" min="1" value="1">
     <div style="display:flex;gap:8px;margin-top:14px">
@@ -1141,19 +1154,28 @@ async function refresh() {
 
   const chars = document.getElementById('characterList');
   chars.innerHTML = state.my_characters.length ? state.my_characters.map(c =>
-    `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><br><span class="muted">${escapeHtml(c.classe)} Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
+    `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><br><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
   ).join('') : '<div class="muted">Crea un personaggio per partecipare.</div>';
 
-  document.getElementById('charClass').innerHTML = state.classes.map(c =>
+  const classSelect = document.getElementById('charClass');
+  const selectedClass = classSelect.value;
+  classSelect.innerHTML = state.classes.map(c =>
     `<option value="${c.key}">${escapeHtml(c.nome)} (max Liv. ${c.livello_max})</option>`
   ).join('');
+  if (state.classes.some(c => c.key === selectedClass)) classSelect.value = selectedClass;
+  const raceSelect = document.getElementById('charRace');
+  const selectedRace = raceSelect.value;
+  raceSelect.innerHTML = state.races.map(race =>
+    `<option value="${escapeHtml(race)}">${escapeHtml(race)}</option>`
+  ).join('');
+  if (state.races.includes(selectedRace)) raceSelect.value = selectedRace;
   document.getElementById('advModule').innerHTML = '<option value="">Scenario predefinito</option>' +
     state.modules.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
   document.getElementById('advParty').innerHTML = state.my_characters.map(c =>
-    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - ${escapeHtml(c.classe)} Liv. ${c.livello}</option>`
+    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} Liv. ${c.livello}</option>`
   ).join('');
   document.getElementById('joinCharacter').innerHTML = state.my_characters.map(c =>
-    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - ${escapeHtml(c.classe)} Liv. ${c.livello}</option>`
+    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} Liv. ${c.livello}</option>`
   ).join('');
   if (!state.adventures.some(a => a.id === activeId && a.joined)) {
     activeId = state.adventures.find(a => a.joined)?.id || null;
@@ -1232,7 +1254,7 @@ function renderActive() {
   }
   party.innerHTML = adv.party.map(name => {
     const c = state.characters.find(x => x.nome === name);
-    return c ? `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${escapeHtml(c.nome)}" data-character="${escapeHtml(c.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>${escapeHtml(c.classe)} Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>` : '';
+    return c ? `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${escapeHtml(c.nome)}" data-character="${escapeHtml(c.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>` : '';
   }).join('');
   party.querySelectorAll('.inventory-button').forEach(button => {
     button.onclick = () => showInventory(button.dataset.character);
@@ -1270,6 +1292,7 @@ document.getElementById('createChar').onclick = async (event) => {
     await api('/api/character',{
       nome:document.getElementById('charName').value,
       classe:document.getElementById('charClass').value,
+      razza:document.getElementById('charRace').value,
       allineamento:document.getElementById('charAlignment').value,
       livello:parseInt(document.getElementById('charLevel').value || '1')
     });
