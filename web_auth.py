@@ -52,6 +52,13 @@ class WebAuthStore:
 					PRIMARY KEY (adventure_id, user_id),
 					FOREIGN KEY (user_id) REFERENCES web_users(id) ON DELETE CASCADE
 				);
+				CREATE TABLE IF NOT EXISTS web_adventure_member_characters (
+					adventure_id TEXT NOT NULL,
+					user_id INTEGER NOT NULL,
+					character_name TEXT NOT NULL,
+					PRIMARY KEY (adventure_id, user_id),
+					FOREIGN KEY (user_id) REFERENCES web_users(id) ON DELETE CASCADE
+				);
 				CREATE TABLE IF NOT EXISTS web_adventure_owners (
 					adventure_id TEXT PRIMARY KEY,
 					user_id INTEGER NOT NULL,
@@ -402,6 +409,22 @@ class WebAuthStore:
 			).fetchone()
 		return row is not None
 
+	def set_member_character(self, user_id, adventure_id, character_name):
+		with self._connect() as conn:
+			conn.execute(
+				"INSERT INTO web_adventure_member_characters (adventure_id, user_id, character_name) VALUES (?, ?, ?) "
+				"ON CONFLICT(adventure_id, user_id) DO UPDATE SET character_name = excluded.character_name",
+				(adventure_id, user_id, character_name)
+			)
+
+	def member_character(self, user_id, adventure_id):
+		with self._connect() as conn:
+			row = conn.execute(
+				"SELECT character_name FROM web_adventure_member_characters WHERE adventure_id = ? AND user_id = ?",
+				(adventure_id, user_id)
+			).fetchone()
+		return row["character_name"] if row else None
+
 	def member_names(self, adventure_id):
 		with self._connect() as conn:
 			rows = conn.execute("""
@@ -428,5 +451,6 @@ class WebAuthStore:
 
 	def remove_adventure(self, adventure_id):
 		with self._connect() as conn:
+			conn.execute("DELETE FROM web_adventure_member_characters WHERE adventure_id = ?", (adventure_id,))
 			conn.execute("DELETE FROM web_adventure_members WHERE adventure_id = ?", (adventure_id,))
 			conn.execute("DELETE FROM web_adventure_owners WHERE adventure_id = ?", (adventure_id,))

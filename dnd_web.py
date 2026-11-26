@@ -293,6 +293,15 @@ def perform_action(adventure_id, action, user):
             return 404, {"error": "Avventura non trovata."}
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+        party_names = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
+        character_name = AUTH_STORE.member_character(user["id"], adventure_id)
+        owned_names = {name.casefold() for name in AUTH_STORE.character_names(user["id"])}
+        party_names_normalized = {name.casefold() for name in party_names}
+        if not character_name or character_name.casefold() not in owned_names or character_name.casefold() not in party_names_normalized:
+            character_name = next((name for name in party_names if name.casefold() in owned_names), None)
+            if not character_name:
+                return 409, {"error": "Non è possibile identificare il tuo personaggio in questa avventura. Contatta il proprietario della sessione."}
+            AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
         with LOCK:
             slash, slash_output = execute_slash(adventure, party, action)
@@ -316,7 +325,7 @@ def perform_action(adventure_id, action, user):
         if adventure.get("buio_totale"):
             action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
 
-        action = f"[{user['username']}] {action}"
+        action = f"[{character_name}] {action}"
         adventure["storia"].append({"role": "user", "parts": [{"text": action}]})
         with LOCK:
             DB.aggiungi_messaggio(adventure_id, "user", action)
@@ -592,6 +601,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     with LOCK:
                         DB.salva_metadati_avventura(adventure)
                     AUTH_STORE.add_member(user["id"], adventure_id)
+                    AUTH_STORE.set_member_character(user["id"], adventure_id, character)
                 json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
                 return
 
@@ -671,6 +681,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     DB.aggiungi_messaggio(adventure_id, "user", prompt)
                     DB.aggiungi_messaggio(adventure_id, "model", response)
                     AUTH_STORE.add_member(user["id"], adventure_id)
+                    AUTH_STORE.set_member_character(user["id"], adventure_id, party_names[0])
                     AUTH_STORE.add_adventure_owner(user["id"], adventure_id)
                 json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
                 return
@@ -736,6 +747,10 @@ PAGE = r"""<!doctype html>
       background:linear-gradient(90deg,#321313,var(--red)); color:white; border-bottom:3px solid var(--gold); }
     header h1 { margin:0; font-size:21px; letter-spacing:.5px; }
     header .status { font-size:13px; color:#f4dda0; }
+    #busyIndicator[hidden] { display:none; }
+    .busy-indicator { display:inline-flex; align-items:center; font-size:21px; line-height:1; }
+    .busy-indicator[aria-hidden="false"] { animation: hourglass-turn 1.2s ease-in-out infinite; }
+    @keyframes hourglass-turn { 50% { transform:rotate(180deg); } }
     main { height:calc(100vh - 58px); display:grid; grid-template-columns:280px minmax(0, 1fr); }
     aside, section { min-height:0; }
     aside { background:var(--paper); border-right:1px solid #baaa88; overflow:auto; padding:14px; }
@@ -760,6 +775,9 @@ PAGE = r"""<!doctype html>
     .message { max-width:900px; margin:0 auto 14px; white-space:pre-wrap; line-height:1.48; }
     .message.user { border-left:3px solid #7c8b67; padding:9px 12px; background:#f0ead8; }
     .message.model { border-left:3px solid var(--red); padding:9px 12px; background:white; }
+    .message.model.has-dice-link { position:relative; padding-right:54px; }
+    .message-dice-link { position:absolute; top:7px; right:8px; display:grid; place-items:center; width:34px; height:34px; padding:4px; background:#a83336; border:1px solid #7c2626; border-radius:4px; color:white; }
+    .message-dice-link svg { width:23px; height:23px; }
     .composer { border-top:1px solid #b8a985; background:#e9dfc2; padding:12px 16px; }
     .composer-row { display:flex; gap:8px; }
     .composer textarea { resize:none; height:48px; }
@@ -837,7 +855,7 @@ PAGE = r"""<!doctype html>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <h1>D&amp;D - Scatola Rossa</h1>
-  <div style="display:flex;align-items:center;gap:12px"><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+  <div style="display:flex;align-items:center;gap:12px"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
@@ -958,6 +976,14 @@ PAGE = r"""<!doctype html>
 <script>
 let state = null;
 let activeId = null;
+let processingOperations = 0;
+
+function setProcessing(active) {
+  processingOperations = Math.max(0, processingOperations + (active ? 1 : -1));
+  const indicator = document.getElementById('busyIndicator');
+  indicator.hidden = processingOperations === 0;
+  indicator.setAttribute('aria-hidden', String(indicator.hidden));
+}
 
 const WEB_COMMANDS = [
   {label:'/help', value:'/help', description:'Mostra la guida rapida.'},
@@ -1184,6 +1210,10 @@ function escapeHtml(value) {
   return div.innerHTML;
 }
 
+function requestsDiceRoll(text) {
+  return /\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}\b(?:dado|dadi|tiro|tiri)\b|\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}(?:\d*d\d+)\b|\b(?:dado|dadi)\b.{0,60}\b(?:tira|lancia|effettua|esegui|fai|fate)\b/i.test(text);
+}
+
 async function refresh() {
   if (refreshing || document.getElementById('gameView').hidden) return;
   refreshing = true;
@@ -1327,9 +1357,14 @@ function renderActive() {
     return;
   }
   title.textContent = `${adv.titolo} — ${adv.members.join(', ') || 'nessun partecipante'}`;
-  const messageHtml = adv.storia.map(m =>
-    `<div class="message ${m.role === 'model' ? 'model' : 'user'}">${escapeHtml(m.text)}</div>`
-  ).join('');
+  const messageHtml = adv.storia.map(m => {
+    const isModel = m.role === 'model';
+    const showDiceLink = isModel && requestsDiceRoll(m.text);
+    const diceLink = showDiceLink
+      ? '<a class="message-dice-link" href="https://dungeonedraghi.it/strumenti/dadi-online/" target="_blank" rel="noopener noreferrer" title="Apri i dadi online in una nuova scheda" aria-label="Apri i dadi online in una nuova scheda"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3.5 7.3 8.5 5 8.5-5M12 12.3V22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="16" cy="8" r="1" fill="currentColor"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg></a>'
+      : '';
+    return `<div class="message ${isModel ? 'model' : 'user'}${showDiceLink ? ' has-dice-link' : ''}">${escapeHtml(m.text)}${diceLink}</div>`;
+  }).join('');
   const wasAtBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60;
   const adventureChanged = renderedAdventureId !== adv.id;
   if (adventureChanged || messages.innerHTML !== messageHtml) {
@@ -1400,6 +1435,7 @@ document.getElementById('createAdv').onclick = async (event) => {
   if (!party.length) { alert('Seleziona almeno un personaggio.'); return; }
   const send = document.getElementById('sendBtn');
   send.disabled = true;
+  setProcessing(true);
   try {
     const result = await api('/api/adventure',{
       titolo:document.getElementById('advTitle').value,
@@ -1411,7 +1447,7 @@ document.getElementById('createAdv').onclick = async (event) => {
     document.getElementById('adventureDialog').close();
     await refresh();
   } catch(e) { alert(e.message); }
-  finally { send.disabled = false; }
+  finally { send.disabled = false; setProcessing(false); }
 };
 
 document.getElementById('sendBtn').onclick = sendAction;
@@ -1425,6 +1461,7 @@ async function sendAction() {
   if (!action) return;
   const send = document.getElementById('sendBtn');
   send.disabled = true;
+  setProcessing(true);
   document.getElementById('output').textContent = 'Il Dungeon Master sta valutando...';
   try {
     const result = await api('/api/action',{adventure_id:activeId,action});
@@ -1435,6 +1472,7 @@ async function sendAction() {
     document.getElementById('output').textContent = e.message;
   } finally {
     send.disabled = false;
+    setProcessing(false);
   }
 }
 
