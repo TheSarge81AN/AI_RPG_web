@@ -751,6 +751,12 @@ PAGE = r"""<!doctype html>
     .busy-indicator { display:inline-flex; align-items:center; font-size:21px; line-height:1; }
     .busy-indicator[aria-hidden="false"] { animation: hourglass-turn 1.2s ease-in-out infinite; }
     @keyframes hourglass-turn { 50% { transform:rotate(180deg); } }
+    #databaseSavingIndicator[hidden] { display:none; }
+    .database-saving-indicator { position:fixed; z-index:40; right:18px; bottom:18px; display:grid; place-items:center; width:44px; height:44px; padding:8px; color:var(--red); background:var(--paper); border:2px solid var(--gold); border-radius:50%; box-shadow:0 3px 12px #0006; }
+    .database-saving-indicator[aria-hidden="false"] { animation: database-saving-pulse 1s ease-in-out infinite alternate; }
+    .database-saving-indicator svg { width:24px; height:24px; }
+    @keyframes database-saving-pulse { to { transform:scale(1.12); } }
+    @media (prefers-reduced-motion: reduce) { .busy-indicator[aria-hidden="false"], .database-saving-indicator[aria-hidden="false"] { animation:none; } }
     main { height:calc(100vh - 58px); display:grid; grid-template-columns:280px minmax(0, 1fr); }
     aside, section { min-height:0; }
     aside { background:var(--paper); border-right:1px solid #baaa88; overflow:auto; padding:14px; }
@@ -972,16 +978,25 @@ PAGE = r"""<!doctype html>
     </section>
   </main>
 </section>
+<span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Salvataggio sul database in corso" aria-live="polite" aria-hidden="true" title="Salvataggio sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
 
 <script>
 let state = null;
 let activeId = null;
 let processingOperations = 0;
+let databaseSavingOperations = 0;
 
 function setProcessing(active) {
   processingOperations = Math.max(0, processingOperations + (active ? 1 : -1));
   const indicator = document.getElementById('busyIndicator');
   indicator.hidden = processingOperations === 0;
+  indicator.setAttribute('aria-hidden', String(indicator.hidden));
+}
+
+function setDatabaseSaving(active) {
+  databaseSavingOperations = Math.max(0, databaseSavingOperations + (active ? 1 : -1));
+  const indicator = document.getElementById('databaseSavingIndicator');
+  indicator.hidden = databaseSavingOperations === 0;
   indicator.setAttribute('aria-hidden', String(indicator.hidden));
 }
 
@@ -1053,10 +1068,16 @@ function renderCommandList() {
 renderCommandList();
 
 async function api(url, data) {
-  const res = await fetch(url, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error || 'Errore');
-  return json;
+  const savesData = Boolean(data);
+  if (savesData) setDatabaseSaving(true);
+  try {
+    const res = await fetch(url, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || 'Errore');
+    return json;
+  } finally {
+    if (savesData) setDatabaseSaving(false);
+  }
 }
 
 let refreshing = false;
