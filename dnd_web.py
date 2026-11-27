@@ -567,6 +567,45 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
             user = self.current_user
 
+            if path == "/api/diary":
+                adventure_id = str(data.get("adventure_id", "")).strip()
+                operation = str(data.get("operation", ""))
+                if not adventure_id:
+                    json_response(self, 400, {"error": "Avventura non valida."})
+                    return
+                if not AUTH_STORE.is_member(user["id"], adventure_id):
+                    json_response(self, 403, {"error": "Unisciti all'avventura per gestire il diario."})
+                    return
+                with adventure_lock_for(adventure_id):
+                    with LOCK:
+                        if operation == "add":
+                            note = str(data.get("text", "")).strip()
+                            if not note:
+                                json_response(self, 400, {"error": "Scrivi il testo dell'annotazione."})
+                                return
+                            if len(note) > 2000:
+                                json_response(self, 400, {"error": "L'annotazione non può superare 2000 caratteri."})
+                                return
+                            DB.aggiungi_nota(avventura_id=adventure_id, testo_nota=note)
+                        elif operation == "delete":
+                            try:
+                                note_id = int(data.get("note_id"))
+                            except (TypeError, ValueError):
+                                json_response(self, 400, {"error": "Annotazione non valida."})
+                                return
+                            if note_id <= 0:
+                                json_response(self, 400, {"error": "Annotazione non valida."})
+                                return
+                            if not DB.elimina_nota(adventure_id, note_id):
+                                json_response(self, 404, {"error": "Annotazione non trovata."})
+                                return
+                        elif operation != "list":
+                            json_response(self, 400, {"error": "Operazione diario non valida."})
+                            return
+                        notes = DB.carica_note_diario(adventure_id)
+                json_response(self, 200, {"ok": True, "notes": notes})
+                return
+
             if path == "/api/character/delete":
                 requested_name = str(data.get("character", "")).strip()
                 if not requested_name or not AUTH_STORE.owns_character(user["id"], requested_name):
@@ -983,6 +1022,14 @@ PAGE = r"""<!doctype html>
     dialog { color:var(--ink); background:var(--paper); border:1px solid var(--panel-border); border-radius:16px; box-shadow:0 24px 64px #0005; }
     dialog::backdrop { background:#11182099; backdrop-filter:blur(3px); }
     dialog h2 { color:var(--red); }
+    .diary-dialog { width:min(620px,calc(100vw - 24px)); max-height:min(85vh,760px); max-height:min(85dvh,760px); padding:20px; overflow:auto; }
+    .diary-dialog h2 { margin:0; }
+    .diary-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .diary-note-list { list-style:none; margin:12px 0 0; padding:0; }
+    .diary-note { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--panel-heading-border); }
+    .diary-note-content { flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; }
+    .diary-note-time { display:block; margin-bottom:5px; color:var(--muted); font-size:12px; }
+    .diary-note-delete { flex:0 0 auto; }
     .chat { min-width:0; }
     @media (max-width:900px) {
       main { grid-template-columns:240px minmax(0, 1fr); }
@@ -1048,6 +1095,7 @@ PAGE = r"""<!doctype html>
     <div class="panel">
       <h2>Partita</h2>
       <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
+      <button id="diaryBtn" class="secondary" type="button" style="width:100%;margin:0 0 8px" disabled>Gestisci diario</button>
       <div id="party"></div>
     </div>
     <div class="panel">
@@ -1131,6 +1179,19 @@ PAGE = r"""<!doctype html>
 </dialog>
 </div>
 
+<dialog id="diaryDialog" class="diary-dialog" aria-labelledby="diaryTitle">
+  <div class="diary-heading">
+    <h2 id="diaryTitle">Diario dell'avventura</h2>
+    <button id="diaryClose" class="secondary" type="button" aria-label="Chiudi diario">×</button>
+  </div>
+  <p id="diaryAdventureTitle" class="muted"></p>
+  <label for="diaryNoteInput">Nuova annotazione</label>
+  <textarea id="diaryNoteInput" rows="3" maxlength="2000" placeholder="Scrivi un appunto per il gruppo..."></textarea>
+  <button id="diarySave" type="button" style="margin-top:8px">Salva annotazione</button>
+  <p id="diaryMessage" class="admin-key-status" role="status" aria-live="polite"></p>
+  <ul id="diaryNotes" class="diary-note-list"></ul>
+</dialog>
+
 <section id="adminView" hidden>
   <header>
     <h1>Amministrazione</h1>
@@ -1180,6 +1241,7 @@ PAGE = r"""<!doctype html>
 <script>
 let state = null;
 let activeId = null;
+let activeDiaryAdventureId = null;
 let processingOperations = 0;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
@@ -1313,6 +1375,10 @@ document.getElementById('sidebarToggle').onclick = () => {
 document.getElementById('sidebarBackdrop').onclick = closeSidebar;
 document.getElementById('inventoryBackdrop').onclick = closeInventory;
 document.getElementById('inventoryClose').onclick = closeInventory;
+document.getElementById('diaryBtn').onclick = openDiary;
+document.getElementById('diaryClose').onclick = () => document.getElementById('diaryDialog').close();
+document.getElementById('diaryDialog').addEventListener('close', () => { activeDiaryAdventureId = null; });
+document.getElementById('diarySave').onclick = saveDiaryNote;
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     closeSidebar();
@@ -1791,6 +1857,7 @@ function renderActive(allowAutoScroll = true) {
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
+  document.getElementById('diaryBtn').disabled = !adv;
   if (!adv) {
     title.textContent = 'Nessuna avventura selezionata';
     const placeholder = '<div class="message">Seleziona una sessione a cui partecipi o unisciti a una sessione disponibile.</div>';
@@ -1889,6 +1956,108 @@ async function showInventory(name) {
     if (activeInventoryName === name) document.getElementById('inventoryContent').textContent = result.output || 'Inventario vuoto.';
   } catch(e) {
     if (activeInventoryName === name) document.getElementById('inventoryContent').textContent = e.message;
+  }
+}
+
+async function openDiary() {
+  const adventure = state?.adventures.find(item => item.id === activeId && item.joined);
+  if (!adventure) return;
+  closeSidebar();
+  closeInventory();
+  activeDiaryAdventureId = adventure.id;
+  document.getElementById('diaryTitle').textContent = `Diario — ${adventure.titolo}`;
+  document.getElementById('diaryAdventureTitle').textContent = 'Annotazioni condivise con il gruppo.';
+  document.getElementById('diaryNoteInput').value = '';
+  document.getElementById('diaryMessage').textContent = '';
+  document.getElementById('diaryDialog').showModal();
+  await loadDiaryNotes(adventure.id);
+}
+
+async function loadDiaryNotes(adventureId) {
+  const list = document.getElementById('diaryNotes');
+  list.textContent = 'Caricamento annotazioni...';
+  try {
+    const result = await api('/api/diary', {operation:'list', adventure_id:adventureId});
+    if (activeDiaryAdventureId !== adventureId) return;
+    renderDiaryNotes(result.notes, adventureId);
+  } catch(e) {
+    if (activeDiaryAdventureId === adventureId) {
+      list.replaceChildren();
+      document.getElementById('diaryMessage').textContent = e.message;
+    }
+  }
+}
+
+function renderDiaryNotes(notes, adventureId) {
+  const list = document.getElementById('diaryNotes');
+  list.replaceChildren();
+  if (!notes.length) {
+    const empty = document.createElement('li');
+    empty.className = 'muted';
+    empty.textContent = 'Nessuna annotazione salvata.';
+    list.appendChild(empty);
+    return;
+  }
+  notes.forEach(note => {
+    const item = document.createElement('li');
+    item.className = 'diary-note';
+    const content = document.createElement('div');
+    content.className = 'diary-note-content';
+    const timestamp = document.createElement('time');
+    timestamp.className = 'diary-note-time';
+    timestamp.textContent = note.timestamp;
+    const text = document.createElement('div');
+    text.textContent = note.testo;
+    content.append(timestamp, text);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'danger diary-note-delete';
+    remove.textContent = 'Elimina';
+    remove.setAttribute('aria-label', 'Elimina annotazione');
+    remove.onclick = async () => {
+      if (!confirm('Eliminare questa annotazione dal diario?')) return;
+      remove.disabled = true;
+      try {
+        const result = await api('/api/diary', {
+          operation:'delete',
+          adventure_id:adventureId,
+          note_id:note.id
+        });
+        if (activeDiaryAdventureId !== adventureId) return;
+        renderDiaryNotes(result.notes, adventureId);
+        document.getElementById('diaryMessage').textContent = 'Annotazione eliminata.';
+      } catch(e) {
+        document.getElementById('diaryMessage').textContent = e.message;
+        remove.disabled = false;
+      }
+    };
+    item.append(content, remove);
+    list.appendChild(item);
+  });
+}
+
+async function saveDiaryNote() {
+  const adventureId = activeDiaryAdventureId;
+  const input = document.getElementById('diaryNoteInput');
+  const button = document.getElementById('diarySave');
+  const message = document.getElementById('diaryMessage');
+  const text = input.value.trim();
+  if (!adventureId || !text) {
+    message.textContent = 'Scrivi il testo dell’annotazione.';
+    return;
+  }
+  button.disabled = true;
+  message.textContent = '';
+  try {
+    const result = await api('/api/diary', {operation:'add', adventure_id:adventureId, text});
+    if (activeDiaryAdventureId !== adventureId) return;
+    input.value = '';
+    renderDiaryNotes(result.notes, adventureId);
+    message.textContent = 'Annotazione salvata.';
+  } catch(e) {
+    message.textContent = e.message;
+  } finally {
+    button.disabled = false;
   }
 }
 

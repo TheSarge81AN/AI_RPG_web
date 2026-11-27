@@ -477,6 +477,24 @@ class DnDDatabase:
                 (avventura_id, testo_nota.strip())
             )
 
+    def carica_note_diario(self, avventura_id: str) -> list:
+        cur = self.conn.execute(
+            "SELECT id, testo, timestamp FROM diario_note WHERE avventura_id = ? ORDER BY id ASC",
+            (avventura_id,)
+        )
+        return [
+            {"id": row["id"], "testo": row["testo"], "timestamp": str(row["timestamp"])}
+            for row in cur.fetchall()
+        ]
+
+    def elimina_nota(self, avventura_id: str, nota_id: int) -> bool:
+        with self.conn:
+            cur = self.conn.execute(
+                "DELETE FROM diario_note WHERE avventura_id = ? AND id = ?",
+                (avventura_id, nota_id)
+            )
+        return cur.rowcount > 0
+
     def get_note_formattate(self, avventura_id: str) -> str:
         cur = self.conn.execute(
             "SELECT testo, timestamp FROM diario_note WHERE avventura_id = ? ORDER BY id ASC",
