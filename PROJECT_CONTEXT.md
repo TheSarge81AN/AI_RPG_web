@@ -40,6 +40,7 @@ La pagina usa API HTTP JSON e riusa funzioni di `dnd-fork.py` per personaggi, av
 - login con cookie HttpOnly, logout e provisioning account riservato all'amministratore;
 - gestione account JSON locale oppure tabella PostgreSQL `web_users` remota, con hash/salt scrypt, reimpostazione password e revoca degli account;
 - pagina amministrativa per chiave Gemini, gestione account e pulizia di tutte le avventure (comprese quelle iniziali o senza proprietario);
+- pagina `Regole applicate`, accessibile dal pulsante `?` accanto ad Amministrazione per tutti gli utenti autenticati, con riepilogo delle meccaniche, limiti dell'IA e fonti aperte;
 - personaggi associati all'account che li crea, eliminabili dall'interfaccia; l'eliminazione li rimuove dai party delle avventure ma è bloccata se il personaggio è l'ultimo membro di un'avventura;
 - i personaggi morti sono persistiti e mostrati nel Cimitero degli Eroi con il titolo dell'avventura in cui sono caduti; non sono ammessi ad azioni di gioco, nuove avventure o join; risultati dei comandi slash esposti nel drawer condiviso con l'inventario;
 - elenco delle avventure condivise e join con un personaggio proprio;
@@ -121,6 +122,8 @@ Il database ha priorita una volta migrato. Evitare modifiche alla migrazione sen
 - PDF: schede personaggio, mappe tattiche/dossier e manuale comandi.
 - Esportazione cronache Markdown.
 - Controllo automatico hash/manuale PDF all'avvio.
+
+La pagina web `Regole applicate` distingue i calcoli automatici implementati in `dnd-fork.py` dalle procedure delegate al prompt Gemini e dalle estensioni personalizzate. Tra le fonti aperte consigliate cita il Basic Fantasy RPG (CC BY-SA 4.0, riferimento old-school) e gli SRD ufficiali D&D 5.1/5.2.1 (CC BY 4.0, edizione diversa da BECMI): verificare licenze e attribuzione prima di integrare contenuti.
 
 ## Struttura repository
 

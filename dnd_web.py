@@ -938,7 +938,7 @@ PAGE = r"""<!doctype html>
     * { box-sizing:border-box; }
     body { margin:0; background:var(--app-bg); color:var(--ink); font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; transition:background-color .2s ease,color .2s ease; }
     #gameView { display:flex; flex-direction:column; width:100%; height:100vh; height:100dvh; min-height:0; overflow:hidden; }
-    #gameView[hidden], #loginView[hidden], #adminView[hidden], #cemeteryView[hidden] { display:none; }
+    #gameView[hidden], #loginView[hidden], #adminView[hidden], #cemeteryView[hidden], #rulesView[hidden] { display:none; }
     .login-view { min-height:100vh; display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at top,var(--red),var(--app-bg) 70%); }
     .login-card { width:min(440px,100%); padding:32px; background:var(--paper); border:1px solid var(--gold); border-radius:18px; box-shadow:0 24px 64px #0005; }
     .login-card h1 { margin:0 0 8px; color:var(--red); text-align:center; letter-spacing:-.04em; }
@@ -1025,7 +1025,16 @@ PAGE = r"""<!doctype html>
     .muted { color:var(--muted); font-size:12px; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
     #adminView main.admin-main { height:auto; min-height:calc(100vh - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
-    #cemeteryView main.cemetery-main { flex:none; height:calc(100vh - 64px); height:calc(100dvh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
+    #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:none; height:calc(100vh - 64px); height:calc(100dvh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
+    .rules-content { max-width:1100px; margin:0 auto; }
+    .rules-lead { margin:0 0 16px; padding:16px; color:var(--label); background:var(--panel); border:1px solid var(--panel-border); border-left:4px solid var(--gold); border-radius:12px; line-height:1.6; }
+    .rules-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-items:start; gap:14px; }
+    .rules-card { margin:0; line-height:1.55; }
+    .rules-card h2 { margin:0 0 10px; color:var(--red); font-size:17px; }
+    .rules-card ul { margin:0; padding-left:20px; }
+    .rules-card li + li { margin-top:7px; }
+    .rules-card a { color:var(--red); font-weight:600; }
+    .rules-card .muted { line-height:1.5; }
     .cemetery-heading { max-width:1100px; margin:0 auto 18px; }
     .cemetery-heading h2 { margin:0 0 6px; color:var(--red); }
     .cemetery-grid { max-width:1100px; margin:0 auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:14px; }
@@ -1062,7 +1071,7 @@ PAGE = r"""<!doctype html>
       #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
       main { display:flex; flex-direction:column; height:auto; }
       #adminView main.admin-main { display:block; height:auto; }
-      #cemeteryView main.cemetery-main { height:calc(100vh - 64px); height:calc(100dvh - 64px); }
+      #cemeteryView main.cemetery-main, #rulesView main.rules-main { height:calc(100vh - 64px); height:calc(100dvh - 64px); }
       #sidebar {
         position:fixed; z-index:20; top:64px; bottom:0; left:0;
         width:min(86vw, 320px); border-right:1px solid var(--line);
@@ -1103,7 +1112,7 @@ PAGE = r"""<!doctype html>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <h1>D&amp;D - Scatola Rossa</h1>
-  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
@@ -1251,6 +1260,75 @@ PAGE = r"""<!doctype html>
   <main class="cemetery-main">
     <div class="cemetery-heading"><h2>Caduti in avventura</h2><p class="muted">I personaggi nel cimitero non possono essere scelti per nuove sessioni.</p></div>
     <div id="cemeteryList" class="cemetery-grid"></div>
+  </main>
+</section>
+<section id="rulesView" aria-labelledby="rulesTitle" hidden>
+  <header>
+    <h1 id="rulesTitle" tabindex="-1">Regole applicate</h1>
+    <div class="header-actions"><div class="palette-control"><label for="rulesPalette">Palette</label><select class="palette-select" id="rulesPalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="rulesBack" class="secondary" type="button">Torna al gioco</button><button id="rulesLogoutBtn" class="secondary" type="button">Esci</button></div>
+  </header>
+  <main class="rules-main">
+    <div class="rules-content">
+      <p class="rules-lead">Questa guida riassume le regole e le automazioni configurate nel progetto. È un adattamento ispirato a D&amp;D BECMI, non una trascrizione né una garanzia di conformità ai manuali ufficiali: alcune procedure sono semplificate o aggiunte dal progetto e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
+      <div class="rules-grid">
+        <article class="panel rules-card">
+          <h2>Ambientazione delle regole e personaggi</h2>
+          <ul>
+            <li>Struttura a fasce BECMI: Basic (livelli 1–3), Expert (4–14), Companion (15–25), Master (26+) e Immortal per i personaggi immortali.</li>
+            <li>Nove classi selezionabili: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling, Druido e Paladino. Druido e Paladino sono estensioni del progetto rispetto alle sette classi tradizionali del BECMI; per il Ladro sono calcolate abilità percentuali e alcune classi ottengono il privilegio di dominio dal 9° livello.</li>
+            <li>Sei caratteristiche (Forza, Intelligenza, Saggezza, Destrezza, Costituzione, Carisma), con modificatori da −3 a +3. Creazione con valori predefiniti per classe oppure sei tiri separati di 3d6.</li>
+            <li>Punti ferita iniziali basati sul dado vita e sulla Costituzione; oro iniziale fisso per classe o 3d6 × 10 nella creazione casuale. Equipaggiamento iniziale definito per classe e allineamento Legale, Neutrale o Caotico.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Combattimento, crescita e scheda</h2>
+          <ul>
+            <li>Classe Armatura discendente e THAC0 calcolato per classe/livello; il codice pre-calcola risultati d'attacco di riferimento contro CA 9, 5, 2, 0 e −5.</li>
+            <li>Cinque categorie di Tiri Salvezza: Morte/Veleno, Bacchette, Paralisi, Soffio e Incantesimi, con valori dipendenti da classe e livello.</li>
+            <li>Punti Esperienza e soglie di avanzamento per classe; il codice attribuisce 1 PE per ogni MO recuperata come istruzione al DM. Il dado vita cresce fino al 9° livello, poi si applica un incremento fisso per classe.</li>
+            <li>Le soglie di livello massimo cambiano per classe; il codice gestisce anche fasce e ranghi Immortali. Il prompt stabilisce che a 0 PF il personaggio muore; nell'interfaccia web i caduti sono archiviati nel Cimitero e non possono essere riutilizzati.</li>
+            <li>Le regole di attacco e molte prove in scena sono invece risolte dal DM AI, non da un simulatore completo di combattimento.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Magia e riposo</h2>
+          <ul>
+            <li>Slot giornalieri calcolati per classe e livello; Mago/Elfo usano magia arcana, Chierico/Druido/Paladino magia divina.</li>
+            <li>Il database contiene 36 incantesimi (cerchi 1–3); si possono preparare, lanciare e consumare slot. La tabella degli slot contempla cerchi più alti, ma il catalogo presente è limitato ai primi tre.</li>
+            <li>Riposo breve: 10 minuti. Riposo lungo: 8 ore, recupera 1d3 PF a ciascun personaggio ferito, ripristina gli slot e consuma una razione per personaggio quando disponibile.</li>
+            <li>Durante un accampamento in un luogo buio è previsto un controllo di imboscata notturna, con probabilità 1 su 1d8; il riposo in un ambiente illuminato è trattato come sicuro.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Esplorazione, luce e incontri</h2>
+          <ul>
+            <li>Un turno di esplorazione dura 10 minuti nei dungeon bui. Una torcia dura 6 turni; la sostituzione automatica da inventario è attiva per impostazione predefinita.</li>
+            <li>La luce ambientale sospende il consumo delle torce. L'ambiente può essere rilevato dalla narrazione del DM oppure impostato manualmente.</li>
+            <li>Nel buio totale il prompt applica una penalità di −4 al tiro per colpire e alla CA. È una regola personalizzata del progetto.</li>
+            <li>Incontri erranti nei dungeon: frequenza rara (ogni 4 turni, 1 su 1d8), normale (ogni 3, 1 su 1d6), frequente (ogni 2, 1 su 1d6), oppure disattivata; è previsto un cooldown.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Dadi e decisioni del Dungeon Master</h2>
+          <ul>
+            <li>Modalità Interattiva: il DM chiede al giocatore il tiro per le prove incerte e attende il risultato reale; dopo un attacco riuscito chiede separatamente il tiro dei danni. Il DM gestisce direttamente i tiri di mostri e pericoli.</li>
+            <li>Modalità Classica: il DM narra le prove mostrando i tiri e i calcoli; è disponibile anche il lancio automatico dei dadi locali.</li>
+            <li>Il progetto include tiri di reazione dei mostri 2d6 (da attacco immediato ad atteggiamento amichevole) e tiri di morale 2d6, richiesti dalle istruzioni al DM.</li>
+            <li>Le regole di sorpresa, movimento, iniziativa, danni, effetti degli incantesimi e molte prove non sono applicate da un motore deterministico completo: il prompt le affida al modello, che può interpretarle in modo variabile.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Fonti aperte e idee per estensioni</h2>
+          <ul>
+            <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG — download ufficiali</a>: gioco old-school vicino a BECMI, pubblicato con contenuti sotto CC BY-SA 4.0. Utile come riferimento per esplorazione, incontri, mostri, tesori e procedure da rendere deterministiche. Per riutilizzare materiale, verificare attribuzione e condizioni ShareAlike.</li>
+            <li><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">Testo della licenza CC BY-SA 4.0</a>: attribuire la fonte, indicare le modifiche e distribuire gli adattamenti alle stesse condizioni.</li>
+            <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">D&amp;D System Reference Document (SRD) ufficiale</a>: SRD 5.2.1 e versioni precedenti disponibili sotto CC BY 4.0; la pagina include anche SRD 5.1 e il download italiano. È materiale di un'edizione diversa: usarlo come ispirazione o riferimento, non come regole BECMI intercambiabili; rispettare attribuzione e ambito della licenza.</li>
+            <li>Prossime estensioni sensate: tabelle esplicite per sorpresa e iniziativa; procedure verificabili per trappole, porte segrete e abilità del Ladro; morale e reazione risolti dal codice; ingombro, turni di guardia, tesori e assegnazione PE configurabili.</li>
+          </ul>
+          <p class="muted">Le licenze si applicano ai contenuti e alle versioni indicati dalle rispettive fonti: verificare sempre il testo aggiornato prima di integrare regole, tabelle o testi nel progetto.</p>
+        </article>
+      </div>
+    </div>
   </main>
 </section>
 <span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
@@ -1436,6 +1514,7 @@ function showLogin(message = '') {
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
+  document.getElementById('rulesView').hidden = true;
   document.getElementById('loginView').hidden = false;
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
@@ -1450,6 +1529,7 @@ async function showGame(user) {
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
+  document.getElementById('rulesView').hidden = true;
   document.getElementById('gameView').hidden = false;
   document.getElementById('currentUser').textContent = user.username;
   document.getElementById('adminBtn').hidden = !user.is_admin;
@@ -1479,6 +1559,13 @@ document.getElementById('logoutBtn').onclick = async () => {
 
 document.getElementById('adminBtn').onclick = openAdmin;
 document.getElementById('adminLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
+document.getElementById('rulesBtn').onclick = openRules;
+document.getElementById('rulesLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
+document.getElementById('rulesBack').onclick = () => {
+  document.getElementById('rulesView').hidden = true;
+  document.getElementById('gameView').hidden = false;
+  document.getElementById('rulesBtn').focus();
+};
 document.getElementById('cemeteryBtn').onclick = () => {
   closeSidebar();
   closeInventory();
@@ -1503,6 +1590,16 @@ async function openAdmin() {
   document.getElementById('adminView').hidden = false;
   document.getElementById('adminCurrentUser').textContent = document.getElementById('currentUser').textContent;
   await loadAdmin();
+}
+
+function openRules() {
+  closeSidebar();
+  closeInventory();
+  document.getElementById('gameView').hidden = true;
+  document.getElementById('adminView').hidden = true;
+  document.getElementById('cemeteryView').hidden = true;
+  document.getElementById('rulesView').hidden = false;
+  document.getElementById('rulesTitle').focus();
 }
 
 async function loadAdmin() {
