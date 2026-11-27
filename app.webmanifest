@@ -1,6 +1,7 @@
 {
   "name": "D&D - Scatola Rossa",
   "short_name": "D&D Scatola Rossa",
+  "version": "1.0",
   "id": "/",
   "start_url": "/",
   "scope": "/",

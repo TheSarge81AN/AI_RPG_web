@@ -955,7 +955,9 @@ PAGE = r"""<!doctype html>
     #loginMessage { min-height:20px; color:var(--red); }
     header { min-height:64px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 20px;
       background:linear-gradient(110deg,var(--header-start),var(--red)); color:var(--header-text); border-bottom:1px solid var(--gold); box-shadow:0 4px 16px #0002; }
+    .app-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
     header h1 { margin:0; font-size:20px; letter-spacing:-.03em; }
+    .app-version { flex:0 0 auto; color:var(--status); font-size:12px; font-weight:600; }
     header .status { font-size:13px; color:var(--status); }
     .header-actions { display:flex; align-items:center; gap:12px; }
     .palette-control { display:flex; align-items:center; gap:8px; }
@@ -1076,7 +1078,9 @@ PAGE = r"""<!doctype html>
     }
     @media (max-width:700px) {
       header { justify-content:space-between; gap:8px; padding:8px 12px; }
+      .app-title { flex:1; }
       header h1 { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:16px; }
+      .app-version { font-size:10px; }
       header .status, .palette-control label { display:none; }
       .header-actions { flex:0 0 auto; gap:6px; }
       .header-actions button { min-width:0; padding:7px 9px; }
@@ -1124,7 +1128,7 @@ PAGE = r"""<!doctype html>
 <div id="gameView" hidden>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
-  <h1>D&amp;D - Scatola Rossa</h1>
+  <div class="app-title"><h1>D&amp;D - Scatola Rossa</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span></div>
   <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
@@ -1359,6 +1363,21 @@ let activeDiaryAdventureId = null;
 let processingOperations = 0;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
+
+async function loadAppVersion() {
+  const response = await fetch('/app.webmanifest', {cache:'no-cache'});
+  if (!response.ok) throw new Error(`Caricamento manifest non riuscito (${response.status}).`);
+  const manifest = await response.json();
+  if (typeof manifest.version !== 'string' || !manifest.version.trim()) {
+    throw new Error('Il manifest non contiene una versione valida.');
+  }
+  const version = manifest.version.trim();
+  const versionLabel = document.getElementById('appVersion');
+  versionLabel.textContent = `v${version}`;
+  versionLabel.setAttribute('aria-label', `Versione ${version}`);
+}
+
+loadAppVersion().catch(error => console.warn('Impossibile caricare la versione dal manifest.', error));
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
