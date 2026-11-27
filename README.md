@@ -84,6 +84,7 @@ L'interfaccia web sostituisce il menu e gli input della console per le operazion
 - selezione ed eliminazione delle avventure create dal proprio account;
 - sidebar con riepilogo partita, richiudibile su schermi mobili;
 - pulsante zaino per consultare l'inventario dei membri del party e helper dei comandi web; i risultati dei comandi slash sono mostrati nel drawer;
+- i comandi web di esportazione scaricano direttamente i PDF e le cronache Markdown; l'esportazione delle schede di un party scarica un archivio ZIP;
 - pagina Cimitero degli Eroi con personaggi a 0 PF o contrassegnati come deceduti, indicazione dell'avventura in cui sono caduti, non selezionabili per nuove avventure o per unirsi a sessioni;
 - pagina informativa delle regole implementate, accessibile dal pulsante `?` accanto ad Amministrazione, con limiti dell'automazione, fonti aperte e proposte di estensione;
 - comando amministrativo per eliminare tutte le avventure, comprese quelle iniziali o senza proprietario, previa conferma;

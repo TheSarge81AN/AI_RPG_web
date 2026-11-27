@@ -10,11 +10,12 @@ import tempfile
 import threading
 import uuid
 import webbrowser
+import zipfile
 from contextlib import ExitStack, redirect_stdout
 from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import db_backend
 import dnd_fork as game
@@ -202,6 +203,68 @@ def capture_console(callback):
         result = callback()
     text = output.getvalue().strip()
     return text, result
+
+
+def web_export_kind(action):
+    command = " ".join(str(action).strip().lower().split())
+    if command in ("/help pdf", "/comandi pdf", "/esporta manuale", "/esporta comandi", "/esporta help"):
+        return "manual"
+    if command in ("/scheda pdf", "/schedapdf"):
+        return "character"
+    if command in ("/esporta scheda", "/esporta schede", "/esporta schedapdf"):
+        return "sheets"
+    if command.startswith(("/mappa pdf", "/mappapdf")) or command in ("/esporta mappa", "/esporta mappapdf", "/export mappa"):
+        return "map"
+    if command == "/salva_cronaca" or command.startswith(("/esporta", "/export")):
+        return "chronicle"
+    return None
+
+
+def create_web_export(kind, adventure, party):
+    if kind == "manual":
+        _, path = capture_console(lambda: game.aggiorna_manuale_comandi_pdf(forza=True, silenzioso=False))
+    elif kind == "character":
+        _, path = capture_console(lambda: game.esporta_scheda_pdf_a4(party[0]))
+    elif kind == "sheets":
+        _, path = capture_console(lambda: [game.esporta_scheda_pdf_a4(hero) for hero in party])
+    elif kind == "map":
+        _, path = capture_console(lambda: game.esporta_mappa_pdf_a4(adventure, party))
+    else:
+        _, path = capture_console(lambda: game.esporta_cronaca_avventura(DB, adventure, party))
+
+    paths = path if isinstance(path, list) else [path]
+    allowed_directories = {
+        os.path.realpath(ROOT),
+        *(os.path.realpath(os.path.join(ROOT, directory)) for directory in ("mappe", "schede", "cronache")),
+    }
+    for artifact_path in paths:
+        if not isinstance(artifact_path, str) or not os.path.isfile(artifact_path):
+            raise FileNotFoundError("L'esportazione non ha prodotto un file scaricabile.")
+        resolved_path = os.path.realpath(artifact_path)
+        if os.path.dirname(resolved_path) not in allowed_directories:
+            raise ValueError("Il file generato si trova fuori dalle cartelle di esportazione consentite.")
+
+    if not paths:
+        raise FileNotFoundError("Nessun file è stato generato.")
+    if len(paths) == 1:
+        artifact_path = os.path.realpath(paths[0])
+        filename = os.path.basename(artifact_path)
+        content_type = "application/pdf" if filename.lower().endswith(".pdf") else "text/markdown; charset=utf-8"
+        with open(artifact_path, "rb") as artifact:
+            return filename, content_type, artifact.read()
+
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        used_names = set()
+        for index, artifact_path in enumerate(paths, start=1):
+            filename = os.path.basename(artifact_path)
+            archive_name = filename
+            if archive_name in used_names:
+                stem, extension = os.path.splitext(filename)
+                archive_name = f"{stem}_{index}{extension}"
+            used_names.add(archive_name)
+            archive.write(artifact_path, archive_name)
+    return "schede_personaggi.zip", "application/zip", archive_buffer.getvalue()
 
 
 def execute_slash(adventure, party, action):
@@ -576,6 +639,34 @@ class WebHandler(BaseHTTPRequestHandler):
 
             user = self.require_auth()
             if user is None:
+                return
+
+            if path == "/api/export":
+                adventure_id = str(data.get("adventure_id", "")).strip()
+                command = str(data.get("command", ""))
+                export_kind = web_export_kind(command)
+                if not adventure_id or not export_kind:
+                    json_response(self, 400, {"error": "Comando di esportazione non valido."})
+                    return
+                if not AUTH_STORE.is_member(user["id"], adventure_id):
+                    json_response(self, 403, {"error": "Unisciti all'avventura per scaricare i suoi file."})
+                    return
+                with adventure_lock_for(adventure_id):
+                    with LOCK:
+                        adventure = safe_adventures().get(adventure_id)
+                        if not adventure:
+                            json_response(self, 404, {"error": "Avventura non trovata."})
+                            return
+                        party = get_party(adventure, safe_characters())
+                    filename, content_type, content = create_web_export(export_kind, adventure, party)
+                    self.send_response(200)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(len(content)))
+                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(filename)}")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(content)
                 return
 
             if path == "/api/diary":
@@ -1445,7 +1536,7 @@ const WEB_COMMANDS = [
   {label:'/mappa pdf', value:'/mappa pdf', description:'Esporta la mappa tattica PDF.'},
   {label:'/esporta', value:'/esporta', description:'Esporta la cronaca della campagna.'},
   {label:'/esporta mappa', value:'/esporta mappa', description:'Esporta la mappa tattica PDF.'},
-  {label:'/esporta scheda', value:'/esporta scheda', description:'Esporta le schede PDF del party.'},
+  {label:'/esporta scheda', value:'/esporta scheda', description:'Scarica le schede PDF del party, in ZIP se sono più di una.'},
   {label:'/suoni [test|prova]', value:'/suoni ', description:'Attiva/disattiva gli effetti o prova i suoni.'},
   {label:'/audio [test|prova]', value:'/audio ', description:'Alias di /suoni.'}
 ];
@@ -2291,6 +2382,39 @@ document.getElementById('sendBtn').onclick = sendAction;
 document.getElementById('action').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAction(); }
 };
+function isExportCommand(action) {
+  const command = action.trim().toLowerCase().replace(/\s+/g, ' ');
+  return command === '/help pdf' || command === '/comandi pdf' || command.startsWith('/esporta') ||
+    command === '/scheda pdf' || command === '/schedapdf' || command.startsWith('/mappa pdf') ||
+    command.startsWith('/mappapdf') || command === '/export mappa' || command.startsWith('/export ') ||
+    command === '/salva_cronaca';
+}
+
+async function downloadExport(command) {
+  const response = await fetch('/api/export', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({adventure_id:activeId, command})
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.error || `Errore HTTP ${response.status}`);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const filename = encodedName ? decodeURIComponent(encodedName) : 'esportazione';
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
+}
+
 async function sendAction() {
   if (!activeId) { alert('Seleziona un\'avventura.'); return; }
   const actionInput = document.getElementById('action');
@@ -2299,8 +2423,15 @@ async function sendAction() {
   const send = document.getElementById('sendBtn');
   send.disabled = true;
   setProcessing(true);
-  document.getElementById('output').textContent = 'Il Dungeon Master sta valutando...';
+  document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
   try {
+    if (isExportCommand(action)) {
+      const filename = await downloadExport(action);
+      actionInput.value = '';
+      document.getElementById('output').textContent = '';
+      openDrawer('Esportazione', `Download avviato: ${filename}`);
+      return;
+    }
     const result = await api('/api/action',{adventure_id:activeId,action});
     actionInput.value = '';
     document.getElementById('output').textContent = '';
