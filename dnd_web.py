@@ -705,6 +705,18 @@ class WebHandler(BaseHTTPRequestHandler):
                 adventures = safe_adventures()
                 characters = safe_characters()
             owned_names = AUTH_STORE.character_names(user["id"])
+            owned_name_keys = {name.casefold() for name in owned_names}
+            visible_character_keys = set(owned_name_keys)
+            for adventure in adventures.values():
+                if AUTH_STORE.is_member(user["id"], adventure["id"]):
+                    visible_character_keys.update(
+                        name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
+                    )
+            visible_characters = [
+                {**character, "owned_by_current_user": name.casefold() in owned_name_keys}
+                for name, character in characters.items()
+                if name.casefold() in visible_character_keys
+            ]
             key = api_key_active()
             adventure_data = []
             for adventure in adventures.values():
@@ -714,8 +726,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 view["members"] = AUTH_STORE.member_names(adventure["id"])
                 adventure_data.append(view)
             cemetery = []
-            for character in characters.values():
-                if not character.get("deceduto"):
+            for name, character in characters.items():
+                if name.casefold() not in owned_name_keys or not character.get("deceduto"):
                     continue
                 view = character_view(character)
                 if not view["avventura_morte"]:
@@ -728,8 +740,14 @@ class WebHandler(BaseHTTPRequestHandler):
             json_response(self, 200, {
                 "user": user,
                 "adventures": adventure_data,
-                "characters": [character_view(v) for v in characters.values()],
-                "owned_characters": [character_view(characters[name]) for name in owned_names if name in characters],
+                "characters": [
+                    {**character_view(character), "owned_by_current_user": character["owned_by_current_user"]}
+                    for character in visible_characters
+                ],
+                "owned_characters": [
+                    character_view(character) for name, character in characters.items()
+                    if name.casefold() in owned_name_keys
+                ],
                 "my_characters": [character_view(characters[name]) for name in owned_names if name in characters and not characters[name].get("deceduto") and characters[name]["pf_attuali"] > 0],
                 "cemetery": cemetery,
                 "classes": [
@@ -1423,7 +1441,8 @@ PAGE = r"""<!doctype html>
       <button class="secondary" style="width:100%;margin-top:8px" id="newBtn">Nuova avventura</button>
     </div>
     <div class="panel">
-      <h2>Personaggi</h2>
+      <h2>I miei personaggi</h2>
+      <p class="muted">Personaggi vivi associati a questo account. Gli altri membri del party sono elencati in Partita.</p>
       <div id="characterList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
     </div>
@@ -2415,10 +2434,11 @@ function renderActive(allowAutoScroll = true) {
     }
   }
   party.innerHTML = adv.party.map(name => {
-    const c = state.characters.find(x => x.nome === name);
-    if (!c) return '';
+    const c = state.characters.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda personaggio non trovata nel database.</span></div>`;
     const safeName = escapeHtml(c.nome);
-    return `<div class="hero"><div class="party-hero-head"><strong>${safeName}</strong><div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div></div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
+    const ownerLabel = c.owned_by_current_user ? 'Personaggio associato a questo account' : 'Personaggio di un altro account o senza proprietario';
+    return `<div class="hero"><div class="party-hero-head"><strong>${safeName}</strong><div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div></div><span class="muted">${ownerLabel}</span><br>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
   }).join('');
   party.querySelectorAll('.inventory-button').forEach(button => {
     button.onclick = () => showInventory(button.dataset.character);

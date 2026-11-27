@@ -345,13 +345,20 @@ class DnDDatabase:
                 self.conn.execute("UPDATE personaggi SET deceduto = 1 WHERE pf_attuali <= 0")
             if "avventura_morte" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN avventura_morte TEXT NOT NULL DEFAULT ''")
+            self.conn.execute(
+                "UPDATE personaggi SET deceduto = 0, avventura_morte = '' "
+                "WHERE deceduto = 1 AND pf_attuali > 0"
+            )
 
     def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False):
         sincronizza_statistiche_becmi(eroe)
-        eroe["deceduto"] = bool(
-            eroe.get("deceduto", False)
-            or (int(eroe["pf_attuali"]) <= 0 and not permette_zero_pf)
-        )
+        if int(eroe["pf_attuali"]) > 0:
+            eroe["deceduto"] = False
+            eroe["avventura_morte"] = ""
+        else:
+            eroe["deceduto"] = bool(
+                eroe.get("deceduto", False) or not permette_zero_pf
+            )
         inc_json = json.dumps({
             "memorizzati": eroe.get("incantesimi_memorizzati", []),
             "usati": eroe.get("slot_usati", {})

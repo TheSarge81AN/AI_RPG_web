@@ -86,7 +86,25 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		assert '[ESITO DM:' not in latest_message, latest_message
 		user_id = web.AUTH_STORE.get_user(cookie.split('=', 1)[1])['id']
 		assert web.AUTH_STORE.member_character(user_id, adventure['id']) == 'Dorian'
-		print('ACTOR_RESULT=' + json.dumps({'slash': result.get('slash'), 'actor': 'Elara', 'active_character_unchanged': True}))
+		_, thorin = web.game.normalizza_personaggio_json('Thorin', {})
+		web.DB.salva_personaggio(thorin)
+		web.AUTH_STORE.claim_character(user_id, 'Thorin')
+		adventure_record = web.DB.carica_tutte_avventure()[adventure['id']]
+		adventure_record['party'].append('Thorin')
+		web.DB.salva_metadati_avventura(adventure_record)
+		web.DB.conn.execute(
+			"UPDATE personaggi SET pf_attuali = 1, deceduto = 1, avventura_morte = ? WHERE nome = ?",
+			(adventure['titolo'], 'Thorin')
+		)
+		web.DB.conn.commit()
+		reconciler = web.game.DnDDatabase(web.DB.db_path)
+		reconciler.chiudi()
+		state_request = Request(f'http://127.0.0.1:{server.server_port}/api/state', headers={'Cookie': cookie})
+		with urlopen(state_request, timeout=5) as response:
+			state = json.load(response)
+		thorin_view = next(character for character in state['my_characters'] if character['nome'] == 'Thorin')
+		assert thorin_view['pf_attuali'] == 1 and thorin_view['deceduto'] is False, thorin_view
+		print('ACTOR_RESULT=' + json.dumps({'slash': result.get('slash'), 'actor': 'Elara', 'active_character_unchanged': True, 'resurrected_character_reconciled': True}))
 	finally:
 		server.shutdown()
 		thread.join()
@@ -118,7 +136,7 @@ class TestWebActorSelection(unittest.TestCase):
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 		result_line = next(line for line in run.stdout.splitlines() if line.startswith('ACTOR_RESULT='))
 		result = json.loads(result_line.split('=', 1)[1])
-		self.assertEqual(result, {'slash': None, 'actor': 'Elara', 'active_character_unchanged': True})
+		self.assertEqual(result, {'slash': None, 'actor': 'Elara', 'active_character_unchanged': True, 'resurrected_character_reconciled': True})
 
 
 if __name__ == '__main__':
