@@ -1,5 +1,4 @@
 import getpass
-import html
 import io
 import json
 import os
@@ -15,7 +14,7 @@ from contextlib import ExitStack, redirect_stdout
 from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import db_backend
 import dnd_fork as game
@@ -296,11 +295,10 @@ def perform_action(adventure_id, action, user):
     with adventure_lock_for(adventure_id):
         with LOCK:
             adventure = safe_adventures().get(adventure_id)
+            if not adventure:
+                return 404, {"error": "Avventura non trovata."}
             characters = safe_characters()
-            if adventure:
-                party = get_party(adventure, characters)
-        if not adventure:
-            return 404, {"error": "Avventura non trovata."}
+            party = get_party(adventure, characters)
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
         party_names = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
@@ -314,7 +312,9 @@ def perform_action(adventure_id, action, user):
             AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
         selected_character = characters.get(character_name)
-        if not selected_character or selected_character.get("deceduto") or selected_character["pf_attuali"] <= 0:
+        if selected_character is None:
+            return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+        if selected_character.get("deceduto") or selected_character["pf_attuali"] <= 0:
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
 
         with LOCK:
@@ -385,25 +385,26 @@ class WebHandler(BaseHTTPRequestHandler):
 
     def require_auth(self):
         try:
-            self.current_user = AUTH_STORE.get_user(self.session_token())
+            user = AUTH_STORE.get_user(self.session_token())
         except (OSError, ValueError) as exc:
             json_response(self, 500, {"error": str(exc)})
-            return False
-        if self.current_user:
-            return True
+            return None
+        if user:
+            return user
         json_response(self, 401, {"error": "Accedi per continuare."})
-        return False
+        return None
 
     def require_admin(self):
-        if not hasattr(self, "current_user") and not self.require_auth():
+        user = self.require_auth()
+        if user is None:
             return False
-        if self.current_user.get("is_admin"):
+        if user.get("is_admin"):
             return True
         json_response(self, 403, {"error": "Accesso riservato all'amministratore."})
         return False
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        path = urlsplit(self.path).path
         if path == "/health":
             json_response(self, 200, {"status": "ok"})
             return
@@ -458,19 +459,20 @@ class WebHandler(BaseHTTPRequestHandler):
             except (OSError, ValueError) as exc:
                 json_response(self, 500, {"error": str(exc)})
             return
-        if not self.require_auth():
+        user = self.require_auth()
+        if user is None:
             return
         if path == "/api/state":
             with LOCK:
                 adventures = safe_adventures()
                 characters = safe_characters()
-            owned_names = AUTH_STORE.character_names(self.current_user["id"])
+            owned_names = AUTH_STORE.character_names(user["id"])
             key = api_key_active()
             adventure_data = []
             for adventure in adventures.values():
                 view = adventure_view(adventure)
-                view["joined"] = AUTH_STORE.is_member(self.current_user["id"], adventure["id"])
-                view["can_delete"] = AUTH_STORE.is_adventure_owner(self.current_user["id"], adventure["id"])
+                view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
+                view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
                 view["members"] = AUTH_STORE.member_names(adventure["id"])
                 adventure_data.append(view)
             cemetery = []
@@ -486,7 +488,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     view["avventura_morte"] = party_adventures[-1] if party_adventures else "Avventura non registrata"
                 cemetery.append(view)
             json_response(self, 200, {
-                "user": self.current_user,
+                "user": user,
                 "adventures": adventure_data,
                 "characters": [character_view(v) for v in characters.values()],
                 "owned_characters": [character_view(characters[name]) for name in owned_names if name in characters],
@@ -505,7 +507,7 @@ class WebHandler(BaseHTTPRequestHandler):
         json_response(self, 404, {"error": "Endpoint non trovato"})
 
     def do_POST(self):
-        path = urlparse(self.path).path
+        path = urlsplit(self.path).path
         try:
             data = body_json(self)
 
@@ -569,9 +571,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 json_response(self, 404, {"error": "Endpoint amministrazione non trovato."})
                 return
 
-            if not self.require_auth():
+            user = self.require_auth()
+            if user is None:
                 return
-            user = self.current_user
 
             if path == "/api/diary":
                 adventure_id = str(data.get("adventure_id", "")).strip()
@@ -594,8 +596,12 @@ class WebHandler(BaseHTTPRequestHandler):
                                 return
                             DB.aggiungi_nota(avventura_id=adventure_id, testo_nota=note)
                         elif operation == "delete":
+                            raw_note_id = data.get("note_id")
+                            if raw_note_id is None:
+                                json_response(self, 400, {"error": "Annotazione non valida."})
+                                return
                             try:
-                                note_id = int(data.get("note_id"))
+                                note_id = int(raw_note_id)
                             except (TypeError, ValueError):
                                 json_response(self, 400, {"error": "Annotazione non valida."})
                                 return
@@ -875,7 +881,7 @@ class WebHandler(BaseHTTPRequestHandler):
             json_response(self, 500, {"error": str(exc)})
 
     def log_message(self, format, *args):
-        return
+        _ = format, args
 
 
 PAGE = r"""<!doctype html>
