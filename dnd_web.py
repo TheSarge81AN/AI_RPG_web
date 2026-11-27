@@ -86,7 +86,7 @@ LOCK = threading.Lock()
 ADVENTURE_LOCKS_LOCK = threading.Lock()
 ADVENTURE_LOCKS = {}
 RAZZE_PERSONAGGIO = ("Umano", "Elfo", "Nano", "Halfling")
-CLASSI_RAZZA_BECMI = {"2", "3", "7"}
+RAZZA_PER_CLASSE_BECMI = {"2": "Elfo", "3": "Nano", "7": "Halfling"}
 game.migra_json_in_sqlite(DB)
 
 
@@ -458,7 +458,9 @@ def perform_action(adventure_id, action, user):
             hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0
             for hero in party
         }
-        game.aggiorna_party_da_riquadro(party, response)
+        # Nei turni /regola il DM narra, ma il motore è la fonte dello stato.
+        if not is_rule_resolution:
+            game.aggiorna_party_da_riquadro(party, response, adventure)
         for hero in party:
             if previously_alive[hero["nome"]] and (hero.get("deceduto") or hero["pf_attuali"] <= 0):
                 hero["avventura_morte"] = adventure["titolo"]
@@ -599,8 +601,13 @@ class WebHandler(BaseHTTPRequestHandler):
                 "my_characters": [character_view(characters[name]) for name in owned_names if name in characters and not characters[name].get("deceduto") and characters[name]["pf_attuali"] > 0],
                 "cemetery": cemetery,
                 "classes": [
-                    {"key": k, "nome": v["classe"], "livello_max": v["max_liv"]}
-                    for k, v in game.CLASSI_BASE.items() if k not in CLASSI_RAZZA_BECMI
+                    {
+                        "key": k,
+                        "nome": v["classe"],
+                        "livello_max": v["max_liv"],
+                        "razza": RAZZA_PER_CLASSE_BECMI.get(k, "Umano"),
+                    }
+                    for k, v in game.CLASSI_BASE.items()
                 ],
                 "races": RAZZE_PERSONAGGIO,
                 "modules": game.elenca_moduli_pdf(),
@@ -818,11 +825,15 @@ class WebHandler(BaseHTTPRequestHandler):
                 race = str(data.get("razza", "Umano"))
                 alignment = str(data.get("allineamento", "Legale"))
                 level = int(data.get("livello", 1))
-                if class_key not in game.CLASSI_BASE or class_key in CLASSI_RAZZA_BECMI:
+                if class_key not in game.CLASSI_BASE:
                     json_response(self, 400, {"error": "Seleziona una classe valida."})
                     return
                 if race not in RAZZE_PERSONAGGIO:
                     json_response(self, 400, {"error": "Seleziona una razza valida."})
+                    return
+                razza_classe = RAZZA_PER_CLASSE_BECMI.get(class_key, "Umano")
+                if race != razza_classe:
+                    json_response(self, 400, {"error": f"La classe {game.CLASSI_BASE[class_key]['classe']} richiede la razza {razza_classe}."})
                     return
                 base = game.CLASSI_BASE[class_key]
                 if not name:
@@ -1030,13 +1041,13 @@ PAGE = r"""<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#9c1c20">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="D&amp;D Scatola Rossa">
+  <meta name="apple-mobile-web-app-title" content="Avventure Fantasy">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/png" sizes="32x32" href="/imgs/favicon-32.png?v=3">
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=3">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=3">
   <link rel="manifest" href="/app.webmanifest">
-  <title>D&D - Scatola Rossa</title>
+  <title>Avventure Fantasy</title>
   <style>
     :root {
       color-scheme:light;
@@ -1246,7 +1257,7 @@ PAGE = r"""<!doctype html>
 <body>
 <section id="loginView" class="login-view">
   <form id="loginForm" class="login-card">
-    <h1>D&amp;D - Scatola Rossa</h1>
+    <h1>Avventure Fantasy</h1>
     <p>Accedi con le credenziali fornite dall'amministratore per continuare l'avventura o unirti a una sessione.</p>
     <label for="loginUsername">Nome utente</label>
     <input id="loginUsername" name="username" autocomplete="username" minlength="3" maxlength="32" required>
@@ -1254,14 +1265,14 @@ PAGE = r"""<!doctype html>
     <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
     <p id="loginMessage" role="alert"></p>
     <div class="login-actions"><button id="loginSubmit" type="submit">Accedi</button></div>
-    <div class="palette-control login-palette-control"><label for="loginPalette">Aspetto</label><select class="palette-select" id="loginPalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div>
+    <div class="palette-control login-palette-control"><label for="loginPalette">Aspetto</label><select class="palette-select" id="loginPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div>
   </form>
 </section>
 <div id="gameView" hidden>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
-  <div class="app-title"><h1>D&amp;D - Scatola Rossa</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span></div>
-  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+  <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span></div>
+  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
@@ -1315,8 +1326,9 @@ PAGE = r"""<!doctype html>
   <form method="dialog" style="min-width:min(420px,90vw)">
     <h2>Nuovo personaggio</h2>
     <label>Nome</label><input id="charName" required>
-    <label>Classe</label><select id="charClass"></select>
     <label>Razza</label><select id="charRace"></select>
+    <label>Classe</label><select id="charClass"></select>
+    <p class="muted">Elfo, Nano e Halfling sono classi legate alla rispettiva razza; per Umani sono disponibili le altre classi.</p>
     <label>Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
     <label>Livello</label><input id="charLevel" type="number" min="1" value="1">
     <div style="display:flex;gap:8px;margin-top:14px">
@@ -1336,7 +1348,7 @@ PAGE = r"""<!doctype html>
     <fieldset id="additionalRules" class="rules-options">
       <legend>Regole aggiuntive opzionali</legend>
       <div id="additionalRulesOptions" aria-describedby="additionalRulesNote"></div>
-      <p id="additionalRulesNote" class="muted">Adattamenti del progetto ispirati al <a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG</a> (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>). Li applica il DM AI: non sono automatizzati né verificati dal motore di gioco.</p>
+      <p id="additionalRulesNote" class="muted">Le opzioni indicano quali calcoli deterministici sono disponibili via /regola e quali effetti restano al DM AI; non costituiscono un'implementazione completa dei regolamenti. Sono adattamenti di meccaniche, non riproduzioni di testi, tabelle, illustrazioni, loghi o altri elementi proprietari. Per i riferimenti SRD e l'attribuzione CC BY 4.0 consulta la pagina Regole applicate.</p>
     </fieldset>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button value="cancel" class="secondary">Annulla</button>
@@ -1409,7 +1421,7 @@ PAGE = r"""<!doctype html>
 <section id="cemeteryView" hidden>
   <header>
     <h1>Cimitero degli Eroi</h1>
-    <div class="header-actions"><div class="palette-control"><label for="cemeteryPalette">Palette</label><select class="palette-select" id="cemeteryPalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="cemeteryBack" class="secondary" type="button">Torna all'avventura</button><button id="cemeteryLogoutBtn" class="secondary" type="button">Esci</button></div>
+    <div class="header-actions"><div class="palette-control"><label for="cemeteryPalette">Palette</label><select class="palette-select" id="cemeteryPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="cemeteryBack" class="secondary" type="button">Torna all'avventura</button><button id="cemeteryLogoutBtn" class="secondary" type="button">Esci</button></div>
   </header>
   <main class="cemetery-main">
     <div class="cemetery-heading"><h2>Caduti in avventura</h2><p class="muted">I personaggi nel cimitero non possono essere scelti per nuove sessioni.</p></div>
@@ -1419,17 +1431,17 @@ PAGE = r"""<!doctype html>
 <section id="rulesView" aria-labelledby="rulesTitle" hidden>
   <header>
     <h1 id="rulesTitle" tabindex="-1">Regole applicate</h1>
-    <div class="header-actions"><div class="palette-control"><label for="rulesPalette">Palette</label><select class="palette-select" id="rulesPalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="rulesBack" class="secondary" type="button">Torna al gioco</button><button id="rulesLogoutBtn" class="secondary" type="button">Esci</button></div>
+    <div class="header-actions"><div class="palette-control"><label for="rulesPalette">Palette</label><select class="palette-select" id="rulesPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="rulesBack" class="secondary" type="button">Torna al gioco</button><button id="rulesLogoutBtn" class="secondary" type="button">Esci</button></div>
   </header>
   <main class="rules-main">
     <div class="rules-content">
-      <p class="rules-lead">Questa guida riassume le regole e le automazioni configurate nel progetto. È un adattamento ispirato a D&amp;D BECMI, non una trascrizione né una garanzia di conformità ai manuali ufficiali: alcune procedure sono semplificate o aggiunte dal progetto e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
+      <p class="rules-lead">Questa guida riassume le regole e le automazioni configurate nel progetto. È un gioco di ruolo fantasy con meccaniche BECMI e opzioni ispirate allo SRD 5.2.1; non è affiliato né approvato dai titolari delle fonti. Le procedure sono adattamenti, non trascrizioni, e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
       <div class="rules-grid">
         <article class="panel rules-card">
           <h2>Ambientazione delle regole e personaggi</h2>
           <ul>
             <li>Struttura a fasce BECMI: Basic (livelli 1–3), Expert (4–14), Companion (15–25), Master (26+) e Immortal per i personaggi immortali.</li>
-            <li>Nove classi selezionabili: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling, Druido e Paladino. Druido e Paladino sono estensioni del progetto rispetto alle sette classi tradizionali del BECMI; per il Ladro sono calcolate abilità percentuali e alcune classi ottengono il privilegio di dominio dal 9° livello.</li>
+            <li>Nove classi selezionabili: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling, Druido e Paladino. Elfo, Nano e Halfling sono vincolati alla razza omonima; le altre classi sono offerte per Umani. Druido e Paladino sono estensioni del progetto.</li>
             <li>Sei caratteristiche (Forza, Intelligenza, Saggezza, Destrezza, Costituzione, Carisma), con modificatori da −3 a +3. Creazione con valori predefiniti per classe oppure sei tiri separati di 3d6.</li>
             <li>Punti ferita iniziali basati sul dado vita e sulla Costituzione; oro iniziale fisso per classe o 3d6 × 10 nella creazione casuale. Equipaggiamento iniziale definito per classe e allineamento Legale, Neutrale o Caotico.</li>
           </ul>
@@ -1440,8 +1452,8 @@ PAGE = r"""<!doctype html>
             <li>Classe Armatura discendente e THAC0 calcolato per classe/livello; il codice pre-calcola risultati d'attacco di riferimento contro CA 9, 5, 2, 0 e −5.</li>
             <li>Cinque categorie di Tiri Salvezza: Morte/Veleno, Bacchette, Paralisi, Soffio e Incantesimi, con valori dipendenti da classe e livello.</li>
             <li>Punti Esperienza e soglie di avanzamento per classe; il codice attribuisce 1 PE per ogni MO recuperata come istruzione al DM. Il dado vita cresce fino al 9° livello, poi si applica un incremento fisso per classe.</li>
-            <li>Le soglie di livello massimo cambiano per classe; il codice gestisce anche fasce e ranghi Immortali. Il prompt stabilisce che a 0 PF il personaggio muore; nell'interfaccia web i caduti sono archiviati nel Cimitero e non possono essere riutilizzati.</li>
-            <li>Le regole di attacco e molte prove in scena sono invece risolte dal DM AI, non da un simulatore completo di combattimento.</li>
+            <li>Le soglie di livello massimo cambiano per classe; il codice gestisce anche fasce e ranghi Immortali. Senza i tiri contro morte, i personaggi a 0 PF sono considerati deceduti; con l'opzione attiva si usano i comandi deterministici per morte, danni a 0 PF e stabilizzazione.</li>
+            <li>Le opzioni 5e forniscono calcoli separati, non un simulatore completo: modificatori e CD vengono forniti dall'utente, il tiro critico ai danni va indicato manualmente e competenze, azioni e flusso dei turni non sono automatizzati.</li>
           </ul>
         </article>
         <article class="panel rules-card">
@@ -1449,7 +1461,7 @@ PAGE = r"""<!doctype html>
           <ul>
             <li>Slot giornalieri calcolati per classe e livello; Mago/Elfo usano magia arcana, Chierico/Druido/Paladino magia divina.</li>
             <li>Il database contiene 36 incantesimi (cerchi 1–3); si possono preparare, lanciare e consumare slot. La tabella degli slot contempla cerchi più alti, ma il catalogo presente è limitato ai primi tre.</li>
-            <li>Riposo breve: 10 minuti. Riposo lungo: 8 ore, recupera 1d3 PF a ciascun personaggio ferito, ripristina gli slot e consuma una razione per personaggio quando disponibile.</li>
+            <li>Le regole opzionali di riposo 5e sono semplificate: riposo breve con dadi vita; riposo lungo ripristina PF e slot e recupera fino a metà dei dadi vita, entro il livello.</li>
             <li>Durante un accampamento in un luogo buio è previsto un controllo di imboscata notturna, con probabilità 1 su 1d8; il riposo in un ambiente illuminato è trattato come sicuro.</li>
           </ul>
         </article>
@@ -1468,7 +1480,8 @@ PAGE = r"""<!doctype html>
             <li>Modalità Interattiva: il DM chiede al giocatore il tiro per le prove incerte e attende il risultato reale; dopo un attacco riuscito chiede separatamente il tiro dei danni. Il DM gestisce direttamente i tiri di mostri e pericoli.</li>
             <li>Modalità Classica: il DM narra le prove mostrando i tiri e i calcoli; è disponibile anche il lancio automatico dei dadi locali.</li>
             <li>Il progetto include tiri di reazione dei mostri 2d6 (da attacco immediato ad atteggiamento amichevole) e tiri di morale 2d6, richiesti dalle istruzioni al DM.</li>
-            <li>Le regole di sorpresa, movimento, iniziativa, danni, effetti degli incantesimi e molte prove non sono applicate da un motore deterministico completo: il prompt le affida al modello, che può interpretarle in modo variabile.</li>
+            <li>Iniziativa e sorpresa opzionali vengono calcolate solo su richiesta con /regola iniziativa e /regola sorpresa, non a ogni turno. Le abilità del Ladro usano /regola ladro con una soglia fornita dall'utente.</li>
+            <li>Il motore accetta le 15 condizioni standard e l'alias storico <code>impedito</code>, ma non applica i loro effetti né tiene i livelli di esaustione: questi restano al DM AI. Movimento, effetti degli incantesimi e molte procedure restano narrativi e possono variare.</li>
           </ul>
         </article>
         <article class="panel rules-card">
@@ -1476,8 +1489,9 @@ PAGE = r"""<!doctype html>
           <ul>
             <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG — download ufficiali</a>: gioco old-school vicino a BECMI, pubblicato con contenuti sotto CC BY-SA 4.0. Utile come riferimento per esplorazione, incontri, mostri, tesori e procedure da rendere deterministiche. Per riutilizzare materiale, verificare attribuzione e condizioni ShareAlike.</li>
             <li><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">Testo della licenza CC BY-SA 4.0</a>: attribuire la fonte, indicare le modifiche e distribuire gli adattamenti alle stesse condizioni.</li>
-            <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">D&amp;D System Reference Document (SRD) ufficiale</a>: SRD 5.2.1 e versioni precedenti disponibili sotto CC BY 4.0; la pagina include anche SRD 5.1 e il download italiano. È materiale di un'edizione diversa: usarlo come ispirazione o riferimento, non come regole BECMI intercambiabili; rispettare attribuzione e ambito della licenza.</li>
-            <li>In creazione avventura puoi attivare a scelta sorpresa/iniziativa e prove percentuali per le abilità del Ladro. Sono adattamenti opzionali ispirati al Basic Fantasy RPG, attribuiti al progetto fonte e risolti dal DM AI, non dal motore.</li>
+            <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1 (SRD 5.2.1)</a>: fonte di meccaniche rilasciate sotto CC BY 4.0. Per il materiale SRD utilizzato nel progetto si applica l'attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Il progetto adotta meccaniche, senza copiare testi, tabelle o illustrazioni dei manuali.</li>
+            <li>Non vengono riutilizzati contenuti, marchi, loghi o nomi proprietari da fonti non distribuite con una licenza aperta compatibile.</li>
+            <li>In creazione avventura puoi attivare sorpresa/iniziativa Basic Fantasy e abilità percentuali del Ladro: adattamenti homebrew con calcoli deterministici su comando, non risoluzioni automatiche a ogni turno.</li>
             <li>Prossime estensioni sensate: procedure verificabili per trappole e porte segrete; morale e reazione risolti dal codice; ingombro, turni di guardia, tesori e assegnazione PE configurabili.</li>
           </ul>
           <p class="muted">Le licenze si applicano ai contenuti e alle versioni indicati dalle rispettive fonti: verificare sempre il testo aggiornato prima di integrare regole, tabelle o testi nel progetto.</p>
@@ -2065,17 +2079,23 @@ async function refresh(force = false) {
   });
 
   const classSelect = document.getElementById('charClass');
-  const selectedClass = classSelect.value;
-  classSelect.innerHTML = state.classes.map(c =>
-    `<option value="${c.key}">${escapeHtml(c.nome)} (max Liv. ${c.livello_max})</option>`
-  ).join('');
-  if (state.classes.some(c => c.key === selectedClass)) classSelect.value = selectedClass;
+  const previousClass = classSelect.value;
   const raceSelect = document.getElementById('charRace');
-  const selectedRace = raceSelect.value;
+  const selectedRace = raceSelect.value || 'Umano';
   raceSelect.innerHTML = state.races.map(race =>
     `<option value="${escapeHtml(race)}">${escapeHtml(race)}</option>`
   ).join('');
   if (state.races.includes(selectedRace)) raceSelect.value = selectedRace;
+  const updateClassOptions = () => {
+    const selectedClass = classSelect.value || previousClass;
+    const matchingClasses = state.classes.filter(c => c.razza === raceSelect.value);
+    classSelect.innerHTML = matchingClasses.map(c =>
+      `<option value="${c.key}">${escapeHtml(c.nome)} (max Liv. ${c.livello_max})</option>`
+    ).join('');
+    if (matchingClasses.some(c => c.key === selectedClass)) classSelect.value = selectedClass;
+  };
+  updateClassOptions();
+  raceSelect.onchange = updateClassOptions;
   const moduleSelect = document.getElementById('advModule');
   const selectedModule = moduleSelect.value;
   moduleSelect.innerHTML = '<option value="">Scenario predefinito</option>' +
@@ -2097,7 +2117,10 @@ async function refresh(force = false) {
     title.textContent = rule.titolo;
     const description = document.createElement('span');
     description.textContent = rule.descrizione;
-    text.append(title, description);
+    const details = document.createElement('span');
+    details.className = 'muted';
+    details.textContent = `${rule.compatibilita} · ${rule.implementazione}`;
+    text.append(title, description, details);
     label.append(checkbox, text);
     additionalRulesOptions.appendChild(label);
   });
@@ -2532,7 +2555,7 @@ def main():
 
     server = ThreadingHTTPServer((HOST, PORT), WebHandler)
     url = f"http://{HOST}:{PORT}"
-    print(f"D&D Scatola Rossa web: {url}")
+    print(f"Avventure Fantasy web: {url}")
     print("Premi Ctrl+C per fermare il server.")
     if not IS_RENDER:
         try:

@@ -132,9 +132,9 @@ def richiedi_api_key_interattiva(forza_richiesta=False) -> str:
     clear_console()
     print(LOGO_INTRO)
     print(f"{CIANO}{GRASSETTO}================================================================================================{RESET}")
-    print(f"{GIALLO}{GRASSETTO}🔑 AUTENTICAZIONE GOOGLE GEMINI AI - D&D BECMI FORK{RESET}")
+    print(f"{GIALLO}{GRASSETTO}🔑 AUTENTICAZIONE GOOGLE GEMINI AI - AVVENTURE FANTASY{RESET}")
     print(f"{CIANO}{GRASSETTO}================================================================================================{RESET}\n")
-    print("Questo fork richiede l'inserimento di una chiave API Google Gemini per animare il Dungeon Master AI.")
+    print("Questo programma richiede l'inserimento di una chiave API Google Gemini per animare il Dungeon Master AI.")
     print(f"Puoi ottenerne una gratuitamente in pochi secondi su: {VERDE}https://aistudio.google.com/app/apikey{RESET}\n")
 
     chiave_esistente = carica_api_key_salvata() or os.environ.get("GEMINI_API_KEY", "").strip()
@@ -813,7 +813,7 @@ def fascia_regole_becmi(livello, immortale=False):
     if immortale:
         return "IMMORTAL (Scatola Oro - Piani Esterni, Sfere del Potere, Entita Cosmiche)"
     if livello <= 3:
-        return "BASIC (Scatola Rossa - Dungeon sotterranei e Terre di Confine)"
+        return "BASIC (Dungeon sotterranei e Terre di Confine)"
     if livello <= 14:
         return "EXPERT (Scatola Blu - Esplorazione Terre Selvagge, Viaggi, Mostri Epici)"
     if livello <= 25:
@@ -943,7 +943,7 @@ LOGO_INTRO = f"""{ROSSO}{GRASSETTO}
 {CIANO}         Terminale AI Dungeon Master con Regole BECMI • SQLite • Audio & Mappe A4{RESET}
 """
 
-HELP_TESTO = f"""{CIANO}{GRASSETTO}=== GUIDA AI COMANDI - D&D SCATOLA ROSSA (v9.1 SQLite / Party / LAN) ==={RESET}
+HELP_TESTO = f"""{CIANO}{GRASSETTO}=== GUIDA AI COMANDI - AVVENTURE FANTASY (v9.1 SQLite / Party / LAN) ==={RESET}
 
 {GIALLO}Azioni di Gruppo e Turni Multi-Giocatore:{RESET}
   {VERDE}/gruppo <azione>{RESET}         Invia un'azione collettiva per tutto il party in un colpo solo.
@@ -951,7 +951,7 @@ HELP_TESTO = f"""{CIANO}{GRASSETTO}=== GUIDA AI COMANDI - D&D SCATOLA ROSSA (v9.
   {VERDE}/party{RESET}                   Mostra lo stato sintetico di tutti i membri del gruppo.
 
 {GIALLO}Personaggio, Emporio e Diario:{RESET}
-  {VERDE}/scheda{RESET} (o /scheda pdf)   Mostra la scheda o stampa la Scheda Ufficiale in PDF A4 ({SCHEDE_DIR}/).
+  {VERDE}/scheda{RESET} (o /scheda pdf)   Mostra la scheda o genera il PDF A4 ({SCHEDE_DIR}/).
   {VERDE}/inventario{RESET} (o /zaino)   Visualizza inventario, armi, armature, zaino e borsello monete.
   {VERDE}/emporio{RESET} (o /negozio)    Acquista armi, armature, torce, pozioni e gregari con le MO.
   {VERDE}/livello{RESET} (o /levelup)    Verifica passaggio di livello BECMI, soglia PE o Ascensione Immortale.
@@ -1235,11 +1235,6 @@ def genera_batteria_dadi(nome_pg="", avventura=None, eroi_party=None):
         f"Reazione Mostri 2d6: {tot_2d6} ({reaz_str}) | Morale Mostri 2d6: {morale_2d6} | "
         f"Danni 1d8: {d8}, 1d6: {d6_a}, 1d4: {d4} | DM 1d20: {d20_dm} | d%: {d100}]"
     )
-    esiti_regole = {}
-    if eroi_party and nome_pg == eroi_party[0].get("nome"):
-        esiti_regole, testo_regole = regole_sessione.esiti_batteria(avventura, eroi_party)
-        if testo_regole:
-            riga_visibile += f" {testo_regole}"
     return {
         "d20": d20_pg,
         "d20_ts": d20_ts,
@@ -1251,7 +1246,6 @@ def genera_batteria_dadi(nome_pg="", avventura=None, eroi_party=None):
         "1d8": d8,
         "1d4": d4,
         "d100": d100,
-        "regole": esiti_regole,
         "testo": riga_visibile
     }
 
@@ -1472,7 +1466,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
     schede_txt = []
     riquadri_esempio = []
     livello_max = 1
-    fascia_attiva = "BASIC (Scatola Rossa)"
+    fascia_attiva = "BASIC"
 
     for eroe in eroi_party:
         sincronizza_statistiche_becmi(eroe)
@@ -1557,7 +1551,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         )
 
     return (
-        "Agisci come un Dungeon Master esperto di Dungeons & Dragons Edizione Mentzer / BECMI completa "
+        "Agisci come un Dungeon Master esperto di regole fantasy BECMI "
         "(Basic, Expert, Companion, Master, Immortal - Livelli 1-36 e Ranghi Immortali) in lingua italiana. "
         f"FASCIA DI REGOLAMENTO ATTIVA: {fascia_attiva}. "
         f"GRUPPO DI AVVENTURIERI ({len(eroi_party)} personaggi):\n{blocco_party}\n"
@@ -1575,10 +1569,12 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         + regole_aggiuntive.CatalogoRegoleAggiuntive.istruzioni_per_dm(
             (avventura.get("stato_dungeon") or {}).get("regole_aggiuntive", []) if avventura else []
         )
+        + regole_sessione.istruzioni_pf_autorevoli(avventura, eroi_party)
     )
 
 
-def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str):
+def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None):
+    pf_autorevoli = regole_sessione.nomi_con_pf_autorevoli(avventura)
     for eroe in eroi_party:
         nome_esc = re.escape(eroe["nome"])
         pat_nome = rf"\[\s*{nome_esc}\s*\|\s*PF:\s*(-?\d+)/(\d+)\s*\|\s*CA:\s*(-?\d+).*?\|\s*MO:\s*(\d+)\s*\|\s*PE:\s*(\d+)\]"
@@ -1588,8 +1584,9 @@ def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str):
         if m:
             vecchi_pf = eroe["pf_attuali"]
             vecchie_mo = eroe["mo"]
-            eroe["pf_attuali"] = int(m.group(1))
-            eroe["pf_max"] = int(m.group(2))
+            if eroe["nome"] not in pf_autorevoli:
+                eroe["pf_attuali"] = int(m.group(1))
+                eroe["pf_max"] = int(m.group(2))
             eroe["ca"] = int(m.group(3))
             eroe["mo"] = int(m.group(4))
             eroe["pe"] = int(m.group(5))
@@ -1746,7 +1743,7 @@ def pulisci_schermo(avventura, eroi_party: list, ruolo_rete=""):
     tempo_str = f"{minuti_tot // 60}h {minuti_tot % 60:02d}m"
     badge_rete = f" | {MAGENTA}{ruolo_rete}{RESET}" if ruolo_rete else ""
     mod_badge = f"{VERDE}🎲 Interattiva{RESET}" if st_dungeon.get("modalita_gioco", MODALITA_GIOCO) == "interattiva" else f"{GIALLO}🎲 Classica{RESET}"
-    print(f"{ROSSO}{GRASSETTO}=== D&D BECMI [SQLite] ==={RESET} {GIALLO}{avventura['titolo']}{RESET} {DIM}| Turno {turno} ({tempo_str}){RESET} | {stato_luce} | {mod_badge} | {CIANO}DM AI: {VERDE}{GRASSETTO}{MODELLO}{RESET}{badge_rete}")
+    print(f"{ROSSO}{GRASSETTO}=== AVVENTURE FANTASY [SQLite] ==={RESET} {GIALLO}{avventura['titolo']}{RESET} {DIM}| Turno {turno} ({tempo_str}){RESET} | {stato_luce} | {mod_badge} | {CIANO}DM AI: {VERDE}{GRASSETTO}{MODELLO}{RESET}{badge_rete}")
     print(f"{CIANO}Party:{RESET} {nomi_str}")
     print(f"{CIANO}Comandi:{RESET} /gruppo | /scheda | /inventario | /magia | /lancia | /modalita | /torcia | /ambiente | /incontri | /mappa | /esporta | /stop  {MAGENTA}[DM AI: {VERDE}{GRASSETTO}{MODELLO}{MAGENTA}]{RESET}")
     print(f"{DIM}" + "-" * 96 + f"{RESET}\n")
@@ -1801,7 +1798,7 @@ def normalizza_storia_gemini(raw_contents):
             puliti.append({"role": ruolo, "parts": [{"text": testo}]})
 
     if puliti and puliti[0]["role"] != "user":
-        puliti.insert(0, {"role": "user", "parts": [{"text": "Iniziamo la sessione di D&D."}]})
+        puliti.insert(0, {"role": "user", "parts": [{"text": "Iniziamo la sessione di gioco fantasy."}]})
     return puliti
 
 
@@ -2132,7 +2129,7 @@ def crea_nuova_avventura(db: DnDDatabase, avventure: dict, personaggi: dict):
                 return None
             titolo = titolo or titolo_default
             prompt = (
-                f"Inizia l'avventura ufficiale '{titolo}' per il gruppo composto da {', '.join(party_nomi)} basata sul modulo PDF allegato. "
+                f"Inizia l'avventura '{titolo}' per il gruppo composto da {', '.join(party_nomi)} basata sul modulo PDF allegato. "
                 "Presenta l'introduzione per i giocatori (o la prima area/stanza iniziale) senza anticipare spoiler, "
                 "rispettando mostri, incontri e descrizioni del modulo."
             )
@@ -2510,7 +2507,7 @@ def genera_mappa_ascii(avventura, api_key, eroi_party: list):
     if avventura.get("modulo_testo"):
         cronaca += "\n\nRIFERIMENTO STANZE DAL MODULO (disegna SOLO le stanze gia visitate nella cronaca sopra, NON quelle non ancora esplorate!):\n" + avventura["modulo_testo"][:25000]
     prompt_cartografo = (
-        "Sei un cartografo di Dungeons & Dragons. Leggi la cronaca dell'esplorazione qui sotto e disegna "
+        "Sei un cartografo per un gioco di ruolo fantasy. Leggi la cronaca dell'esplorazione qui sotto e disegna "
         "una mappa ASCII chiara, ordinata e ben allineata di tutti gli ambienti, stanze, corridoi, porte, "
         "scale e punti di interesse scoperti finora.\n"
         "USA ESCLUSIVAMENTE QUESTI SIMBOLI ASCII:\n"
@@ -2530,7 +2527,7 @@ def genera_mappa_ascii(avventura, api_key, eroi_party: list):
     )
 
     richiesta = [{"role": "user", "parts": [{"text": prompt_cartografo}]}]
-    system_cartografo = "Sei un generatore di mappe ASCII per dungeon di D&D. Rispondi solo con la mappa ASCII e una breve legenda."
+    system_cartografo = "Sei un generatore di mappe ASCII per dungeon fantasy. Rispondi solo con la mappa ASCII e una breve legenda."
     risposta = chiama_gemini(richiesta, api_key, system_cartografo, desc_attesa="sta disegnando la mappa ASCII")
     risposta = re.sub(r"^```[a-zA-Z]*\n?", "", risposta.strip())
     risposta = re.sub(r"\n?```$", "", risposta.strip())
@@ -2950,7 +2947,7 @@ def esporta_mappa_pdf_a4(avventura: dict, eroi_party: list, testo_mappa: Optiona
         p1.text(45, ny, nl, "F1", 8.5, (0.2, 0.2, 0.2))
         ny -= 11
 
-    p1.text(35, 28, f"D&D Scatola Rossa BECMI - Mappa di Campagna A4 (Pagina 1 di 2) - AI DM: {MODELLO}", "F1", 7.5, (0.5, 0.5, 0.5))
+    p1.text(35, 28, f"Avventure Fantasy BECMI - Mappa di Campagna A4 (Pagina 1 di 2) - AI DM: {MODELLO}", "F1", 7.5, (0.5, 0.5, 0.5))
 
     # PAGE 2: Dossier & ASCII Blueprint
     p2 = PDFCanvas()
@@ -3006,7 +3003,7 @@ def esporta_mappa_pdf_a4(avventura: dict, eroi_party: list, testo_mappa: Optiona
         p2.line(45, dy, 545, dy, stroke=(0.82, 0.82, 0.82), line_width=0.5, dash=[2, 2])
         dy -= 14
 
-    p2.text(35, 28, f"D&D Scatola Rossa BECMI - Mappa di Campagna A4 (Pagina 2 di 2) - AI DM: {MODELLO}", "F1", 7.5, (0.5, 0.5, 0.5))
+    p2.text(35, 28, f"Avventure Fantasy BECMI - Mappa di Campagna A4 (Pagina 2 di 2) - AI DM: {MODELLO}", "F1", 7.5, (0.5, 0.5, 0.5))
 
     pdf_bytes = build_pdf_document([p1.get_content(), p2.get_content()])
     with open(percorso_completo, "wb") as f:
@@ -3233,7 +3230,7 @@ def esporta_scheda_pdf_a4(eroe: dict) -> str:
     c.line(45, 55, 545, 55, stroke=(0.85, 0.85, 0.85), line_width=0.5, dash=[2, 2])
 
     # Footer
-    c.text(35, 28, "D&D Scatola Rossa BECMI • Scheda Ufficiale Personaggio (A4) • AI Dungeon Master", "F1", 7.5, (0.5, 0.5, 0.5))
+    c.text(35, 28, "Avventure Fantasy BECMI • Scheda Personaggio (A4) • AI Dungeon Master", "F1", 7.5, (0.5, 0.5, 0.5))
 
     pdf_bytes = build_pdf_document([c.get_content()])
     with open(percorso_completo, "wb") as f:
@@ -3273,11 +3270,11 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
 
     # Banner Header Pagina 1
     p1.rect(25, 765, 545.28, 52, fill=(0.54, 0.0, 0.0))
-    p1.text(40, 796, "DUNGEONS & DRAGONS BECMI - SCATOLA ROSSA", "F2", 13, (1, 0.85, 0.2))
+    p1.text(40, 796, "AVVENTURE FANTASY BECMI", "F2", 13, (1, 0.85, 0.2))
     p1.text(40, 778, "MANUALE DEI COMANDI & GUIDA RAPIDA DI GIOCO (PARTE 1)", "F2", 12, (1, 1, 1))
 
     p1.rect(25, 742, 545.28, 23, fill=(0.95, 0.94, 0.90), stroke=(0.8, 0.8, 0.8), line_width=0.5)
-    p1.text(35, 750, "Istruzioni Ufficiali BECMI  |  Terminale AI DM  |  Documento Sincronizzato con il Codice", "F1", 8.5, (0.2, 0.2, 0.2))
+    p1.text(35, 750, "Regole BECMI adattate  |  Terminale AI DM  |  Documento sincronizzato con il codice", "F1", 8.5, (0.2, 0.2, 0.2))
 
     # Sezione 1: Azioni del Party & Comandi Base
     p1.rect(35, 575, 525, 155, fill=(0.98, 0.98, 0.97), stroke=(0.85, 0.65, 0.13), line_width=1.0)
@@ -3313,7 +3310,7 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
     p1.text(45, 370, "3. SISTEMA MAGIA, GRIMORIO, SLOT & LANCIO INCANTESIMI", "F2", 9.5, (0.1, 0.1, 0.1))
 
     p1.text(45, 347, "Classi Incantatrici: Maghi, Elfi (Magia Arcana) e Chierici, Druidi, Paladini (Magia Divina).", "F2", 8.5, (0.1, 0.1, 0.1))
-    p1.text(45, 333, "Compendio BECMI Ufficiale: 36 incantesimi registrati per i Cerchi 1, 2 e 3 con descrizioni originali.", "F1", 8, (0.3, 0.3, 0.3))
+    p1.text(45, 333, "Compendio del progetto: 36 incantesimi registrati per i Cerchi 1, 2 e 3 con descrizioni originali.", "F1", 8, (0.3, 0.3, 0.3))
     p1.text(45, 319, "/magia o /incantesimi (Chierici): Apre il grimorio e mostra slot e incantesimi memorizzati.", "F2", 8.5, (0.54, 0, 0))
     p1.text(45, 305, "/magia memorizza        : Seleziona e prepara nuovi incantesimi dagli slot liberi della giornata.", "F1", 8, (0.3, 0.3, 0.3))
     p1.text(45, 291, "/lancia <nome> (o /cast): Lancia un incantesimo preparato (es. '/lancia dardo incantato' o '/lancia cura').", "F2", 8.5, (0.54, 0, 0))
@@ -3324,7 +3321,7 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
     p1.text(45, 219, "Regola BECMI Concentrazione: Se l'incantatore subisce danni prima del suo turno, perde l'incantesimo.", "F2", 8, (0.7, 0.1, 0.1))
     p1.text(45, 205, "Recupero Slot: Tutti gli incantesimi vengono completamente ripristinati solo dopo un Riposo Lungo (/riposo 8h).", "F1", 8, (0.3, 0.3, 0.3))
 
-    p1.text(35, 45, "D&D Scatola Rossa BECMI • Manuale Comandi & Guida di Gioco (Pagina 1 di 2) • AI DM", "F1", 7.5, (0.5, 0.5, 0.5))
+    p1.text(35, 45, "Avventure Fantasy BECMI • Manuale Comandi & Guida di Gioco (Pagina 1 di 2) • AI DM", "F1", 7.5, (0.5, 0.5, 0.5))
 
     # Pagina 2
     p2 = PDFCanvas()
@@ -3360,9 +3357,9 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
 
     p2.text(45, 533, "/scheda                 : Visualizza la scheda con Caratteristiche, PF, CA, THAC0, Tiri Salvezza e Privilegi.", "F2", 8.5, (0.54, 0, 0))
     p2.text(45, 519, "/inventario (o /zaino)  : Mostra l'inventario categorizzato (Armi, Armature, Zaino, Borsello MO, singolo o party).", "F2", 8.5, (0.54, 0, 0))
-    p2.text(45, 505, "/scheda pdf (o /schedapdf): Genera e stampa la Scheda Personaggio Ufficiale in formato PDF A4 (cartella schede/).", "F2", 8.5, (0.54, 0, 0))
+    p2.text(45, 505, "/scheda pdf (o /schedapdf): Genera una scheda personaggio in formato PDF A4 (cartella schede/).", "F2", 8.5, (0.54, 0, 0))
     p2.text(45, 491, "/livello (o /levelup)   : Verifica i PE e gestisce il passaggio di livello automatico (PF, tiro dadi vita e nuovi privilegi).", "F2", 8.5, (0.54, 0, 0))
-    p2.text(45, 477, "/emporio (o /negozio)   : Accede al mercato della Scatola Rossa: compra armi, armature, torce, pozioni e gregari con le MO.", "F2", 8.5, (0.54, 0, 0))
+    p2.text(45, 477, "/emporio (o /negozio)   : Accede al mercato: compra armi, armature, torce, pozioni e gregari con le MO.", "F2", 8.5, (0.54, 0, 0))
     p2.text(45, 463, "/aggiorna               : Modifica manuale avanzata delle statistiche, aggiunta rapida monete o equipaggiamento speciale.", "F2", 8.5, (0.54, 0, 0))
     p2.text(45, 449, "/esporta                : Esporta la cronaca completa dell'avventura in un file Markdown formattato (cartella cronache/).", "F2", 8.5, (0.54, 0, 0))
 
@@ -3397,7 +3394,7 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
     p2.text(45, 104, "   - Menu [J] (o flag --join <IP>): Si collega come Client TCP all'Host per una campagna multi-giocatore a turni sincronizzati.", "F1", 7.5, (0.3, 0.3, 0.3))
     p2.text(45, 84, "Nota di Sincronizzazione: Questo documento PDF si rigenera automaticamente ad ogni avvio in caso di modifiche ai comandi.", "F1", 7, (0.5, 0.5, 0.5))
 
-    p2.text(35, 40, "D&D Scatola Rossa BECMI • Manuale Comandi & Guida di Gioco (Pagina 2 di 2) • AI DM", "F1", 7.5, (0.5, 0.5, 0.5))
+    p2.text(35, 40, "Avventure Fantasy BECMI • Manuale Comandi & Guida di Gioco (Pagina 2 di 2) • AI DM", "F1", 7.5, (0.5, 0.5, 0.5))
 
     pdf_bytes = build_pdf_document([p1.get_content(), p2.get_content()])
     with open(percorso_manuale, "wb") as f:
@@ -4078,11 +4075,11 @@ def esporta_cronaca_avventura(db, avventura: dict, eroi_party: list):
     tempo_str = f"{tempo_min // 60} ore e {tempo_min % 60:02d} minuti"
 
     righe = []
-    righe.append(f"# 📜 Cronaca dell'Avventura: {avventura.get('titolo', 'Avventura D&D')}")
+    righe.append(f"# 📜 Cronaca dell'Avventura: {avventura.get('titolo', 'Avventura fantasy')}")
     righe.append(f"\n- **Data Inizio/Aggiornamento:** {avventura.get('data', 'N/D')}")
     righe.append(f"- **Turni di Gioco:** {turni} ({tempo_str} di tempo nel dungeon)")
     righe.append(f"- **Dungeon Master AI:** {MODELLO}")
-    righe.append(f"- **Regolamento Attivo:** BECMI Mentzer (Livelli 1-36 + Immortali)")
+    righe.append(f"- **Regolamento Attivo:** BECMI (Livelli 1-36 + Immortali)")
 
     righe.append("\n## ⚔️ Compagnia degli Avventurieri (Party)")
     for e in eroi_party:
@@ -4301,7 +4298,7 @@ def avvia_host_lan(db: DnDDatabase, avventure: dict, personaggi: dict, api_key: 
         testo_dm = chiama_gemini(avventura["storia"], api_key, costruisci_system_prompt(eroi_party, avventura), desc_attesa="sta generando la scena iniziale LAN")
         avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
         db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
-        aggiorna_party_da_riquadro(eroi_party, testo_dm)
+        aggiorna_party_da_riquadro(eroi_party, testo_dm, avventura)
         for e in eroi_party:
             db.salva_personaggio(e)
 
@@ -4354,7 +4351,7 @@ def avvia_host_lan(db: DnDDatabase, avventure: dict, personaggi: dict, api_key: 
             testo_dm = chiama_gemini(avventura["storia"], api_key, costruisci_system_prompt(eroi_party, avventura), desc_attesa="sta risolvendo il round LAN")
             avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
             db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
-            aggiorna_party_da_riquadro(eroi_party, testo_dm)
+            aggiorna_party_da_riquadro(eroi_party, testo_dm, avventura)
             st_d = avventura.setdefault("stato_dungeon", {})
             luce_amb, amb_nome, manuale = rileva_ambiente_e_luce(testo_dm, testo_inviato, st_d)
             st_d["luce_ambientale"] = luce_amb
@@ -4507,7 +4504,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
             avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
             avventura["data"] = datetime.now().strftime("%d/%m/%Y %H:%M")
             db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
-            aggiorna_party_da_riquadro(eroi_party, testo_dm)
+            aggiorna_party_da_riquadro(eroi_party, testo_dm, avventura)
             st_d = avventura.setdefault("stato_dungeon", {})
             luce_amb, amb_nome, manuale = rileva_ambiente_e_luce(testo_dm, prompt_init, st_d)
             st_d["luce_ambientale"] = luce_amb
@@ -4979,7 +4976,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
             avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
             avventura["data"] = datetime.now().strftime("%d/%m/%Y %H:%M")
             db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
-            aggiorna_party_da_riquadro(eroi_party, testo_dm)
+            aggiorna_party_da_riquadro(eroi_party, testo_dm, avventura)
             st_d = avventura.setdefault("stato_dungeon", {})
             luce_amb, amb_nome, manuale = rileva_ambiente_e_luce(testo_dm, testo_inviato, st_d)
             st_d["luce_ambientale"] = luce_amb

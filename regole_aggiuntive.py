@@ -1,8 +1,7 @@
 """Catalogo delle regole aggiuntive selezionabili per avventura.
 
-Le regole D&D 5e sono risolte dal motore deterministico in `motore_regole.py`.
-Le regole Basic Fantasy RPG sono adattamenti homebrew e restano delegate al DM AI
-finché non viene integrata una risoluzione deterministica dedicata.
+Le opzioni usano risoluzioni deterministiche parziali tramite `/regola`; il DM AI
+resta responsabile delle conseguenze narrative e delle procedure non simulate.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ class RegolaAggiuntiva:
     titolo: str
     descrizione: str
     istruzione_dm: str
-    compatibilita: str = "D&D 5e"
+    compatibilita: str = "Meccaniche 5e (riferimento SRD 5.2.1)"
     implementazione: str = "deterministica"
     motore: str = ""
 
@@ -32,9 +31,14 @@ class RegolaAggiuntiva:
 
 
 class CatalogoRegoleAggiuntive:
-    FONTE_5E = "D&D 5e Basic Rules e SRD 5.2.1 (CC BY 4.0)"
-    URL_5E = "https://media.wizards.com/2018/dnd/downloads/DnD_BasicRules_2018.pdf"
-    URL_SRD = "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf"
+    FONTE_5E = "System Reference Document 5.2.1 (SRD 5.2.1), CC BY 4.0"
+    URL_5E = "https://www.dndbeyond.com/srd"
+    ATTRIBUZIONE_5E = (
+        "This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") "
+        "by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is "
+        "licensed under the Creative Commons Attribution 4.0 International License, available at "
+        "https://creativecommons.org/licenses/by/4.0/legalcode."
+    )
 
     FONTE_BASIC_FANTASY = "Basic Fantasy RPG, di Chris Gonnerman e collaboratori (CC BY-SA 4.0)"
     URL_BASIC_FANTASY = "https://www.basicfantasy.org/downloads.html"
@@ -43,89 +47,95 @@ class CatalogoRegoleAggiuntive:
     REGOLE = (
         RegolaAggiuntiva(
             id="iniziativa_5e",
-            titolo="Iniziativa D&D 5e",
-            descrizione="Ordina i combattenti con d20 più modificatore di iniziativa.",
+            titolo="Iniziativa 5e",
+            descrizione="Calcolo d20 + modificatore DES dalla scheda; avvio manuale con /regola iniziativa.",
             istruzione_dm=(
-                "Usa l'esito dell'iniziativa calcolato dal motore deterministico. "
-                "Non ricalcolare i tiri: narra soltanto l'ordine dei turni e le conseguenze."
+                "Avvia l'iniziativa solo all'inizio di un incontro con /regola iniziativa; non generarla "
+                "automaticamente a ogni turno. Il motore ricava il modificatore dalla Destrezza in scheda."
             ),
+            implementazione="Deterministica su richiesta; modificatore DES ricavato dalla scheda",
             motore="iniziativa_5e",
         ),
         RegolaAggiuntiva(
             id="attacco_danno_5e",
-            titolo="Attacco e danno D&D 5e",
-            descrizione="Risolve tiro per colpire, colpi critici e danni con resistenze.",
+            titolo="Attacco e danno 5e",
+            descrizione="Calcoli separati con modificatore e CA inseriti; i danni critici raddoppiano i dadi con l'opzione critico.",
             istruzione_dm=(
-                "Usa gli esiti di attacco e danno prodotti dal motore deterministico. "
-                "Descrivi l'esito senza alterare il risultato meccanico."
+                "Usa /regola attacco per il tiro per colpire e /regola danno per i danni. "
+                "Dopo un critico confermato, specifica critico al comando danno; il motore non collega "
+                "automaticamente i due comandi e non ricava bonus dalla scheda."
             ),
+            implementazione="Deterministica via /regola; calcoli separati, bonus forniti dall'utente",
             motore="attacco_5e,danno_5e",
         ),
         RegolaAggiuntiva(
             id="salvezze_abilita_5e",
-            titolo="Tiri salvezza e prove di abilità D&D 5e",
-            descrizione="Risolve salvezze e abilità con d20, modificatori e CD.",
+            titolo="Tiri salvezza e prove di abilità 5e",
+            descrizione="Calcolo d20 + modificatore fornito contro CD; competenze e bonus non sono ricavati dalla scheda.",
             istruzione_dm=(
-                "Usa l'esito deterministico per salvezze e prove di abilità. "
-                "Non sostituire il risultato con una valutazione narrativa."
+                "Usa /regola salvezza o /regola prova con modificatore e CD corretti. "
+                "Il motore non determina competenze o modificatori del personaggio."
             ),
+            implementazione="Deterministica via /regola; modificatore e CD forniti dall'utente",
             motore="salvezza_5e,prova_abilita_5e",
         ),
         RegolaAggiuntiva(
             id="morte_5e",
-            titolo="Tiri salvezza contro morte D&D 5e",
-            descrizione="Gestisce stabilizzazione, morte e rialzo a 1 PF.",
+            titolo="Tiri salvezza contro morte 5e",
+            descrizione="Gestisce tiri, danni subiti a 0 PF, stabilizzazione e rialzo; il danno critico va indicato.",
             istruzione_dm=(
-                "Usa lo stato dei tiri salvezza contro morte calcolato dal motore. "
-                "Applica stabilizzazione, morte o rialzo solo quando l'esito lo indica."
+                "Usa /regola morte per il tiro, /regola stabilizza per il tentativo di Medicina e "
+                "/regola applica-danno per il danno; specifica critico quando applicabile."
             ),
+            implementazione="Deterministica via /regola; tiro di Medicina inserito dall'utente",
             motore="StatoTiriSalvezzaMorte",
         ),
         RegolaAggiuntiva(
             id="condizioni_5e",
-            titolo="Condizioni di stato D&D 5e",
-            descrizione="Applica e rimuove condizioni standard con effetti tracciabili.",
+            titolo="Condizioni di stato 5e",
+            descrizione="Registra e rimuove le 15 condizioni standard; effetti meccanici e livelli di esaustione restano al DM.",
             istruzione_dm=(
-                "Applica o rimuove le condizioni solo attraverso il motore deterministico. "
-                "Descrivi gli effetti narrativi senza modificare lo stato meccanico."
+                "Registra o rimuovi le condizioni con /regola condizione. Applica anche i loro effetti "
+                "alle azioni e ai tiri: il motore conserva la condizione ma non simula tali effetti né i livelli di esaustione."
             ),
+            implementazione="Registrazione deterministica; effetti adjudicati dal DM AI",
             motore="applica_condizione,rimuovi_condizione",
         ),
         RegolaAggiuntiva(
             id="riposo_5e",
-            titolo="Riposo breve e lungo D&D 5e",
-            descrizione="Gestisce recupero PF, dadi vita e slot incantesimo.",
+            titolo="Riposo breve e lungo 5e",
+            descrizione="Recupero PF, dadi vita e slot con procedure semplificate, tramite /regola riposo.",
             istruzione_dm=(
-                "Usa gli esiti di riposo breve e lungo calcolati dal motore. "
-                "Non recuperare PF, dadi vita o slot oltre al risultato calcolato."
+                "Usa /regola riposo breve o lungo; il motore applica recupero e limiti dei dadi vita. "
+                "Non attribuire recuperi ulteriori."
             ),
+            implementazione="Deterministica via /regola; riposo lungo semplificato",
             motore="riposo_breve,riposo_lungo",
         ),
         RegolaAggiuntiva(
             id="sorpresa_iniziativa",
             titolo="Sorpresa e iniziativa Basic Fantasy",
-            descrizione="Adattamento homebrew con tiri 1d6 per sorpresa e iniziativa.",
+            descrizione="Adattamento homebrew deterministico, avviato manualmente con /regola sorpresa.",
             istruzione_dm=(
-                "All'inizio di un incontro potenzialmente inatteso, tira 1d6 per ciascun lato: "
-                "un risultato di 1-2 indica sorpresa. Il lato non sorpreso agisce nel round di sorpresa. "
-                "Poi tira 1d6 per l'iniziativa di ciascun lato a ogni round; il risultato più alto agisce "
-                "per primo e in caso di parità le azioni sono simultanee."
+                "Tira sorpresa e iniziativa solo all'inizio di un incontro potenzialmente inatteso, "
+                "usando /regola sorpresa. Il lato non sorpreso agisce nel round di sorpresa; per la "
+                "procedura completa di round, il DM gestisce le conseguenze narrative."
             ),
             compatibilita="Basic Fantasy RPG (homebrew)",
-            implementazione="delegata al DM AI",
-            motore="",
+            implementazione="Deterministica su richiesta; procedure d'incontro completate dal DM AI",
+            motore="sorpresa_iniziativa_basic_fantasy",
         ),
         RegolaAggiuntiva(
             id="abilita_ladro",
             titolo="Abilità del Ladro in percentuale",
-            descrizione="Adattamento homebrew con prova percentuale su d100.",
+            descrizione="Adattamento homebrew; /regola ladro risolve su d100 la percentuale fornita.",
             istruzione_dm=(
-                "Quando un Ladro usa un'abilità percentuale riportata nella scheda, usa quel valore come "
-                "soglia: il test riesce se il tiro di d100 è pari o inferiore alla percentuale."
+                "Quando un Ladro usa un'abilità percentuale, usa /regola ladro con la percentuale "
+                "riportata sulla scheda e applica il risultato; il motore non sceglie l'abilità né la soglia."
             ),
             compatibilita="Basic Fantasy RPG (homebrew)",
-            implementazione="delegata al DM AI",
-            motore="",
+            implementazione="Deterministica via /regola; soglia fornita dall'utente",
+            motore="abilita_ladro_basic_fantasy",
         ),
     )
 
@@ -169,9 +179,10 @@ class CatalogoRegoleAggiuntive:
 
         return (
             "\nREGOLE AGGIUNTIVE OPZIONALI ATTIVATE PER QUESTA AVVENTURA.\n"
-            "Le regole D&D 5e sono risolte dal motore deterministico `motore_regole.py`.\n"
-            "Le regole Basic Fantasy RPG sono adattamenti homebrew delegati al DM AI.\n"
-            f"Fonti D&D 5e: {cls.FONTE_5E} ({cls.URL_5E}; {cls.URL_SRD}).\n"
+            "Le opzioni hanno copertura parziale: i calcoli supportati sono deterministici via /regola, "
+            "mentre scelta dei modificatori, flusso di combattimento e conseguenze non simulate restano al DM.\n"
+            f"Fonte di riferimento: {cls.FONTE_5E} ({cls.URL_5E}).\n"
+            f"Attribuzione SRD richiesta: {cls.ATTRIBUZIONE_5E}\n"
             f"Fonte Basic Fantasy: {cls.FONTE_BASIC_FANTASY} "
             f"({cls.URL_BASIC_FANTASY}; licenza {cls.URL_LICENZA_BASIC_FANTASY}).\n"
             "In caso di conflitto con il modulo caricato, dai priorità al modulo e segnala "

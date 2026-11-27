@@ -175,11 +175,17 @@ def danno_5e(
     immunita: Iterable[str] = (),
     vulnerabilita: Iterable[str] = (),
     rng: Optional[random.Random] = None,
+    critico: bool = False,
 ) -> EsitoTiro:
-    """Calcola i danni applicando resistenza, immunità e vulnerabilità."""
+    """Calcola i danni, applicando critici, resistenze, immunità e vulnerabilità."""
 
     tiro = lancia_dadi(espressione, rng)
-    danno = tiro.totale
+    dadi = list(tiro.dadi)
+    if critico:
+        generatore = _rng(rng)
+        dadi.extend(generatore.randint(1, tiro.metadati["facce"]) for _ in tiro.dadi)
+    danno_base = sum(dadi) + tiro.modificatore
+    danno = danno_base
     tipo = tipo_danno.lower()
 
     if tipo in {item.lower() for item in immunita}:
@@ -196,17 +202,18 @@ def danno_5e(
 
     return EsitoTiro(
         tipo="danno_5e",
-        dadi=tiro.dadi,
+        dadi=dadi,
         modificatore=tiro.modificatore,
         totale=danno,
         dettaglio=(
-            f"Danno base {tiro.totale}; tipo {tipo_danno}; "
+            f"Danno base {danno_base}{' (critico)' if critico else ''}; tipo {tipo_danno}; "
             f"danno finale {danno}."
         ),
         metadati={
-            "danno_base": tiro.totale,
+            "danno_base": danno_base,
             "tipo_danno": tipo_danno,
             "moltiplicatore": moltiplicatore,
+            "critico": critico,
         },
     )
 
@@ -273,6 +280,19 @@ class StatoTiriSalvezzaMorte:
     morto: bool = False
     rialzato: bool = False
 
+    def subisci_danno(self, critico: bool = False) -> None:
+        """Registra il danno subito a 0 PF e aggiorna stabilizzazione/morte."""
+
+        if self.morto or self.rialzato:
+            raise ValueError("Lo stato dei tiri salvezza contro morte è già concluso.")
+        if self.stabile:
+            self.successi = 0
+            self.fallimenti = 0
+        self.stabile = False
+        self.fallimenti = min(3, self.fallimenti + (2 if critico else 1))
+        if self.fallimenti >= 3:
+            self.morto = True
+
     def tiro_salvezza_morte(
         self,
         rng: Optional[random.Random] = None,
@@ -291,13 +311,13 @@ class StatoTiriSalvezzaMorte:
             self.fallimenti = 0
             esito = "Il personaggio recupera 1 PF e torna cosciente."
         elif tiro == 1:
-            self.fallimenti += 2
+            self.fallimenti = min(3, self.fallimenti + 2)
             esito = "Fallimento critico: due fallimenti registrati."
         elif tiro >= 10:
             self.successi += 1
             esito = "Successo registrato."
         else:
-            self.fallimenti += 1
+            self.fallimenti = min(3, self.fallimenti + 1)
             esito = "Fallimento registrato."
 
         if self.successi >= 3:
@@ -327,11 +347,15 @@ CONDIZIONI_5E = {
     "accecato",
     "affascinato",
     "assordato",
+    "afferrato",
+    "esausto",
+    "spaventato",
     "impedito",
     "incapacitato",
     "invisibile",
     "paralizzato",
     "pietrificato",
+    "avvelenato",
     "prono",
     "svenuto",
     "stordito",
@@ -357,6 +381,8 @@ def rimuovi_condizione(stato: Mapping[str, Any], condizione: str) -> dict[str, A
     """Rimuove una condizione D&D 5e da uno stato personaggio."""
 
     condizione = condizione.lower()
+    if condizione not in CONDIZIONI_5E:
+        raise ValueError(f"Condizione non supportata: {condizione}")
     nuovo_stato = dict(stato)
     condizioni = set(nuovo_stato.get("condizioni", []))
     condizioni.discard(condizione)
@@ -374,7 +400,9 @@ def riposo_breve(
     if dadi_vita_usati < 0:
         raise ValueError("Il numero di dadi vita usati non può essere negativo.")
 
-    dadi_vita = int(personaggio.get("dadi_vita", 0))
+    dadi_disponibili = max(0, int(personaggio.get("dadi_vita", 0)))
+    livello = max(1, int(personaggio.get("livello", dadi_disponibili or 1)))
+    dadi_vita = min(livello, dadi_disponibili)
     dadi_vita_usati = min(dadi_vita_usati, dadi_vita)
 
     if dadi_vita_usati == 0:
@@ -425,12 +453,12 @@ def riposo_lungo(personaggio: Mapping[str, Any]) -> tuple[dict[str, Any], EsitoT
 
     aggiornato = dict(personaggio)
     pf_massimi = int(aggiornato.get("pf_massimi", aggiornato.get("pf", 0)))
-    dadi_vita = int(aggiornato.get("dadi_vita", 0))
-    dadi_per_livello = int(aggiornato.get("livello", 1))
+    livello = max(1, int(aggiornato.get("livello", 1)))
+    dadi_vita = min(livello, max(0, int(aggiornato.get("dadi_vita", 0))))
 
-    dadi_recuperati = max(1, dadi_per_livello // 2)
+    dadi_recuperati = max(1, livello // 2)
     aggiornato["pf"] = pf_massimi
-    aggiornato["dadi_vita"] = dadi_vita + dadi_recuperati
+    aggiornato["dadi_vita"] = min(livello, dadi_vita + dadi_recuperati)
 
     if "slot_incantesimo_massimi" in aggiornato:
         aggiornato["slot_incantesimo"] = dict(aggiornato["slot_incantesimo_massimi"])

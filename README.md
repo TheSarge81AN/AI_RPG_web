@@ -1,6 +1,6 @@
-# 🐉 D&D Scatola Rossa (BECMI) - AI Dungeon Master per Terminale
+# 🐉 Avventure Fantasy - AI Dungeon Master
 
-Un gioco di ruolo testuale completo per terminale basato sulle regole storiche di **Dungeons & Dragons Edizione BECMI (Scatola Rossa, Frank Mentzer 1983)**, animato dall'intelligenza artificiale **Google Gemini** come Dungeon Master interattivo.
+Un gioco di ruolo fantasy testuale con regole BECMI e procedure opzionali ispirate allo SRD 5.2.1, animato dall'intelligenza artificiale **Google Gemini** come Dungeon Master interattivo. Il progetto è indipendente e non affiliato ai titolari delle fonti citate.
 
 Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SDK ufficiale Google `google-genai`.
 
@@ -10,7 +10,8 @@ Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SD
 
 * **🎲 Modalità Interattiva con Chiamata Dadi Reali**: Il DM AI narra le scene e, nelle situazioni di incertezza, emette una chiamata esplicita (`[CHIAMATA DADO: NomePG - Tira 1d20...]`) e si ferma attendendo il tiro fisico dei dadi o il comando del giocatore prima di proseguire.
 * **📜 Motore Regole BECMI Fedele**:
-  * 7 classi storiche: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling.
+  * 7 classi tradizionali BECMI: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling; il progetto aggiunge Druido e Paladino.
+  * Nel personaggio web Elfo, Nano e Halfling sono classi legate alla rispettiva razza; le altre classi sono selezionabili per Umani.
   * Tabella progressione fino al 36° livello (Basic, Expert, Companion, Master, Immortal).
   * Calcolo THAC0, matrice tiri per colpire, 5 Tiri Salvezza BECMI distinti per classe e livello.
   * Tiri reazione mostri 2d6 e tiri morale 2d6.
@@ -18,13 +19,13 @@ Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SD
   * Tempo a turni di 10 minuti (con orologio Hh MMm).
   * Riconoscimento automatico di ambienti illuminati (locande, città, luce del giorno) per non sprecare torce.
   * Countdown torce nei dungeon e penalità BECMI in caso di buio totale.
-* **🧙‍♂️ Sistema Magia & Grimorio Ufficiale**:
+* **🧙‍♂️ Sistema Magia & Grimorio**:
   * 36 incantesimi per cerchi 1-3 (Arcani e Divini).
   * Slot giornalieri calcolati dinamicamente, preparazione, memorizzazione e lancio con `/lancia`.
 * **🎒 Gestione Inventario & Zaino**:
   * Visualizzazione suddivisa per Armi/Munizioni, Armature/CA, Zaino/Attrezzatura e Borsello monete d'oro con `/inventario`.
 * **📄 Esportazioni Vettoriali PDF A4 Native (senza librerie terze)**:
-  * **Schede Personaggio Ufficiali A4 PDF** stile Scatola Rossa (`/scheda pdf`, Menu `[P]`).
+  * **Schede personaggio A4 PDF** con impaginazione originale del progetto (`/scheda pdf`, Menu `[P]`).
   * **Mappe Tattiche A4 PDF** con griglia blueprint da 10 piedi, stanze, porte segrete, pericoli, token party e dossier descrittivo (`/mappa pdf`).
   * **Manuale Comandi PDF A4** a 2 pagine con auto-sincronizzazione crittografica delle modifiche (`manuale_comandi_dnd.pdf`, `/help pdf`).
 * **🎵 Motore Audio Chiptune Retro 8-bit**:
@@ -74,26 +75,26 @@ Il server apre `http://127.0.0.1:8765`; accedi con l'account amministratore oppu
 python dnd_web.py LA_TUA_CHIAVE_API
 ```
 
-L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. La pagina è servita direttamente da `dnd_web.py` (non usa Flask); l'utente può scegliere tra le palette Scatola Rossa, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
+L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. La pagina è servita direttamente da `dnd_web.py` (non usa Flask); l'utente può scegliere tra le palette Rosso, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
 
 - login e sessione persistente nel browser; gli account sono creati dall'amministratore;
 - gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e della chiave Gemini;
 - creazione ed eliminazione dei personaggi associati al proprio account; l'eliminazione li rimuove dai party delle avventure, ma è bloccata se sono l'ultimo personaggio di un'avventura;
 - creazione di avventure e join alle sessioni esistenti usando un proprio personaggio;
-- regole opzionali per avventura: le risoluzioni abilitate sono applicate dal motore deterministico con `/regola` (iniziativa, attacchi, danni, prove, tiri salvezza, morte, condizioni e riposi D&D 5e; sorpresa e abilità del Ladro Basic Fantasy); il DM riceve solo le istruzioni delle regole selezionate. Usa `/regola help` per la sintassi e `/regola iniziativa` o `/regola prova <modificatore> <CD>` per i calcoli;
+- regole opzionali per avventura: calcoli deterministici parziali sono disponibili su richiesta con `/regola` (iniziativa, attacco/danno, prove, tiri salvezza, tiri contro morte, condizioni registrate e riposi; sorpresa e abilità del Ladro Basic Fantasy). Modificatori e CD sono forniti dall'utente; il motore non simula l'intero combattimento e gli effetti delle condizioni restano al DM. `/regola sorpresa` si usa all'inizio di un incontro, non viene tirato a ogni turno. Per i critici specifica `critico` nel comando danno; `/regola stabilizza "Nome PG" <modificatore Medicina>` tenta la stabilizzazione a CD 10. Dopo riposo, tiro di morte o transizione PF deterministica, i riquadri del DM non possono sovrascrivere i PF: danni e cure devono passare dai comandi deterministici;
 - selezione ed eliminazione delle avventure create dal proprio account;
 - sidebar con riepilogo partita, richiudibile su schermi mobili;
 - pulsante zaino per consultare l'inventario dei membri del party e helper dei comandi web; i risultati dei comandi slash sono mostrati nel drawer;
 - i comandi web di esportazione scaricano direttamente i PDF e le cronache Markdown; l'esportazione delle schede di un party scarica un archivio ZIP;
 - pagina Cimitero degli Eroi con personaggi a 0 PF o contrassegnati come deceduti, indicazione dell'avventura in cui sono caduti, non selezionabili per nuove avventure o per unirsi a sessioni;
-- pagina informativa delle regole implementate, accessibile dal pulsante `?` accanto ad Amministrazione, con limiti dell'automazione, fonti aperte e proposte di estensione;
+- pagina informativa delle regole implementate, accessibile dal pulsante `?` accanto ad Amministrazione, con limiti dell'automazione, fonti e proposte di estensione; le opzioni indicano esplicitamente quali calcoli sono deterministici e quali restano al DM;
 - comando amministrativo per eliminare tutte le avventure, comprese quelle iniziali o senza proprietario, previa conferma;
 - scelta dei moduli in `moduli_pdf/`;
 - invio delle azioni al DM;
 - consultazione della cronaca, automaticamente suddivisa in pagine da circa 60 righe quando è lunga;
 - icona dei dadi in fondo alle richieste di tiro del Master, con apertura in popup.
 
-I comandi `/...` possono essere inviati dalla casella azione della pagina; i relativi risultati vengono aperti nel drawer, come l'inventario. I personaggi con PF attuali pari o inferiori a zero vengono storicizzati come deceduti e mostrati nel Cimitero; non possono più giocare né essere selezionati per avviare o unirsi a un'avventura. Dalla pagina Amministrazione è possibile eliminare tutte le avventure con un'azione esplicita e irreversibile. In modalità locale il file utenti viene inizializzato con `{"users": []}` e aggiornato dal pannello; in modalità PostgreSQL i dati account sono memorizzati nella tabella `web_users`. In entrambi i casi sono conservati salt e hash scrypt, mai password in chiaro. Crea o reimposta le password dal pannello amministrativo.
+I comandi `/...` possono essere inviati dalla casella azione della pagina; i relativi risultati vengono aperti nel drawer, come l'inventario. Quando è attiva la regola dei tiri salvezza contro morte, 0 PF non significa automaticamente decesso; senza questa regola i personaggi a 0 PF vengono storicizzati come deceduti e mostrati nel Cimitero. I personaggi deceduti non possono più giocare né essere selezionati per avviare o unirsi a un'avventura. Dalla pagina Amministrazione è possibile eliminare tutte le avventure con un'azione esplicita e irreversibile. In modalità locale il file utenti viene inizializzato con `{"users": []}` e aggiornato dal pannello; in modalità PostgreSQL i dati account sono memorizzati nella tabella `web_users`. In entrambi i casi sono conservati salt e hash scrypt, mai password in chiaro. Crea o reimposta le password dal pannello amministrativo.
 
 ### Pubblicazione su Render
 
@@ -166,7 +167,7 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 ├── web_auth.py            # Autenticazione, account e appartenenze
 ├── utenti_web.json        # Account locali (generato dall'admin, ignorato da Git)
 ├── db_manager.py          # Modulo per la gestione del database SQLite
-├── manuale_comandi_dnd.pdf# Manuale comandi ufficiale pronto per la stampa
+├── manuale_comandi_dnd.pdf# Manuale comandi pronto per la stampa
 ├── avventure_dnd.json     # Dati iniziali delle avventure predefinite
 ├── personaggi_dnd.json    # Dati iniziali degli eroi pregenerati
 ├── suoni/                 # Effetti sonori chiptune a 8-bit (.wav)
@@ -179,6 +180,8 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 
 ---
 
-## ⚖️ Licenza e Disclaimer
+## Licenza e attribuzione
 
-Questo software è un progetto non ufficiale creato per uso personale e hobbistico a tributo del classico *Dungeons & Dragons Basic Set (Scatola Rossa)* ideato da Gary Gygax e curato da Frank Mentzer (TSR, 1983). Tutti i marchi registrati appartengono ai rispettivi proprietari.
+Le opzioni 5e riutilizzano meccaniche dello SRD 5.2.1 secondo CC BY 4.0. Attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Il progetto contiene adattamenti di meccaniche e testi originali; non riproduce testi, tabelle, illustrazioni, loghi o impaginazione di fonti non distribuite con licenza aperta compatibile. È indipendente e non affiliato né approvato dai titolari delle fonti.

@@ -17,35 +17,36 @@ def regole_attive(avventura: Any) -> list[str]:
 	)
 
 
+def nomi_con_pf_autorevoli(avventura: Any) -> set[str]:
+	stato = avventura.get("stato_dungeon", {}) if isinstance(avventura, dict) else {}
+	regole = stato.get("stato_regole_deterministiche", {})
+	return set(regole.get("pf_autorevoli", []))
+
+
+def segna_pf_autorevoli(avventura: dict, eroe: dict) -> None:
+	stato = avventura.setdefault("stato_dungeon", {}).setdefault("stato_regole_deterministiche", {})
+	nomi = set(stato.get("pf_autorevoli", []))
+	nomi.add(eroe["nome"])
+	stato["pf_autorevoli"] = sorted(nomi)
+
+
+def istruzioni_pf_autorevoli(avventura: Any, eroi_party: list[dict]) -> str:
+	nomi_autorevoli = nomi_con_pf_autorevoli(avventura)
+	stati = [eroe for eroe in eroi_party if eroe["nome"] in nomi_autorevoli]
+	if not stati:
+		return ""
+	valori = "; ".join(
+		f"{eroe['nome']}: {eroe['pf_attuali']}/{eroe['pf_max']} PF" for eroe in stati
+	)
+	return (
+		"STATO PF AUTOREVOLE DEL MOTORE: " + valori + ". Riporta esattamente questi PF nei riquadri; "
+		"non attribuire danni o cure autonomamente. Le variazioni PF sono applicate dal codice tramite "
+		"riposo, tiri salvezza contro morte o i comandi deterministici di danno/cura.\n"
+	)
+
+
 def modificatore_5e(valore: Any) -> int:
 	return (int(valore) - 10) // 2
-
-
-def esiti_batteria(avventura: Any, eroi_party: list[dict]) -> tuple[dict[str, Any], str]:
-	selezionate = set(regole_attive(avventura))
-	risultati: dict[str, Any] = {}
-	righe = []
-	if "iniziativa_5e" in selezionate:
-		risultati["iniziativa_5e"] = motore_regole.iniziativa_5e([
-			{"nome": eroe["nome"], "iniziativa": modificatore_5e(eroe.get("destrezza", 10))}
-			for eroe in eroi_party
-		])
-		ordine = ", ".join(
-			f"{esito['nome']} {esito['totale']}" for esito in risultati["iniziativa_5e"]
-		)
-		righe.append(f"INIZIATIVA D&D 5e: {ordine}")
-	if "sorpresa_iniziativa" in selezionate:
-		risultati["sorpresa_iniziativa"] = motore_regole.sorpresa_iniziativa_basic_fantasy()
-		sorpresa = risultati["sorpresa_iniziativa"]["sorpresa"]
-		iniziativa = risultati["sorpresa_iniziativa"]["iniziativa"]
-		righe.append(
-			"BASIC FANTASY - Sorpresa 1d6: "
-			f"eroi {sorpresa['eroi']} ({'sorpresi' if sorpresa['eroi_sorpresi'] else 'pronti'}), "
-			f"nemici {sorpresa['nemici']} ({'sorpresi' if sorpresa['nemici_sorpresi'] else 'pronti'}); "
-			f"iniziativa 1d6: eroi {iniziativa['eroi']}, nemici {iniziativa['nemici']} "
-			f"({iniziativa['prima_mossa']})"
-		)
-	return risultati, " ".join(f"[{riga}]" for riga in righe)
 
 
 def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
@@ -60,10 +61,12 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 			"Regole deterministiche (solo se attive per questa avventura):\n"
 			"/regola iniziativa | sorpresa | ladro <percentuale>\n"
 			"/regola attacco <bonus> <CA> [vantaggio|svantaggio]\n"
-			"/regola danno <NdM[+/-K]> [tipo] [resistenze=a,b] [immunita=a,b] [vulnerabilita=a,b]\n"
+			"/regola danno <NdM[+/-K]> [tipo] [critico] [resistenze=a,b] [immunita=a,b] [vulnerabilita=a,b]\n"
+			"/regola applica-danno \"Nome PG\" <NdM[+/-K]> [tipo] [critico]\n"
+			"/regola applica-cura \"Nome PG\" <NdM[+/-K]>\n"
 			"/regola salvezza|prova <modificatore> <CD> [vantaggio|svantaggio]\n"
-			"/regola morte \"Nome PG\" | condizione \"Nome PG\" <condizione>\n"
-			"/regola condizione rimuovi \"Nome PG\" <condizione>\n"
+			"/regola morte \"Nome PG\" | stabilizza \"Nome PG\" <modificatore Saggezza (Medicina)>\n"
+			"/regola condizione \"Nome PG\" <condizione> | condizione rimuovi \"Nome PG\" <condizione>\n"
 			"/regola riposo breve \"Nome PG\" <dadi vita> | riposo lungo \"Nome PG\""
 		)
 
@@ -74,9 +77,12 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		"iniziativa": "iniziativa_5e",
 		"attacco": "attacco_danno_5e",
 		"danno": "attacco_danno_5e",
+		"applica-danno": "attacco_danno_5e",
+		"applica-cura": "attacco_danno_5e",
 		"salvezza": "salvezze_abilita_5e",
 		"prova": "salvezze_abilita_5e",
 		"morte": "morte_5e",
+		"stabilizza": "morte_5e",
 		"condizione": "condizioni_5e",
 		"riposo": "riposo_5e",
 		"sorpresa": "sorpresa_iniziativa",
@@ -125,12 +131,26 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		else:
 			esito = motore_regole.prova_abilita_5e(modificatore, soglia, vantaggio)
 		return f"{esito.dettaglio} {'Successo' if esito.successo else 'Fallimento'}."
-	if azione == "danno":
-		if len(parti) < 3:
-			raise ValueError("Uso: /regola danno <NdM[+/-K]> [tipo] [resistenze=a,b] [immunita=a,b] [vulnerabilita=a,b]")
+	if azione in ("danno", "applica-danno", "applica-cura"):
+		bersaglio = None
+		if azione in ("applica-danno", "applica-cura"):
+			if len(parti) < 4 or (azione == "applica-cura" and len(parti) != 4):
+				raise ValueError(f"Uso: /regola {azione} \"Nome PG\" <NdM[+/-K]>" + (" [tipo] [critico]" if azione == "applica-danno" else ""))
+			nome = parti[2]
+			bersaglio = next((eroe for eroe in eroi_party if eroe["nome"].casefold() == nome.casefold()), None)
+			if bersaglio is None:
+				raise ValueError("Personaggio non trovato nel party.")
+			dado_indice, elementi_modificatori = 3, parti[4:] if azione == "applica-danno" else []
+		else:
+			if len(parti) < 3:
+				raise ValueError("Uso: /regola danno <NdM[+/-K]> [tipo] [resistenze=a,b] [immunita=a,b] [vulnerabilita=a,b]")
+			dado_indice, elementi_modificatori = 2, parti[3:]
 		tipo = "fisico"
 		modificatori = {}
-		for elemento in parti[3:]:
+		for elemento in elementi_modificatori:
+			if elemento.lower() == "critico":
+				modificatori["critico"] = True
+				continue
 			if "=" not in elemento and tipo == "fisico":
 				tipo = elemento
 				continue
@@ -138,12 +158,40 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 			if chiave not in ("resistenze", "immunita", "vulnerabilita"):
 				raise ValueError(f"Categoria di danno non valida: {chiave}")
 			modificatori[chiave] = tuple(filtro for filtro in valore.split(",") if filtro)
+		if azione == "applica-cura":
+			if bersaglio.get("deceduto"):
+				raise ValueError("Un personaggio deceduto non può essere curato.")
+			esito = motore_regole.lancia_dadi(parti[dado_indice])
+			pf_prima = max(0, int(bersaglio.get("pf_attuali", 0)))
+			bersaglio["pf_attuali"] = min(int(bersaglio.get("pf_max", 1)), pf_prima + esito.totale)
+			if bersaglio["pf_attuali"] > 0:
+				stato.setdefault("tiri_salvezza_morte", {}).pop(bersaglio["nome"], None)
+			segna_pf_autorevoli(avventura, bersaglio)
+			return f"{esito.dettaglio} {bersaglio['nome']}: {pf_prima} PF + {esito.totale} = {bersaglio['pf_attuali']}/{bersaglio['pf_max']} PF."
 		esito = motore_regole.danno_5e(
-			parti[2], tipo,
+			parti[dado_indice], tipo,
 			resistenze=modificatori.get("resistenze", ()),
 			immunita=modificatori.get("immunita", ()),
 			vulnerabilita=modificatori.get("vulnerabilita", ()),
+			critico=modificatori.get("critico", False),
 		)
+		if azione == "applica-danno":
+			if bersaglio.get("deceduto"):
+				raise ValueError("Non è possibile applicare danni a un personaggio deceduto.")
+			pf_prima = max(0, int(bersaglio.get("pf_attuali", 0)))
+			bersaglio["pf_attuali"] = max(0, pf_prima - esito.totale)
+			dettaglio_morte = ""
+			if pf_prima == 0 and esito.totale > 0 and "morte_5e" in regole_selezionate:
+				stati_morte = stato.setdefault("tiri_salvezza_morte", {})
+				tiro_morte = motore_regole.StatoTiriSalvezzaMorte(**stati_morte.get(bersaglio["nome"], {}))
+				tiro_morte.subisci_danno(modificatori.get("critico", False))
+				stati_morte[bersaglio["nome"]] = asdict(tiro_morte)
+				dettaglio_morte = f" Fallimenti contro morte: {tiro_morte.fallimenti}/3."
+				if tiro_morte.morto:
+					bersaglio["deceduto"] = True
+					bersaglio["avventura_morte"] = avventura.get("titolo", "Avventura corrente")
+			segna_pf_autorevoli(avventura, bersaglio)
+			return f"{esito.dettaglio} {bersaglio['nome']}: {pf_prima} PF - {esito.totale} = {bersaglio['pf_attuali']}/{bersaglio['pf_max']} PF.{dettaglio_morte}"
 		return esito.dettaglio
 	if azione == "condizione":
 		rimuovi = len(parti) > 2 and parti[2].lower() == "rimuovi"
@@ -163,6 +211,26 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		)
 		condizioni[nome] = aggiornato["condizioni"]
 		return f"Condizioni di {nome}: {', '.join(aggiornato['condizioni']) or 'nessuna'}."
+	if azione == "stabilizza":
+		if len(parti) != 4:
+			raise ValueError("Uso: /regola stabilizza \"Nome PG\" <modificatore Saggezza (Medicina)>")
+		nome = parti[2]
+		eroe = next((p for p in eroi_party if p["nome"].casefold() == nome.casefold()), None)
+		if eroe is None:
+			raise ValueError("Personaggio non trovato nel party.")
+		if int(eroe.get("pf_attuali", 0)) > 0:
+			raise ValueError("La stabilizzazione si effettua solo a 0 PF.")
+		stati_morte = stato.setdefault("tiri_salvezza_morte", {})
+		tiro_morte = motore_regole.StatoTiriSalvezzaMorte(**stati_morte.get(eroe["nome"], {}))
+		if tiro_morte.morto or tiro_morte.rialzato or tiro_morte.stabile:
+			raise ValueError("Lo stato dei tiri salvezza contro morte è già concluso o stabilizzato.")
+		esito = motore_regole.prova_abilita_5e(int(parti[3]), 10)
+		if esito.successo:
+			tiro_morte.stabile = True
+			tiro_morte.successi = 0
+			tiro_morte.fallimenti = 0
+		stati_morte[eroe["nome"]] = asdict(tiro_morte)
+		return f"{eroe['nome']}: {esito.dettaglio} {'stabilizzato' if esito.successo else 'non stabilizzato'} (CD 10, Saggezza (Medicina))."
 	if azione == "morte":
 		if len(parti) != 3:
 			raise ValueError("Uso: /regola morte \"Nome PG\"")
@@ -177,6 +245,7 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		stati_morte[eroe["nome"]] = asdict(tiro_morte)
 		if tiro_morte.rialzato:
 			eroe["pf_attuali"] = 1
+		segna_pf_autorevoli(avventura, eroe)
 		if tiro_morte.morto:
 			eroe["deceduto"] = True
 			eroe["avventura_morte"] = avventura.get("titolo", "Avventura corrente")
@@ -217,5 +286,6 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		riposo["dadi_vita"] = aggiornato["dadi_vita"]
 		if tipo_riposo == "lungo":
 			eroe["slot_usati"] = aggiornato["slot_incantesimo_usati"]
+			segna_pf_autorevoli(avventura, eroe)
 		return f"{eroe['nome']}: {esito.dettaglio} PF {eroe['pf_attuali']}/{eroe['pf_max']}; dadi vita disponibili {riposo['dadi_vita']}."
 	raise ValueError("Sottocomando /regola non riconosciuto.")

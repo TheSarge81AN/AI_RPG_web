@@ -10,9 +10,11 @@ import random
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import regole_sessione
 from motore_regole import (
+    EsitoTiro,
     StatoTiriSalvezzaMorte,
     abilita_ladro_basic_fantasy,
     applica_condizione,
@@ -80,6 +82,16 @@ class TestMotoreRegole(unittest.TestCase):
 
         self.assertEqual(esito.totale, esito.metadati["danno_base"] // 2)
 
+    def test_danno_critico_raddoppia_i_dadi_non_il_modificatore(self):
+        normale = danno_5e("1d6+3", rng=random.Random(42))
+        critico = danno_5e("1d6+3", rng=random.Random(42), critico=True)
+
+        self.assertEqual(len(critico.dadi), 2)
+        self.assertEqual(critico.dadi[0], normale.dadi[0])
+        self.assertEqual(critico.modificatore, 3)
+        self.assertEqual(critico.totale, sum(critico.dadi) + 3)
+        self.assertTrue(critico.metadati["critico"])
+
     def test_salvezza_e_abilita(self):
         rng = random.Random(42)
         salvezza = salvezza_5e(3, 12, rng=rng)
@@ -102,6 +114,20 @@ class TestMotoreRegole(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stato.tiro_salvezza_morte(rng)
 
+    def test_danno_a_zero_pf_interrompe_stabilizzazione_e_puo_uccidere(self):
+        stato = StatoTiriSalvezzaMorte(successi=0, fallimenti=0, stabile=True)
+        stato.subisci_danno(critico=True)
+
+        self.assertFalse(stato.stabile)
+        self.assertEqual(stato.successi, 0)
+        self.assertEqual(stato.fallimenti, 2)
+        self.assertFalse(stato.morto)
+
+        stato = StatoTiriSalvezzaMorte(fallimenti=2)
+        stato.subisci_danno(critico=True)
+        self.assertEqual(stato.fallimenti, 3)
+        self.assertTrue(stato.morto)
+
     def test_condizioni(self):
         stato = {"condizioni": []}
         stato = applica_condizione(stato, "prono")
@@ -109,6 +135,11 @@ class TestMotoreRegole(unittest.TestCase):
 
         stato = rimuovi_condizione(stato, "prono")
         self.assertNotIn("prono", stato["condizioni"])
+        with self.assertRaisesRegex(ValueError, "Condizione non supportata"):
+            applica_condizione(stato, "bruciato")
+        with self.assertRaisesRegex(ValueError, "Condizione non supportata"):
+            rimuovi_condizione(stato, "bruciato")
+        self.assertIn("avvelenato", applica_condizione(stato, "avvelenato")["condizioni"])
 
     def test_riposo_breve_e_lungo(self):
         rng = random.Random(42)
@@ -129,6 +160,14 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertEqual(aggiornato["pf"], 30)
         self.assertEqual(aggiornato["dadi_vita"], 4)
 
+    def test_riposo_lungo_non_supera_il_massimo_dadi_vita(self):
+        personaggio = {"pf": 1, "pf_massimi": 10, "dadi_vita": 8, "livello": 2}
+        aggiornato, _ = riposo_lungo(personaggio)
+
+        self.assertEqual(aggiornato["dadi_vita"], 2)
+        aggiornato, _ = riposo_lungo(aggiornato)
+        self.assertEqual(aggiornato["dadi_vita"], 2)
+
     def test_regole_basic_fantasy_homebrew(self):
         rng = random.Random(42)
         esito = abilita_ladro_basic_fantasy(50, rng)
@@ -137,16 +176,19 @@ class TestMotoreRegole(unittest.TestCase):
         risultato = sorpresa_iniziativa_basic_fantasy(rng)
         self.assertIn(risultato["iniziativa"]["prima_mossa"], {"eroi", "nemici", "simultanea"})
 
-    def test_batteria_include_solo_esiti_opzionali_selezionati(self):
+    def test_iniziativa_e_sorpresa_solo_su_comando_esplicito(self):
         adventure = {"stato_dungeon": {"regole_aggiuntive": ["iniziativa_5e", "sorpresa_iniziativa"]}}
         party = [{"nome": "Eroe", "destrezza": 14}]
 
-        esiti, testo = regole_sessione.esiti_batteria(adventure, party)
+        iniziativa = regole_sessione.esegui_comando(
+            adventure, party, "/regola iniziativa", lambda _: {"dado_vita": 8}
+        )
+        sorpresa = regole_sessione.esegui_comando(
+            adventure, party, "/regola sorpresa", lambda _: {"dado_vita": 8}
+        )
 
-        self.assertIn("iniziativa_5e", esiti)
-        self.assertIn("sorpresa_iniziativa", esiti)
-        self.assertIn("INIZIATIVA D&D 5e", testo)
-        self.assertIn("BASIC FANTASY", testo)
+        self.assertIn("Iniziativa D&D 5e", iniziativa)
+        self.assertIn("Sorpresa 1d6", sorpresa)
 
     def test_comando_regola_richiede_opzione_abilitata(self):
         adventure = {"stato_dungeon": {"regole_aggiuntive": []}}
@@ -179,6 +221,56 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertEqual(hero["pf_attuali"], 20)
         self.assertEqual(hero["slot_usati"], {})
         self.assertEqual(adventure["stato_dungeon"]["stato_regole_deterministiche"]["condizioni"].keys(), {"Eroe"})
+        self.assertIn("Eroe", regole_sessione.nomi_con_pf_autorevoli(adventure))
+        self.assertIn("Eroe: 20/20 PF", regole_sessione.istruzioni_pf_autorevoli(adventure, [hero]))
+
+    def test_danno_e_cura_deterministici_aggiornano_pf_autorevoli(self):
+        adventure = {"stato_dungeon": {"regole_aggiuntive": ["attacco_danno_5e"]}}
+        hero = {"nome": "Eroe", "pf_attuali": 9, "pf_max": 9, "classe": "Guerriero", "livello": 1}
+        damage = regole_sessione.esegui_comando(
+            adventure, [hero], '/regola applica-danno "Eroe" 1d4', lambda _: {"dado_vita": 8}
+        )
+        self.assertIn("PF", damage)
+        self.assertLess(hero["pf_attuali"], 9)
+        self.assertIn("Eroe", regole_sessione.nomi_con_pf_autorevoli(adventure))
+        hero["pf_attuali"] = 1
+        healing = regole_sessione.esegui_comando(
+            adventure, [hero], '/regola applica-cura "Eroe" 1d4', lambda _: {"dado_vita": 8}
+        )
+        self.assertIn("PF", healing)
+        self.assertGreaterEqual(hero["pf_attuali"], 1)
+        self.assertLessEqual(hero["pf_attuali"], hero["pf_max"])
+
+    def test_danno_a_zero_pf_aggiorna_i_fallimenti_e_decesso(self):
+        adventure = {
+            "titolo": "Prova",
+            "stato_dungeon": {"regole_aggiuntive": ["attacco_danno_5e", "morte_5e"]},
+        }
+        hero = {"nome": "Eroe", "pf_attuali": 0, "pf_max": 9, "deceduto": False}
+        adventure["stato_dungeon"]["stato_regole_deterministiche"] = {
+            "tiri_salvezza_morte": {"Eroe": {"successi": 0, "fallimenti": 1, "stabile": False}}
+        }
+
+        result = regole_sessione.esegui_comando(
+            adventure, [hero], '/regola applica-danno "Eroe" 1d4 critico', lambda _: {"dado_vita": 8}
+        )
+
+        self.assertIn("Fallimenti contro morte: 3/3", result)
+        self.assertTrue(hero["deceduto"])
+        self.assertEqual(hero["avventura_morte"], "Prova")
+
+    def test_comando_stabilizza_usa_esito_abilita_e_persistenza(self):
+        adventure = {"stato_dungeon": {"regole_aggiuntive": ["morte_5e"]}}
+        hero = {"nome": "Eroe", "pf_attuali": 0}
+        esito = EsitoTiro("prova_abilita_5e", [12], 0, 12, True, "12 contro CD 10.")
+
+        with patch("regole_sessione.motore_regole.prova_abilita_5e", return_value=esito):
+            result = regole_sessione.esegui_comando(
+                adventure, [hero], '/regola stabilizza "Eroe" 2', lambda _: {"dado_vita": 8}
+            )
+
+        self.assertIn("stabilizzato", result)
+        self.assertTrue(adventure["stato_dungeon"]["stato_regole_deterministiche"]["tiri_salvezza_morte"]["Eroe"]["stabile"])
 
     def test_cli_death_state_survives_database_reload(self):
         module_path = Path(__file__).with_name("dnd-fork.py")
