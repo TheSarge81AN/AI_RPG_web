@@ -841,9 +841,10 @@ def sincronizza_statistiche_becmi(eroe):
     eroe["ts"] = calcola_tiri_salvezza(classe, livello, immortale)
     eroe["abilita_classe"] = calcola_slot_o_abilita(classe, livello, immortale)
     eroe["fascia_becmi"] = fascia_regole_becmi(livello, immortale)
+    spells_not_initialized = "incantesimi_memorizzati" not in eroe
     eroe.setdefault("incantesimi_memorizzati", [])
     eroe.setdefault("slot_usati", {})
-    if not eroe["incantesimi_memorizzati"]:
+    if spells_not_initialized:
         c = classe.lower()
         if c == "mago":
             eroe["incantesimi_memorizzati"] = ["Dardo Incantato"]
@@ -1480,7 +1481,17 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
             else f"{eroe['classe']} Livello {eroe['livello']}"
         )
         prep_spells = eroe.get("incantesimi_memorizzati", [])
-        spells_str = f" | Incantesimi preparati oggi: {', '.join(prep_spells)}" if prep_spells else ""
+        spell_slots = slot_incantesimi_per_cerchio(
+            eroe["classe"], eroe["livello"], eroe.get("immortale", False)
+        )
+        slots_str = ", ".join(
+            f"{circle}°: {max(0, total - eroe.get('slot_usati', {}).get(str(circle), 0))}/{total}"
+            for circle, total in sorted(spell_slots.items())
+        )
+        spells_str = (
+            f" | Incantesimi preparati: {', '.join(prep_spells) or 'nessuno'}"
+            f" | Slot disponibili: {slots_str or 'nessuno'}"
+        ) if spell_slots else ""
         torce = _conteggia_scorta(eroe["equip"], r"torc(?:ia|e)")
         razioni = _conteggia_scorta(eroe["equip"], r"razion(?:e|i)")
         frecce = _conteggia_scorta(eroe["equip"], r"frecce")
@@ -1558,6 +1569,10 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         "SCORTE INVENTARIO: i conteggi Torce, Razioni e Frecce nei riquadri sono i valori aggiornati e autorevoli. "
         "Riportali senza ricalcolarli o sottrarli di nuovo in base all'azione di questo turno: il codice gestisce i consumi. "
         "La torcia attiva e il suo timer sono separati dalle torce di scorta nello zaino; non inventare consumi o quantità.\n"
+        "CONTROLLO INCANTESIMI OBBLIGATORIO: per ogni eroe, incantesimi preparati e slot disponibili indicati nella scheda sono lo stato autorevole. "
+        "Non inventare incantesimi preparati, slot o lanci. Un lancio è consentito solo quando il messaggio contiene "
+        "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE: ...]; in assenza di tale autorizzazione non descrivere il lancio né applicarne effetti, "
+        "e chiedi al giocatore di usare /lancia <incantesimo> con il personaggio che agisce.\n"
         f"{blocco_regole_dadi}"
         f"{blocco_regole_aggiuntive}"
         "3. Risolvi le azioni di tutti i membri del party nel round (sia che agiscano individualmente sia come azione di gruppo). "
@@ -1566,6 +1581,10 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         "6. Chiudi SEMPRE ogni messaggio con una riga vuota, poi TUTTI i riquadri aggiornati del party (una riga per ogni personaggio) e infine la domanda:\n"
         f"{blocco_riquadri}\nCosa fate?"
         + blocco_modulo
+        + "\nINFORMAZIONI NASCOSTE: distingui ciò che sai come DM da ciò che i personaggi possono percepire; le note del modulo non sono conoscenza dei personaggi. "
+        + "Non rivelare, nominare o descrivere come fatto porte segrete, trappole, oggetti nascosti, illusioni, protezioni magiche o altre caratteristiche non individuate. "
+        + "Descrivi solo indizi percepibili senza svelarne causa o soluzione. Rivela un segreto solo dopo un'azione pertinente e una scoperta riuscita secondo le regole, oppure quando i personaggi lo attivano o lo vedono direttamente. "
+        + "Non anticipare aree inesplorate né includere segreti nei riepiloghi o nei riquadri; se l'esito non è determinato, chiedi cosa fanno i giocatori senza dichiarare che il segreto esiste.\n"
         + regole_aggiuntive.CatalogoRegoleAggiuntive.istruzioni_per_dm(
             (avventura.get("stato_dungeon") or {}).get("regole_aggiuntive", []) if avventura else []
         )
@@ -3587,6 +3606,8 @@ def gestisci_comando_lancia(db, eroi_party, avventura, azione):
     bers_txt = f" verso {bersaglio}" if bersaglio else ""
     desc_effetto = INCANTESIMI_DATABASE.get(inc_scelto, {}).get("desc", "")
     azione_finale = (
+        f"[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE: {eroe['nome']} lancia '{inc_scelto}' "
+        f"({cerchio}° Cerchio); uno slot consumato. Effetto catalogato: {desc_effetto}] "
         f"{eroe['nome']} lancia con formula verbale e gesti arcani l'incantesimo '{inc_scelto}' ({cerchio}° Cerchio){bers_txt}! "
         f"[Effetto da regolamento BECMI: {desc_effetto}]"
     )

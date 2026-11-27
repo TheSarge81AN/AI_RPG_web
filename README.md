@@ -142,8 +142,8 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 | `/help pdf` | Genera o apre la guida comandi in PDF A4 (`manuale_comandi_dnd.pdf`) |
 | `/inventario` | Mostra equipaggiamento, armi, armatura e monete d'oro |
 | `/torcia [on\|off]` | Accende o ripone la torcia nello zaino |
-| `/magia` | Mostra il grimorio, gli incantesimi memorizzati e gli slot |
-| `/lancia <nome>` | Lancia un incantesimo consumando lo slot |
+| `/magia [personaggio]` | Mostra grimorio, incantesimi preparati e slot disponibili |
+| `Nome: /lancia <incantesimo>` | Lancia solo un incantesimo preparato e consuma uno slot; i lanci narrativi non autorizzati vengono rifiutati |
 | `/riposo` | Effettua un riposo breve (10m) o lungo (8h, recupera PF e slot) |
 | `/scheda pdf` | Esporta la scheda del personaggio in PDF vettoriale A4 |
 | `/mappa pdf` | Esporta la mappa tattica e il dossier del dungeon in PDF A4 |

@@ -200,7 +200,7 @@ def get_party(adventure, characters):
 
 def action_actor_override(action, party_names):
     stripped = action.strip()
-    if not stripped or stripped.startswith("/"):
+    if not stripped:
         return None
     for name in sorted(party_names, key=len, reverse=True):
         if stripped[:len(name)].casefold() != name.casefold():
@@ -212,6 +212,64 @@ def action_actor_override(action, party_names):
         if actor_action:
             return name, actor_action
     return None
+
+
+def is_unverified_spell_cast(action):
+    text = action.casefold()
+    casting_verb = r"\b(?:lancia|lancio|lanciare|lanciamo|lanciate|cast|casts|casta|castare)\b"
+    spell_names = sorted(game.INCANTESIMI_DATABASE, key=len, reverse=True)
+    mentions_spell = any(spell.casefold() in text for spell in spell_names)
+    mentions_spellcasting = re.search(r"\bincantesim\w*\b", text) is not None
+    return (mentions_spell or mentions_spellcasting) and re.search(casting_verb, text) is not None
+
+
+def resolve_web_spell_cast(action, party, actor_name):
+    command, _, spell_query = action.strip().partition(" ")
+    if command.casefold() not in ("/lancia", "/cast"):
+        return False, "", ""
+
+    actor = next((hero for hero in party if hero["nome"].casefold() == actor_name.casefold()), None)
+    if actor is None:
+        return True, "Personaggio non trovato nel party.", ""
+
+    available = actor.get("incantesimi_memorizzati", [])
+    if not spell_query.strip():
+        spells = ", ".join(available) if available else "nessuno"
+        return True, f"Sintassi: {actor['nome']}: /lancia <incantesimo>. Preparati disponibili: {spells}.", ""
+
+    query = spell_query.strip().casefold()
+    matches = [spell for spell in available if query == spell.casefold()]
+    if not matches:
+        matches = [spell for spell in available if query in spell.casefold()]
+    if len(matches) != 1:
+        spells = ", ".join(available) if available else "nessuno"
+        message = (
+            f"Incantesimo non preparato o non univoco per {actor['nome']}. "
+            f"Incantesimi preparati disponibili: {spells}."
+        )
+        return True, message, ""
+
+    spell = matches[0]
+    spell_data = game.INCANTESIMI_DATABASE.get(spell)
+    if not spell_data:
+        return True, f"L'incantesimo {spell} non ha dati validi nel catalogo; lancio annullato.", ""
+
+    slots = game.slot_incantesimi_per_cerchio(
+        actor["classe"], actor["livello"], actor.get("immortale", False)
+    )
+    circle = spell_data["cerchio"]
+    used = actor.setdefault("slot_usati", {}).get(str(circle), 0)
+    total = slots.get(circle, 0)
+    if total <= 0 or used >= total:
+        return True, f"Nessuno slot disponibile per l'incantesimo {spell}; lancio annullato.", ""
+
+    actor["slot_usati"][str(circle)] = used + 1
+    actor["incantesimi_memorizzati"].remove(spell)
+    authorized_action = (
+        f"[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE: {actor['nome']} lancia {spell} "
+        f"(cerchio {circle}); uno slot consumato. Effetto catalogato: {spell_data['desc']}]"
+    )
+    return True, "", authorized_action
 
 
 def capture_console(callback):
@@ -420,6 +478,8 @@ def perform_action(adventure_id, action, user):
             if requested_actor.casefold() not in owned_names:
                 return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
             character_name = requested_actor
+        if "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE:" in action.upper():
+            return 400, {"error": "Il testo di autorizzazione al lancio è riservato al motore; usa /lancia."}
 
         selected_character = next(
             (hero for hero in party if hero["nome"].casefold() == character_name.casefold()),
@@ -446,12 +506,39 @@ def perform_action(adventure_id, action, user):
         if is_rule_resolution and not key:
             return 400, {"error": "Chiave Gemini non configurata."}
 
-        with LOCK:
-            slash, slash_output = execute_slash(adventure, party, action)
-            if slash:
-                for hero in party:
-                    DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
-                DB.salva_metadati_avventura(adventure)
+        spell_command, spell_output, authorized_spell_action = resolve_web_spell_cast(
+            action, party, character_name
+        )
+        if spell_command and not authorized_spell_action:
+            return 200, {
+                "ok": True,
+                "output": spell_output,
+                "slash": True,
+                "adventure": adventure_view(adventure),
+            }
+        if not spell_command and is_unverified_spell_cast(action):
+            return 200, {
+                "ok": True,
+                "output": f"Lancio non eseguito: usa {character_name}: /lancia <incantesimo> per verificare preparazione e slot.",
+                "slash": True,
+                "adventure": adventure_view(adventure),
+            }
+        if authorized_spell_action:
+            if key is None:
+                key = api_key_active()
+            if not key:
+                return 400, {"error": "Chiave Gemini non configurata."}
+            with LOCK:
+                DB.salva_personaggio(selected_character, permette_zero_pf=death_saves_enabled)
+            action = authorized_spell_action
+            slash, slash_output = False, ""
+        else:
+            with LOCK:
+                slash, slash_output = execute_slash(adventure, party, action)
+                if slash:
+                    for hero in party:
+                        DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
+                    DB.salva_metadati_avventura(adventure)
         rule_result = ""
         if slash and not is_rule_resolution:
             clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)
@@ -1628,6 +1715,7 @@ const WEB_COMMANDS = [
   {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra grimorio e slot.'},
   {label:'/incantesimi', value:'/incantesimi', spellCommand:true, description:'Mostra grimorio e slot (comando per Chierici).'},
   {label:'/grimorio', value:'/grimorio', description:'Alias per visualizzare grimorio e slot.'},
+  {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia solo un incantesimo preparato con slot disponibile; specifica il personaggio con “Nome: /lancia …”.'},
   {label:'/torcia [on|off|auto]', value:'/torcia ', description:'Gestisce torce; completa con on, off o auto.'},
   {label:'/ambiente [tipo]', value:'/ambiente ', description:'Imposta taverna, citta, dungeon o auto.'},
   {label:'/incontri [frequenza]', value:'/incontri ', description:'Usa raro, normale, frequente oppure off.'},
