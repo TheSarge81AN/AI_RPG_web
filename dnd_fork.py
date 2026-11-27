@@ -923,7 +923,7 @@ HELP_TESTO = f"""{CIANO}{GRASSETTO}=== GUIDA AI COMANDI - D&D SCATOLA ROSSA (v9.
   {VERDE}/nota <testo>{RESET}            Salva un appunto nel diario SQLite (/nota per leggere).
 
 {GIALLO}Magia, Sopravvivenza e Riposo:{RESET}
-  {VERDE}/magia{RESET} (o /incantesimi)  Mostra slot incantesimi e grimorio (Mago, Elfo, Chierico, Druido).
+  {VERDE}/magia{RESET} o {VERDE}/incantesimi{RESET}  Mostra slot e grimorio (Chierici: /incantesimi).
   {VERDE}/lancia <nome>{RESET} (o /cast) Lancia un incantesimo memorizzato consumando lo slot del cerchio.
   {VERDE}/riposo{RESET} (o /accampamento)Riposo breve (10m) o lungo (8h per recuperare 1d3 PF e tutti gli slot).
   {VERDE}/torcia{RESET} [on|off|auto]    Accende, spegne/riponi nello zaino o gestisce scorte (anche: "spegni torcia").
@@ -3246,7 +3246,7 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
 
     p1.text(45, 347, "Classi Incantatrici: Maghi, Elfi (Magia Arcana) e Chierici, Druidi, Paladini (Magia Divina).", "F2", 8.5, (0.1, 0.1, 0.1))
     p1.text(45, 333, "Compendio BECMI Ufficiale: 36 incantesimi registrati per i Cerchi 1, 2 e 3 con descrizioni originali.", "F1", 8, (0.3, 0.3, 0.3))
-    p1.text(45, 319, "/magia (o /incantesimi) : Apre il grimorio, mostra gli slot disponibili per cerchio e gli incantesimi memorizzati.", "F2", 8.5, (0.54, 0, 0))
+    p1.text(45, 319, "/magia o /incantesimi (Chierici): Apre il grimorio e mostra slot e incantesimi memorizzati.", "F2", 8.5, (0.54, 0, 0))
     p1.text(45, 305, "/magia memorizza        : Seleziona e prepara nuovi incantesimi dagli slot liberi della giornata.", "F1", 8, (0.3, 0.3, 0.3))
     p1.text(45, 291, "/lancia <nome> (o /cast): Lancia un incantesimo preparato (es. '/lancia dardo incantato' o '/lancia cura').", "F2", 8.5, (0.54, 0, 0))
     p1.text(45, 277, "   - Verifica automatica dello slot disponibile del cerchio corrispondente.", "F1", 8, (0.3, 0.3, 0.3))
