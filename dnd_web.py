@@ -198,6 +198,22 @@ def get_party(adventure, characters):
     return party
 
 
+def action_actor_override(action, party_names):
+    stripped = action.strip()
+    if not stripped or stripped.startswith("/"):
+        return None
+    for name in sorted(party_names, key=len, reverse=True):
+        if stripped[:len(name)].casefold() != name.casefold():
+            continue
+        remainder = stripped[len(name):]
+        if not remainder or not (remainder[0].isspace() or remainder[0] in ":,-—"):
+            continue
+        actor_action = remainder.lstrip(" \\t:,-—").strip()
+        if actor_action:
+            return name, actor_action
+    return None
+
+
 def capture_console(callback):
     output = io.StringIO()
     with redirect_stdout(output):
@@ -398,9 +414,20 @@ def perform_action(adventure_id, action, user):
                 return 409, {"error": "Non è possibile identificare il tuo personaggio in questa avventura. Contatta il proprietario della sessione."}
             AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
-        selected_character = characters.get(character_name)
+        actor_override = action_actor_override(action, party_names)
+        if actor_override:
+            requested_actor, action = actor_override
+            if requested_actor.casefold() not in owned_names:
+                return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
+            character_name = requested_actor
+
+        selected_character = next(
+            (hero for hero in party if hero["nome"].casefold() == character_name.casefold()),
+            None,
+        )
         if selected_character is None:
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+        character_name = selected_character["nome"]
         death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
         slash_parts = action.strip().lower().split(maxsplit=2)
         is_rule_command = bool(slash_parts and slash_parts[0] == "/regola")
@@ -1324,7 +1351,7 @@ PAGE = r"""<!doctype html>
     <div id="output"></div>
     <div class="composer">
       <div class="composer-row">
-        <textarea id="action" placeholder="Descrivi l'azione oppure usa un comando, ad esempio /inventario"></textarea>
+        <textarea id="action" placeholder="Descrivi l'azione (es. Elara: esamino la porta) oppure usa /inventario"></textarea>
         <button id="commandsBtn" class="secondary" type="button" aria-label="Mostra i comandi disponibili">Comandi</button>
         <button id="sendBtn">Invia</button>
       </div>
