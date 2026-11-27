@@ -290,8 +290,25 @@ def execute_slash(adventure, party, action):
             text, _ = capture_console(lambda: game.mostra_inventario_party(eroi))
         return True, text
 
-    if lower in ("", "/magia", "/incantesimi", "/grimorio", "/spells"):
-        text, _ = capture_console(lambda: game.mostra_grimorio_e_incantesimi(eroi[0]))
+    magic_commands = ("/magia", "/incantesimi", "/grimorio", "/spells")
+    magic_command = next((command for command in magic_commands if lower == command or lower.startswith(command + " ")), None)
+    if magic_command:
+        name = stripped[len(magic_command):].strip()
+        spellcasters = [
+            hero for hero in eroi
+            if game.slot_incantesimi_per_cerchio(
+                hero["classe"], hero["livello"], hero.get("immortale", False)
+            )
+        ]
+        if name:
+            selected = next((hero for hero in eroi if hero["nome"].casefold() == name.casefold()), None)
+            if selected is None:
+                return True, f"Personaggio non trovato: {name}."
+        else:
+            selected = spellcasters[0] if spellcasters else (eroi[0] if eroi else None)
+        if selected is None:
+            return True, "Nessun personaggio disponibile nel party."
+        text, _ = capture_console(lambda: game.mostra_grimorio_e_incantesimi(selected))
         return True, text
 
     if lower == "/regola" or lower.startswith("/regola "):
@@ -1160,8 +1177,9 @@ PAGE = r"""<!doctype html>
     .hero { border-bottom:1px dashed var(--line); padding:9px 0; }
     .hero strong { color:var(--red); }
     .party-hero-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
-    .inventory-button { position:relative; z-index:32; display:grid; place-items:center; width:32px; height:30px; padding:3px; background:var(--red); border-color:#6f1115; }
-    .inventory-button svg { display:block; width:21px; height:21px; }
+    .hero-actions { display:flex; align-items:center; gap:5px; }
+    .inventory-button, .magic-button { position:relative; z-index:32; display:grid; place-items:center; width:32px; height:30px; padding:3px; background:var(--red); border-color:#6f1115; }
+    .inventory-button svg, .magic-button svg { display:block; width:21px; height:21px; }
     .party-title { color:var(--red); font-weight:bold; margin-bottom:6px; }
     .command-help-list { list-style:none; margin:0; padding:0; }
     .command-help-list li { display:block; padding:8px 0; border-bottom:1px dashed #d5cba8; font-size:12px; }
@@ -1603,18 +1621,25 @@ function closeSidebar() {
 }
 
 let activeInventoryName = null;
+let activeDrawerCommand = null;
+let drawerRequestId = 0;
+let inventoryReturnFocus = null;
 
-function openDrawer(title, content) {
+function openDrawer(title, content, inventoryName = null, drawerCommand = null) {
   closeSidebar();
-  activeInventoryName = null;
+  inventoryReturnFocus = document.activeElement;
+  activeInventoryName = inventoryName;
+  activeDrawerCommand = drawerCommand;
+  drawerRequestId += 1;
   document.getElementById('inventoryTitle').textContent = title;
   document.getElementById('inventoryContent').replaceChildren(document.createTextNode(content));
   document.body.classList.add('inventory-open');
   document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'false');
+  document.getElementById('inventoryClose').focus();
 }
 
 function openCommandsDrawer() {
-  closeSidebar();
+  openDrawer('Comandi disponibili', '');
   const content = document.getElementById('inventoryContent');
   content.replaceChildren();
   const adventure = state?.adventures.find(item => item.id === activeId);
@@ -1645,15 +1670,23 @@ function openCommandsDrawer() {
     list.appendChild(item);
   });
   content.appendChild(list);
-  document.getElementById('inventoryTitle').textContent = 'Comandi disponibili';
-  document.body.classList.add('inventory-open');
-  document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'false');
 }
 
 function closeInventory() {
+  const panel = document.getElementById('inventoryPanel');
+  const focusIsInside = panel.contains(document.activeElement);
   document.body.classList.remove('inventory-open');
-  document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'true');
   activeInventoryName = null;
+  activeDrawerCommand = null;
+  drawerRequestId += 1;
+  if (focusIsInside) {
+    const focusTarget = inventoryReturnFocus?.isConnected
+      ? inventoryReturnFocus
+      : document.getElementById('commandsBtn');
+    focusTarget?.focus();
+  }
+  inventoryReturnFocus = null;
+  panel.setAttribute('aria-hidden', 'true');
 }
 
 document.getElementById('sidebarToggle').onclick = () => {
@@ -2188,6 +2221,22 @@ function renderAdventureList() {
   });
 }
 
+function magicButton(character) {
+  const className = character.classe?.trim().toLocaleLowerCase('it-IT');
+  const icons = {
+    mago: ['Grimorio', '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5v16M8 7h8M8 11h8"/>'],
+    elfo: ['Grimorio', '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5v16M8 7h8M8 11h8"/>'],
+    chierico: ['Preghiere', '<path d="M12 2v20M7 6h10M8 6c0 3 1.5 5 4 5s4-2 4-5M8 6c0 3-1.5 5-4 5M16 6c0 3 1.5 5 4 5M12 13c-3 0-5 2-5 5h10c0-3-2-5-5-5z"/>'],
+    druido: ['Incantesimi del druido', '<path d="M20.5 3.5C12 3 5.5 5.5 4 11c-1 3.5 1 6 4.5 6 5.5 0 9-6.5 12-13.5Z"/><path d="M3 21c3-5 7-8 13-11"/>'],
+    paladino: ['Preghiere', '<path d="M12 2v20M7 6h10M8 6c0 3 1.5 5 4 5s4-2 4-5M8 6c0 3-1.5 5-4 5M16 6c0 3 1.5 5 4 5M12 13c-3 0-5 2-5 5h10c0-3-2-5-5-5z"/>']
+  };
+  const icon = icons[className];
+  if (!icon) return '';
+  const [label, path] = icon;
+  const name = escapeHtml(character.nome);
+  return `<button class="magic-button" type="button" title="${label} di ${name}" aria-label="Mostra ${label.toLowerCase()} di ${name}" data-magic-character="${name}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${path}</svg></button>`;
+}
+
 function renderActive(allowAutoScroll = true) {
   const adv = state?.adventures.find(a => a.id === activeId && a.joined);
   const messages = document.getElementById('messages');
@@ -2251,10 +2300,15 @@ function renderActive(allowAutoScroll = true) {
   }
   party.innerHTML = adv.party.map(name => {
     const c = state.characters.find(x => x.nome === name);
-    return c ? `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${escapeHtml(c.nome)}" data-character="${escapeHtml(c.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>` : '';
+    if (!c) return '';
+    const safeName = escapeHtml(c.nome);
+    return `<div class="hero"><div class="party-hero-head"><strong>${safeName}</strong><div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div></div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
   }).join('');
   party.querySelectorAll('.inventory-button').forEach(button => {
     button.onclick = () => showInventory(button.dataset.character);
+  });
+  party.querySelectorAll('.magic-button').forEach(button => {
+    button.onclick = () => showMagic(button.dataset.magicCharacter);
   });
 }
 
@@ -2277,22 +2331,34 @@ document.getElementById('storyNext').onclick = () => {
   }
 };
 
-async function showInventory(name) {
-  if (document.body.classList.contains('inventory-open') && activeInventoryName === name) {
-    closeInventory();
-    return;
-  }
-  activeInventoryName = name;
-  openDrawer(`Inventario - ${name}`, 'Caricamento inventario...');
+async function showCharacterDrawer(name, title, command, loading, emptyMessage) {
+  openDrawer(title, loading, name, command);
+  const requestId = drawerRequestId;
   try {
     const result = await api('/api/action', {
       adventure_id:activeId,
-      action:`/inventario ${name}`
+      action:`${command} ${name}`
     });
-    if (activeInventoryName === name) document.getElementById('inventoryContent').textContent = result.output || 'Inventario vuoto.';
+    if (requestId === drawerRequestId) document.getElementById('inventoryContent').textContent = result.output || emptyMessage;
   } catch(e) {
-    if (activeInventoryName === name) document.getElementById('inventoryContent').textContent = e.message;
+    if (requestId === drawerRequestId) document.getElementById('inventoryContent').textContent = e.message;
   }
+}
+
+async function showMagic(name) {
+  if (document.body.classList.contains('inventory-open') && activeInventoryName === name && activeDrawerCommand === '/magia') {
+    closeInventory();
+    return;
+  }
+  await showCharacterDrawer(name, `Incantesimi - ${name}`, '/magia', 'Caricamento incantesimi...', 'Nessun incantesimo disponibile.');
+}
+
+async function showInventory(name) {
+  if (document.body.classList.contains('inventory-open') && activeInventoryName === name && activeDrawerCommand === '/inventario') {
+    closeInventory();
+    return;
+  }
+  await showCharacterDrawer(name, `Inventario - ${name}`, '/inventario', 'Caricamento inventario...', 'Inventario vuoto.');
 }
 
 async function openDiary() {
