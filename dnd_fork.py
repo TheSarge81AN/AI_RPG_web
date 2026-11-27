@@ -1504,6 +1504,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
             f"COS {eroe['costituzione']} ({mod_caratteristica(eroe['costituzione']):+d}), "
             f"CAR {eroe['carisma']} ({mod_caratteristica(eroe['carisma']):+d}) | "
             f"PF: {eroe['pf_attuali']}/{eroe['pf_max']}, CA: {eroe['ca']} | "
+            f"STATO: {'deceduto (decisione narrativa del DM necessaria per un eventuale ritorno)' if eroe.get('deceduto') else 'incosciente, non può agire' if eroe['pf_attuali'] <= 0 else 'cosciente'} | "
             f"{eroe['attacco']} | TS: {eroe['ts']} | {eroe['abilita_classe']}{spells_str} | "
             f"Equip: {equip_str} | MO: {eroe['mo']} | PE: {eroe['pe']}"
         )
@@ -1569,19 +1570,22 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         "SCORTE INVENTARIO: i conteggi Torce, Razioni e Frecce nei riquadri sono i valori aggiornati e autorevoli. "
         "Riportali senza ricalcolarli o sottrarli di nuovo in base all'azione di questo turno: il codice gestisce i consumi. "
         "La torcia attiva e il suo timer sono separati dalle torce di scorta nello zaino; non inventare consumi o quantità.\n"
+        "Un personaggio a 0 PF non deceduto è incosciente e non può agire; applica cure o tiri salvezza solo se autorizzati dal motore, senza inventare esiti. "
+        "I riquadri non possono modificare i PF o lo stato di un personaggio deceduto.\n"
         "CONTROLLO INCANTESIMI OBBLIGATORIO: per ogni eroe, incantesimi preparati e slot disponibili indicati nella scheda sono lo stato autorevole. "
         "Non inventare incantesimi preparati, slot o lanci. Un lancio è consentito solo quando il messaggio contiene "
         "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE: ...]; in assenza di tale autorizzazione non descrivere il lancio né applicarne effetti, "
         "e chiedi al giocatore di usare /lancia <incantesimo> con il personaggio che agisce.\n"
         f"{blocco_regole_dadi}"
         f"{blocco_regole_aggiuntive}"
-        "3. Risolvi le azioni di tutti i membri del party nel round (sia che agiscano individualmente sia come azione di gruppo). "
-        "4. A 0 PF un personaggio muore. Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! 1 MO recuperata = 1 PE. Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
+        "3. Risolvi le azioni solo dei personaggi vivi e coscienti; chi è deceduto o a 0 PF non agisce, non attacca e non lancia incantesimi, salvo un ritorno deciso dal DM e autorizzato dal protocollo interno. "
+        "4. Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! 1 MO recuperata = 1 PE. Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
         "5. Quando compaiono mostri o creature, rispetta il tiro [Reazione Mostri 2d6]: con esito incerto, neutrale o amichevole NON attaccano a testa bassa ma valutano il gruppo, parlano o accettano tributi/cibo. Con perdite gravi, valuta il [Morale Mostri 2d6]. "
         "6. Chiudi SEMPRE ogni messaggio con una riga vuota, poi TUTTI i riquadri aggiornati del party (una riga per ogni personaggio) e infine la domanda:\n"
         f"{blocco_riquadri}\nCosa fate?"
         + blocco_modulo
-        + "\nINFORMAZIONI NASCOSTE: distingui ciò che sai come DM da ciò che i personaggi possono percepire; le note del modulo non sono conoscenza dei personaggi. "
+        + "\nDECISIONE DM SUI PERSONAGGI DECEDUTI: hai l'ultima parola narrativa. Un personaggio segnato deceduto non può agire finché resta in quello stato. Se scegli autonomamente di riportarlo in vita per esigenze narrative, inserisci nel testo esattamente il marcatore interno [ESITO DM: RESURREZIONE|NomeEsatto|PF], con il nome del personaggio e PF interi tra 1 e il suo massimo. Il programma valida e applica questa decisione; rimuove il marcatore prima di mostrare o salvare la risposta. Non mostrare, citare o spiegare il marcatore ai giocatori. Senza marcatore, una resurrezione narrata o un riquadro con PF positivi non cambia lo stato: mantieni il personaggio nel cimitero. Non emettere il marcatore per personaggi non deceduti o per valori non validi.\n"
+        + "INFORMAZIONI NASCOSTE: distingui ciò che sai come DM da ciò che i personaggi possono percepire; le note del modulo non sono conoscenza dei personaggi. "
         + "Non rivelare, nominare o descrivere come fatto porte segrete, trappole, oggetti nascosti, illusioni, protezioni magiche o altre caratteristiche non individuate. "
         + "Descrivi solo indizi percepibili senza svelarne causa o soluzione. Rivela un segreto solo dopo un'azione pertinente e una scoperta riuscita secondo le regole, oppure quando i personaggi lo attivano o lo vedono direttamente. "
         + "Non anticipare aree inesplorate né includere segreti nei riepiloghi o nei riquadri; se l'esito non è determinato, chiedi cosa fanno i giocatori senza dichiarare che il segreto esiste.\n"
@@ -1592,9 +1596,35 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
     )
 
 
+DM_RESURRECTION_MARKER = re.compile(
+    r"\[ESITO DM: RESURREZIONE\|([^|\]\r\n]+)\|(\d+)\]", re.IGNORECASE
+)
+
+
+def applica_decisioni_resurrezione_dm(testo_dm: str, eroi_party: list, avventura: dict) -> str:
+    def applica_decisione(match):
+        nome = match.group(1).strip()
+        pf = int(match.group(2))
+        eroe = next((item for item in eroi_party if item["nome"].casefold() == nome.casefold()), None)
+        if eroe and eroe.get("deceduto") and 0 < pf <= int(eroe["pf_max"]):
+            eroe["deceduto"] = False
+            eroe["pf_attuali"] = pf
+            eroe["avventura_morte"] = ""
+            regole_sessione.segna_pf_autorevoli(avventura, eroe)
+            tiri_morte = avventura.setdefault("stato_dungeon", {}).setdefault(
+                "stato_regole_deterministiche", {}
+            ).setdefault("tiri_salvezza_morte", {})
+            tiri_morte.pop(eroe["nome"], None)
+        return ""
+
+    return DM_RESURRECTION_MARKER.sub(applica_decisione, testo_dm).strip()
+
+
 def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None):
     pf_autorevoli = regole_sessione.nomi_con_pf_autorevoli(avventura)
     for eroe in eroi_party:
+        if eroe.get("deceduto"):
+            continue
         nome_esc = re.escape(eroe["nome"])
         pat_nome = rf"\[\s*{nome_esc}\s*\|\s*PF:\s*(-?\d+)/(\d+)\s*\|\s*CA:\s*(-?\d+).*?\|\s*MO:\s*(\d+)\s*\|\s*PE:\s*(\d+)\]"
         m = re.search(pat_nome, testo_dm, re.IGNORECASE)
@@ -4317,6 +4347,7 @@ def avvia_host_lan(db: DnDDatabase, avventure: dict, personaggi: dict, api_key: 
             avventura["storia"] = [{"role": "user", "parts": [{"text": p_init}]}]
             db.aggiungi_messaggio(avventura["id"], "user", p_init)
         testo_dm = chiama_gemini(avventura["storia"], api_key, costruisci_system_prompt(eroi_party, avventura), desc_attesa="sta generando la scena iniziale LAN")
+        testo_dm = applica_decisioni_resurrezione_dm(testo_dm, eroi_party, avventura)
         avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
         db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
         aggiorna_party_da_riquadro(eroi_party, testo_dm, avventura)
@@ -4370,6 +4401,7 @@ def avvia_host_lan(db: DnDDatabase, avventure: dict, personaggi: dict, api_key: 
             db.aggiungi_messaggio(avventura["id"], "user", testo_inviato)
 
             testo_dm = chiama_gemini(avventura["storia"], api_key, costruisci_system_prompt(eroi_party, avventura), desc_attesa="sta risolvendo il round LAN")
+            testo_dm = applica_decisioni_resurrezione_dm(testo_dm, eroi_party, avventura)
             avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
             db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
             aggiorna_party_da_riquadro(eroi_party, testo_dm, avventura)
@@ -4522,6 +4554,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
         try:
             pdf_attivo = avventura.get('modulo_pdf') if not avventura.get('modulo_testo') else None
             testo_dm = chiama_gemini(avventura["storia"], api_key, costruisci_system_prompt(eroi_party, avventura), pdf_path=pdf_attivo, desc_attesa="sta generando la scena iniziale e i tiri")
+            testo_dm = applica_decisioni_resurrezione_dm(testo_dm, eroi_party, avventura)
             avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
             avventura["data"] = datetime.now().strftime("%d/%m/%Y %H:%M")
             db.aggiungi_messaggio(avventura["id"], "model", testo_dm)
@@ -4994,6 +5027,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
         try:
             pdf_attivo = avventura.get('modulo_pdf') if not avventura.get('modulo_testo') else None
             testo_dm = chiama_gemini(avventura["storia"], api_key, costruisci_system_prompt(eroi_party, avventura), pdf_path=pdf_attivo, desc_attesa="sta valutando la scena e tirando i dadi")
+            testo_dm = applica_decisioni_resurrezione_dm(testo_dm, eroi_party, avventura)
             avventura["storia"].append({"role": "model", "parts": [{"text": testo_dm}]})
             avventura["data"] = datetime.now().strftime("%d/%m/%Y %H:%M")
             db.aggiungi_messaggio(avventura["id"], "model", testo_dm)

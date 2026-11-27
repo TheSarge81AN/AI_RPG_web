@@ -17,9 +17,15 @@ import dnd_web as web
 
 web.AUTH_STORE.configure_admin('tester', 'Password-test-123')
 gemini_calls = []
+prompts = []
+authorize_resurrection = False
 def fake_gemini(history, *args, **kwargs):
 	gemini_calls.append(copy.deepcopy(history))
-	return 'La scena prosegue.'
+	prompts.append(args[1])
+	response = '[Dorian | PF: 1/8 | CA: 3 | Torce: 5 | Razioni: 7 | Frecce: 0 | MO: 15 | PE: 0] La scena prosegue.'
+	if authorize_resurrection:
+		response = '[ESITO DM: RESURREZIONE|Dorian|1] ' + response
+	return response
 
 with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -41,6 +47,16 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 			'titolo': 'Test selezione attore', 'party': ['Dorian', 'Elara'],
 			'modalita': 'interattiva', 'regole_aggiuntive': []
 		})['adventure']
+		dorian = web.DB.carica_tutti_personaggi()['Dorian']
+		dorian['pf_attuali'] = 0
+		dorian['deceduto'] = True
+		dorian['avventura_morte'] = adventure['titolo']
+		web.DB.salva_personaggio(dorian)
+		invalid_decision = web.game.applica_decisioni_resurrezione_dm(
+			'[ESITO DM: RESURREZIONE|Dorian|99]', [dorian], adventure
+		)
+		assert invalid_decision == ''
+		assert dorian['deceduto'] is True and dorian['pf_attuali'] == 0, dorian
 		action_calls_before = len(gemini_calls)
 		result = post('/api/action', {
 			'adventure_id': adventure['id'], 'action': 'Elara: esamino la porta.'
@@ -49,6 +65,25 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		assert '[Elara] esamino la porta.' in submitted, submitted
 		assert '[Dorian] Elara:' not in submitted, submitted
 		assert len(gemini_calls) == action_calls_before + 1
+		assert 'decisione narrativa del DM' in prompts[-1], prompts[-1]
+		assert 'hai l\'ultima parola narrativa' in prompts[-1], prompts[-1]
+		assert 'Risolvi le azioni solo dei personaggi vivi e coscienti' in prompts[-1], prompts[-1]
+		dorian_after = web.DB.carica_tutti_personaggi()['Dorian']
+		assert dorian_after['deceduto'] is True and dorian_after['pf_attuali'] == 0, dorian_after
+		assert '[ESITO DM:' not in ''.join(item['text'] for item in result['adventure']['storia']), result
+		authorize_resurrection = True
+		resurrection = post('/api/action', {
+			'adventure_id': adventure['id'], 'action': 'Elara: chiedo al DM il destino di Dorian.'
+		})
+		dorian_after = web.DB.carica_tutti_personaggi()['Dorian']
+		assert dorian_after['deceduto'] is False and dorian_after['pf_attuali'] == 1, dorian_after
+		assert dorian_after['avventura_morte'] == '', dorian_after
+		assert '[ESITO DM:' not in ''.join(item['text'] for item in resurrection['adventure']['storia']), resurrection
+		latest_message = web.DB.conn.execute(
+			"SELECT testo FROM messaggi_storia WHERE avventura_id = ? AND ruolo = 'model' ORDER BY id DESC LIMIT 1",
+			(adventure['id'],)
+		).fetchone()['testo']
+		assert '[ESITO DM:' not in latest_message, latest_message
 		user_id = web.AUTH_STORE.get_user(cookie.split('=', 1)[1])['id']
 		assert web.AUTH_STORE.member_character(user_id, adventure['id']) == 'Dorian'
 		print('ACTOR_RESULT=' + json.dumps({'slash': result.get('slash'), 'actor': 'Elara', 'active_character_unchanged': True}))

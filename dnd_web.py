@@ -584,6 +584,7 @@ def perform_action(adventure_id, action, user):
             pdf_path=pdf_path,
             desc_attesa="sta valutando la scena",
         )
+        response = game.applica_decisioni_resurrezione_dm(response, party, adventure)
         adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
         previously_alive = {
             hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0

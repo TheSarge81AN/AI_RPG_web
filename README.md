@@ -152,6 +152,8 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 | `/suoni` | Attiva o disattiva gli effetti sonori retro 8-bit |
 | `/esporta` | Salva la cronaca completa dell'avventura in Markdown |
 
+Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, incluso un eventuale ritorno in vita; il programma aggiorna lo stato del personaggio solo in seguito a una decisione esplicita del DM.
+
 ---
 
 ## 📁 Struttura del Repository
