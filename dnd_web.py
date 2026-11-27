@@ -939,7 +939,6 @@ PAGE = r"""<!doctype html>
     .login-card p { color:var(--label); line-height:1.55; }
     .login-card .login-actions { display:flex; gap:8px; margin-top:16px; }
     .login-card .login-actions button { flex:1; }
-    .login-card > .install-app-button { width:100%; margin-top:8px; }
     #loginMessage { min-height:20px; color:var(--red); }
     header { min-height:64px; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 20px;
       background:linear-gradient(110deg,var(--header-start),var(--red)); color:var(--header-text); border-bottom:1px solid var(--gold); box-shadow:0 4px 16px #0002; }
@@ -1053,8 +1052,6 @@ PAGE = r"""<!doctype html>
       header .status, .palette-control label { display:none; }
       .header-actions { flex:0 0 auto; gap:6px; }
       .header-actions button { min-width:0; padding:7px 9px; }
-      header .install-app-button { width:36px; padding:7px; font-size:0; }
-      header .install-app-button::before { content:'↓'; font-size:18px; }
       .palette-control select { min-width:0; max-width:84px; padding:7px 20px 7px 7px; font-size:12px; }
       #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
       main { display:flex; flex-direction:column; height:auto; }
@@ -1093,7 +1090,6 @@ PAGE = r"""<!doctype html>
     <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
     <p id="loginMessage" role="alert"></p>
     <div class="login-actions"><button id="loginSubmit" type="submit">Accedi</button></div>
-    <button id="loginInstallAppBtn" class="secondary install-app-button" type="button">Installa app</button>
     <div class="palette-control login-palette-control"><label for="loginPalette">Aspetto</label><select class="palette-select" id="loginPalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div>
   </form>
 </section>
@@ -1101,7 +1097,7 @@ PAGE = r"""<!doctype html>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <h1>D&amp;D - Scatola Rossa</h1>
-  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="installAppBtn" class="secondary install-app-button" type="button" aria-label="Installa applicazione" title="Installa applicazione">Installa</button><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Scatola Rossa</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
@@ -1257,48 +1253,9 @@ PAGE = r"""<!doctype html>
 let state = null;
 let activeId = null;
 let activeDiaryAdventureId = null;
-let deferredInstallPrompt = null;
 let processingOperations = 0;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
-
-function isAppInstalled() {
-  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-}
-
-function setInstallButtonsHidden(hidden) {
-  document.querySelectorAll('.install-app-button').forEach(button => { button.hidden = hidden; });
-}
-
-setInstallButtonsHidden(isAppInstalled());
-window.addEventListener('beforeinstallprompt', event => {
-  event.preventDefault();
-  deferredInstallPrompt = event;
-});
-window.addEventListener('appinstalled', () => {
-  deferredInstallPrompt = null;
-  setInstallButtonsHidden(true);
-});
-
-async function installApp() {
-  if (deferredInstallPrompt) {
-    const installPrompt = deferredInstallPrompt;
-    deferredInstallPrompt = null;
-    await installPrompt.prompt();
-    const choice = await installPrompt.userChoice;
-    if (choice.outcome === 'accepted') setInstallButtonsHidden(true);
-    return;
-  }
-  const isAppleMobile = /iPhone|iPad|iPod/i.test(navigator.userAgent)
-    || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-  alert(isAppleMobile
-    ? 'Per installare l’app, apri il menu Condividi di Safari e scegli “Aggiungi alla schermata Home”.'
-    : 'Apri il menu del browser e scegli “Installa app” o “Aggiungi alla schermata Home”.');
-}
-
-document.querySelectorAll('.install-app-button').forEach(button => {
-  button.onclick = installApp;
-});
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
