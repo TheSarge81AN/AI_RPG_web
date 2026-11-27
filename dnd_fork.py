@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Optional
 
 import db_backend
+import regole_aggiuntive
 from google import genai
 from google.genai import errors, types
 
@@ -1539,6 +1540,9 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         "6. Chiudi SEMPRE ogni messaggio con una riga vuota, poi TUTTI i riquadri aggiornati del party (una riga per ogni personaggio) e infine la domanda:\n"
         f"{blocco_riquadri}\nCosa fate?"
         + blocco_modulo
+        + regole_aggiuntive.CatalogoRegoleAggiuntive.istruzioni_per_dm(
+            (avventura.get("stato_dungeon") or {}).get("regole_aggiuntive", []) if avventura else []
+        )
     )
 
 

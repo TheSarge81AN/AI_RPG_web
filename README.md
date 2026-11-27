@@ -80,6 +80,7 @@ L'interfaccia web sostituisce il menu e gli input della console per le operazion
 - gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e della chiave Gemini;
 - creazione ed eliminazione dei personaggi associati al proprio account; l'eliminazione li rimuove dai party delle avventure, ma è bloccata se sono l'ultimo personaggio di un'avventura;
 - creazione di avventure e join alle sessioni esistenti usando un proprio personaggio;
+- opzioni facoltative per avventura per sorpresa/iniziativa e prove percentuali delle abilità del Ladro, ispirate al Basic Fantasy RPG (CC BY-SA 4.0) e applicate dal DM AI;
 - selezione ed eliminazione delle avventure create dal proprio account;
 - sidebar con riepilogo partita, richiudibile su schermi mobili;
 - pulsante zaino per consultare l'inventario dei membri del party e helper dei comandi web; i risultati dei comandi slash sono mostrati nel drawer;
@@ -97,7 +98,7 @@ I comandi `/...` possono essere inviati dalla casella azione della pagina; i rel
 
 Il repository include `render.yaml` per creare un Web Service Render con disco persistente (piano Starter a pagamento). Puoi usarlo come Blueprint oppure impostare manualmente:
 
-- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py web_auth.py db_backend.py`
+- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py regole_aggiuntive.py web_auth.py db_backend.py`
 - **Start Command:** `python dnd_web.py`
 - **Health Check Path:** `/health`
 - **Environment:** `DB_LOCATION`, `WEB_USERNAME`, `DnD_USER_PASSWORD`, `GEMINI_API_KEY`
@@ -156,6 +157,7 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 ```text
 ├── dnd-fork.py            # Entry point principale CLI
 ├── dnd_web.py             # Entry point del sito web multiplayer
+├── regole_aggiuntive.py   # Catalogo e istruzioni delle regole opzionali per avventura
 ├── db_backend.py          # Backend SQLite locale / PostgreSQL remoto
 ├── web_auth.py            # Autenticazione, account e appartenenze
 ├── utenti_web.json        # Account locali (generato dall'admin, ignorato da Git)

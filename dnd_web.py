@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import db_backend
 import dnd_fork as game
+import regole_aggiuntive
 import web_auth
 
 
@@ -169,6 +170,7 @@ def adventure_view(adventure):
         "data": adventure.get("data", ""),
         "modulo_pdf": adventure.get("modulo_pdf", ""),
         "modalita": adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO),
+        "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": [
             {
                 "role": message["role"],
@@ -500,6 +502,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 ],
                 "races": RAZZE_PERSONAGGIO,
                 "modules": game.elenca_moduli_pdf(),
+                "additional_rules": regole_aggiuntive.CatalogoRegoleAggiuntive.per_interfaccia(),
                 "key_set": bool(key),
                 "db": "PostgreSQL remoto" if DATABASE_IS_REMOTE else game.DB_FILE,
             })
@@ -767,6 +770,9 @@ class WebHandler(BaseHTTPRequestHandler):
 
             if path == "/api/adventure":
                 title = str(data.get("titolo", "")).strip()
+                selected_rules = regole_aggiuntive.CatalogoRegoleAggiuntive.normalizza_selezione(
+                    data.get("regole_aggiuntive", [])
+                )
                 party_names = data.get("party") or []
                 party_names = [str(name).strip() for name in party_names if str(name).strip()]
                 if not party_names:
@@ -819,6 +825,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     "modulo_testo": module_text,
                     "stato_dungeon": {
                         "modalita_gioco": data.get("modalita", "interattiva"),
+                        "regole_aggiuntive": selected_rules,
                         "torcia_turni": 6,
                         "torcia_attiva": True,
                         "frequenza_incontri": "raro",
@@ -1045,6 +1052,12 @@ PAGE = r"""<!doctype html>
     .admin-user-row strong { min-width:120px; }
     .admin-user-row input { min-width:100px; }
     .admin-key-status { margin-top:10px; color:var(--label); }
+    .rules-options { margin:12px 0 0; padding:12px; border:1px solid var(--panel-border); border-radius:10px; }
+    .rules-options legend { padding:0 6px; color:var(--red); font-weight:700; }
+    .rules-option { display:flex; align-items:flex-start; gap:9px; margin:10px 0; color:var(--ink); }
+    .rules-option input { flex:0 0 auto; width:18px; height:18px; margin:2px 0 0; accent-color:var(--red); }
+    .rules-option span { line-height:1.45; }
+    .rules-option strong { display:block; }
     dialog { color:var(--ink); background:var(--paper); border:1px solid var(--panel-border); border-radius:16px; box-shadow:0 24px 64px #0005; }
     dialog::backdrop { background:#11182099; backdrop-filter:blur(3px); }
     dialog h2 { color:var(--red); }
@@ -1184,6 +1197,11 @@ PAGE = r"""<!doctype html>
     <label>Personaggi</label><select id="advParty" multiple size="5"></select>
     <label>Modulo PDF</label><select id="advModule"><option value="">Scenario predefinito</option></select>
     <label>Modalita</label><select id="advMode"><option value="interattiva">Interattiva - dadi reali</option><option value="classica">Classica - autodadi</option></select>
+    <fieldset id="additionalRules" class="rules-options">
+      <legend>Regole aggiuntive opzionali</legend>
+      <div id="additionalRulesOptions" aria-describedby="additionalRulesNote"></div>
+      <p id="additionalRulesNote" class="muted">Adattamenti del progetto ispirati al <a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG</a> (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>). Li applica il DM AI: non sono automatizzati né verificati dal motore di gioco.</p>
+    </fieldset>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button value="cancel" class="secondary">Annulla</button>
       <button value="ok" id="createAdv">Inizia</button>
@@ -1323,7 +1341,8 @@ PAGE = r"""<!doctype html>
             <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG — download ufficiali</a>: gioco old-school vicino a BECMI, pubblicato con contenuti sotto CC BY-SA 4.0. Utile come riferimento per esplorazione, incontri, mostri, tesori e procedure da rendere deterministiche. Per riutilizzare materiale, verificare attribuzione e condizioni ShareAlike.</li>
             <li><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">Testo della licenza CC BY-SA 4.0</a>: attribuire la fonte, indicare le modifiche e distribuire gli adattamenti alle stesse condizioni.</li>
             <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">D&amp;D System Reference Document (SRD) ufficiale</a>: SRD 5.2.1 e versioni precedenti disponibili sotto CC BY 4.0; la pagina include anche SRD 5.1 e il download italiano. È materiale di un'edizione diversa: usarlo come ispirazione o riferimento, non come regole BECMI intercambiabili; rispettare attribuzione e ambito della licenza.</li>
-            <li>Prossime estensioni sensate: tabelle esplicite per sorpresa e iniziativa; procedure verificabili per trappole, porte segrete e abilità del Ladro; morale e reazione risolti dal codice; ingombro, turni di guardia, tesori e assegnazione PE configurabili.</li>
+            <li>In creazione avventura puoi attivare a scelta sorpresa/iniziativa e prove percentuali per le abilità del Ladro. Sono adattamenti opzionali ispirati al Basic Fantasy RPG, attribuiti al progetto fonte e risolti dal DM AI, non dal motore.</li>
+            <li>Prossime estensioni sensate: procedure verificabili per trappole e porte segrete; morale e reazione risolti dal codice; ingombro, turni di guardia, tesori e assegnazione PE configurabili.</li>
           </ul>
           <p class="muted">Le licenze si applicano ai contenuti e alle versioni indicati dalle rispettive fonti: verificare sempre il testo aggiornato prima di integrare regole, tabelle o testi nel progetto.</p>
         </article>
@@ -1911,6 +1930,26 @@ async function refresh(force = false) {
     state.modules.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
   if ([...moduleSelect.options].some(option => option.value === selectedModule)) moduleSelect.value = selectedModule;
 
+  const additionalRulesOptions = document.getElementById('additionalRulesOptions');
+  const selectedRules = new Set([...additionalRulesOptions.querySelectorAll('input:checked')].map(input => input.value));
+  additionalRulesOptions.replaceChildren();
+  state.additional_rules.forEach(rule => {
+    const label = document.createElement('label');
+    label.className = 'rules-option';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = rule.id;
+    checkbox.checked = selectedRules.has(rule.id);
+    const text = document.createElement('span');
+    const title = document.createElement('strong');
+    title.textContent = rule.titolo;
+    const description = document.createElement('span');
+    description.textContent = rule.descrizione;
+    text.append(title, description);
+    label.append(checkbox, text);
+    additionalRulesOptions.appendChild(label);
+  });
+
   const partySelect = document.getElementById('advParty');
   const selectedParty = new Set([...partySelect.selectedOptions].map(option => option.value));
   partySelect.innerHTML = state.my_characters.map(c =>
@@ -2203,6 +2242,7 @@ document.getElementById('createChar').onclick = async (event) => {
 
 document.getElementById('newBtn').onclick = () => {
   if (!state.my_characters.length) { alert('Crea prima almeno un personaggio.'); return; }
+  document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });
   document.getElementById('adventureDialog').showModal();
 };
 document.getElementById('createAdv').onclick = async (event) => {
@@ -2218,7 +2258,8 @@ document.getElementById('createAdv').onclick = async (event) => {
       titolo:document.getElementById('advTitle').value,
       party,
       modulo:document.getElementById('advModule').value,
-      modalita:document.getElementById('advMode').value
+      modalita:document.getElementById('advMode').value,
+      regole_aggiuntive:[...document.querySelectorAll('#additionalRulesOptions input:checked')].map(input => input.value)
     });
     activeId = result.adventure.id;
     document.getElementById('adventureDialog').close();
