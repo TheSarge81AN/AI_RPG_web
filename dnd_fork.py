@@ -1264,7 +1264,9 @@ def genera_batteria_party(eroi_party, avventura):
 
 
 def esegui_comando_regola(avventura, eroi_party, comando):
-    return regole_sessione.esegui_comando(avventura, eroi_party, comando, trova_dati_classe)
+    return regole_sessione.esegui_comando(
+        avventura, eroi_party, comando, trova_dati_classe, slot_incantesimi_per_cerchio
+    )
 
 
 def ottieni_ip_locale():

@@ -385,12 +385,22 @@ def perform_action(adventure_id, action, user):
         if selected_character is None:
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
         death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
-        is_death_save_action = action.strip().lower().startswith("/regola morte ")
+        slash_parts = action.strip().lower().split(maxsplit=2)
+        is_rule_command = bool(slash_parts and slash_parts[0] == "/regola")
+        is_rule_resolution = (
+            is_rule_command and len(slash_parts) > 1
+            and slash_parts[1] not in ("help", "aiuto")
+        )
+        is_death_save_action = is_rule_resolution and slash_parts[1] == "morte"
         if selected_character.get("deceduto") or (
             selected_character["pf_attuali"] <= 0
             and not (death_saves_enabled and is_death_save_action)
         ):
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+
+        key = api_key_active() if is_rule_resolution else None
+        if is_rule_resolution and not key:
+            return 400, {"error": "Chiave Gemini non configurata."}
 
         with LOCK:
             slash, slash_output = execute_slash(adventure, party, action)
@@ -398,11 +408,15 @@ def perform_action(adventure_id, action, user):
                 for hero in party:
                     DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
                 DB.salva_metadati_avventura(adventure)
-        if slash:
+        rule_result = ""
+        if slash and not is_rule_resolution:
             clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)
             return 200, {"ok": True, "output": clean_output, "slash": True, "adventure": adventure_view(adventure)}
+        if is_rule_resolution:
+            rule_result = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output).strip()
 
-        key = api_key_active()
+        if key is None:
+            key = api_key_active()
         if not key:
             return 400, {"error": "Chiave Gemini non configurata."}
 
@@ -413,9 +427,15 @@ def perform_action(adventure_id, action, user):
         encounter = game.verifica_incontro_errante(adventure, turn)
         if encounter:
             action += "\n" + encounter
-        if st_d.get("modalita_gioco") == "classica":
+        if st_d.get("modalita_gioco") == "classica" and not is_rule_resolution:
             action += "\n" + "\n".join(
                 batch["testo"] for batch in game.genera_batteria_party(party, adventure)
+            )
+        if rule_result:
+            action += (
+                "\n\n[TIRI REALI - ESITO DETERMINISTICO AUTOREVOLE]\n"
+                f"{rule_result}\n"
+                "Il DM deve applicare questo esito senza ricalcolare o alterare i tiri."
             )
         if adventure.get("buio_totale"):
             action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
@@ -447,7 +467,10 @@ def perform_action(adventure_id, action, user):
                 DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
             DB.aggiungi_messaggio(adventure_id, "model", response)
             DB.salva_metadati_avventura(adventure)
-        return 200, {"ok": True, "adventure": adventure_view(adventure)}
+        result = {"ok": True, "adventure": adventure_view(adventure)}
+        if rule_result:
+            result["rule_result"] = rule_result
+        return 200, result
 
 
 class WebHandler(BaseHTTPRequestHandler):
@@ -938,6 +961,8 @@ class WebHandler(BaseHTTPRequestHandler):
                         "frequenza_incontri": "raro",
                     },
                 }
+                with LOCK:
+                    party = get_party(adventure, characters)
                 prompt = f"Gruppo di avventurieri: {', '.join(party_names)}. {scenario_prompt}"
                 mode = adventure["stato_dungeon"]["modalita_gioco"]
                 if mode == "classica":
@@ -945,8 +970,6 @@ class WebHandler(BaseHTTPRequestHandler):
                         batch["testo"] for batch in game.genera_batteria_party(party, adventure)
                     )
                 adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
-                with LOCK:
-                    party = get_party(adventure, characters)
                 pdf_path = module_pdf if module_pdf and not module_text and os.path.isfile(module_pdf) else None
                 response = game.chiama_gemini(
                     adventure["storia"], key,
@@ -2458,6 +2481,8 @@ async function sendAction() {
     if (result.slash === true && typeof result.output === 'string') {
       const command = action.trim().split(/\s+/, 1)[0];
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.');
+    } else if (typeof result.rule_result === 'string') {
+      openDrawer('Esito deterministico /regola', result.rule_result);
     }
   } catch(e) {
     document.getElementById('output').textContent = e.message;

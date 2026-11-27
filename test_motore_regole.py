@@ -5,8 +5,11 @@ Esecuzione:
     python -m unittest test_motore_regole.py
 """
 
+import importlib.util
 import random
+import tempfile
 import unittest
+from pathlib import Path
 
 import regole_sessione
 from motore_regole import (
@@ -154,25 +157,51 @@ class TestMotoreRegole(unittest.TestCase):
         adventure = {"titolo": "Prova", "stato_dungeon": {"regole_aggiuntive": ["condizioni_5e", "riposo_5e"]}}
         hero = {
             "nome": "Eroe",
-            "classe": "Guerriero",
+            "classe": "Mago",
             "livello": 2,
             "pf_attuali": 5,
             "pf_max": 20,
             "costituzione": 14,
         }
 
+        hero["slot_usati"] = {"1": 1}
         condition_result = regole_sessione.esegui_comando(
-            adventure, [hero], '/regola condizione "Eroe" prono', lambda _: {"dado_vita": 8}
+            adventure, [hero], '/regola condizione "eroe" prono', lambda _: {"dado_vita": 8}
         )
         self.assertIn("prono", condition_result)
         self.assertEqual(adventure["stato_dungeon"]["stato_regole_deterministiche"]["condizioni"]["Eroe"], ["prono"])
 
         rest_result = regole_sessione.esegui_comando(
-            adventure, [hero], '/regola riposo breve "Eroe" 1', lambda _: {"dado_vita": 8}
+            adventure, [hero], '/regola riposo lungo "eroe"', lambda _: {"dado_vita": 8},
+            lambda _classe, _livello, _immortale: {1: 1},
         )
         self.assertIn("PF", rest_result)
-        self.assertGreater(hero["pf_attuali"], 5)
-        self.assertEqual(adventure["stato_dungeon"]["stato_regole_deterministiche"]["riposi"]["Eroe"]["dadi_vita"], 1)
+        self.assertEqual(hero["pf_attuali"], 20)
+        self.assertEqual(hero["slot_usati"], {})
+        self.assertEqual(adventure["stato_dungeon"]["stato_regole_deterministiche"]["condizioni"].keys(), {"Eroe"})
+
+    def test_cli_death_state_survives_database_reload(self):
+        module_path = Path(__file__).with_name("dnd-fork.py")
+        spec = importlib.util.spec_from_file_location("dnd_cli_rules_test", module_path)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = cli.DnDDatabase(str(Path(temp_dir) / "cli-test.db"))
+            hero = cli.normalizza_personaggio_json("Eroe", {})[1]
+            hero["pf_attuali"] = 0
+            hero["deceduto"] = False
+            hero["avventura_morte"] = ""
+            database.salva_personaggio(hero, permette_zero_pf=True)
+            loaded = database.carica_tutti_personaggi()["Eroe"]
+            self.assertEqual(loaded["pf_attuali"], 0)
+            self.assertFalse(loaded["deceduto"])
+            loaded["deceduto"] = True
+            loaded["avventura_morte"] = "Prova"
+            database.salva_personaggio(loaded, permette_zero_pf=True)
+            reloaded = database.carica_tutti_personaggi()["Eroe"]
+            self.assertTrue(reloaded["deceduto"])
+            self.assertEqual(reloaded["avventura_morte"], "Prova")
+            database.conn.close()
 
 
 if __name__ == "__main__":

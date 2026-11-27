@@ -49,7 +49,8 @@ def esiti_batteria(avventura: Any, eroi_party: list[dict]) -> tuple[dict[str, An
 
 
 def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
-					dati_classe: Callable[[str], dict]) -> str:
+					dati_classe: Callable[[str], dict],
+					slot_incantesimi: Callable[[str, int, bool], dict] | None = None) -> str:
 	try:
 		parti = shlex.split(comando)
 	except ValueError as exc:
@@ -150,8 +151,10 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		if len(parti) != nome_indice + 2:
 			raise ValueError("Uso: /regola condizione [rimuovi] \"Nome PG\" <condizione>")
 		nome, condizione = parti[nome_indice], parti[nome_indice + 1]
-		if not any(eroe["nome"].casefold() == nome.casefold() for eroe in eroi_party):
+		eroe = next((eroe for eroe in eroi_party if eroe["nome"].casefold() == nome.casefold()), None)
+		if eroe is None:
 			raise ValueError("Personaggio non trovato nel party.")
+		nome = eroe["nome"]
 		condizioni = stato.setdefault("condizioni", {})
 		attuale = {"condizioni": condizioni.get(nome, [])}
 		aggiornato = (
@@ -187,6 +190,10 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 			raise ValueError("Personaggio non trovato nel party.")
 		riposi = stato.setdefault("riposi", {})
 		riposo = riposi.setdefault(eroe["nome"], {"dadi_vita": max(1, int(eroe.get("livello", 1)))})
+		slot_massimi = (
+			slot_incantesimi(eroe["classe"], int(eroe.get("livello", 1)), bool(eroe.get("immortale", False)))
+			if slot_incantesimi else {}
+		)
 		personaggio_5e = {
 			"pf": int(eroe.get("pf_attuali", 0)),
 			"pf_massimi": int(eroe.get("pf_max", 1)),
@@ -194,6 +201,9 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 			"dadi_per_livello": f"1d{dati_classe(eroe['classe']).get('dado_vita', 8)}",
 			"modificatore_costituzione": modificatore_5e(eroe.get("costituzione", 10)),
 			"livello": int(eroe.get("livello", 1)),
+			"slot_incantesimo": {str(cerchio): quantita for cerchio, quantita in slot_massimi.items()},
+			"slot_incantesimo_massimi": {str(cerchio): quantita for cerchio, quantita in slot_massimi.items()},
+			"slot_incantesimo_usati": dict(eroe.get("slot_usati", {})),
 		}
 		if tipo_riposo == "breve":
 			if len(parti) != 5:
@@ -205,5 +215,7 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 			aggiornato, esito = motore_regole.riposo_lungo(personaggio_5e)
 		eroe["pf_attuali"] = aggiornato["pf"]
 		riposo["dadi_vita"] = aggiornato["dadi_vita"]
+		if tipo_riposo == "lungo":
+			eroe["slot_usati"] = aggiornato["slot_incantesimo_usati"]
 		return f"{eroe['nome']}: {esito.dettaglio} PF {eroe['pf_attuali']}/{eroe['pf_max']}; dadi vita disponibili {riposo['dadi_vita']}."
 	raise ValueError("Sottocomando /regola non riconosciuto.")

@@ -271,6 +271,8 @@ class DnDDatabase:
                     carisma INTEGER NOT NULL,
                     pf_attuali INTEGER NOT NULL,
                     pf_max INTEGER NOT NULL,
+                    deceduto INTEGER NOT NULL DEFAULT 0,
+                    avventura_morte TEXT NOT NULL DEFAULT '',
                     ca INTEGER NOT NULL,
                     mo INTEGER NOT NULL DEFAULT 15,
                     pe INTEGER NOT NULL DEFAULT 0,
@@ -326,9 +328,20 @@ class DnDDatabase:
             cols_pg = [r["name"] for r in self.conn.execute("PRAGMA table_info(personaggi)").fetchall()]
             if "incantesimi_json" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN incantesimi_json TEXT DEFAULT '{}'")
+            if "deceduto" not in cols_pg:
+                self.conn.execute("ALTER TABLE personaggi ADD COLUMN deceduto INTEGER NOT NULL DEFAULT 0")
+                self.conn.execute("UPDATE personaggi SET deceduto = 1 WHERE pf_attuali <= 0")
+            if "avventura_morte" not in cols_pg:
+                self.conn.execute("ALTER TABLE personaggi ADD COLUMN avventura_morte TEXT NOT NULL DEFAULT ''")
 
-    def salva_personaggio(self, eroe: dict):
+    def salva_personaggio(self, eroe: dict, permette_zero_pf: bool | None = None):
         sincronizza_statistiche_becmi(eroe)
+        if permette_zero_pf is None:
+            permette_zero_pf = bool(eroe.get("_permette_zero_pf", False))
+        eroe["deceduto"] = bool(
+            eroe.get("deceduto", False)
+            or (int(eroe["pf_attuali"]) <= 0 and not permette_zero_pf)
+        )
         inc_json = json.dumps({
             "memorizzati": eroe.get("incantesimi_memorizzati", []),
             "usati": eroe.get("slot_usati", {})
@@ -342,7 +355,7 @@ class DnDDatabase:
                     UPDATE personaggi SET
                         classe = ?, livello = ?, allineamento = ?, immortale = ?,
                         forza = ?, intelligenza = ?, saggezza = ?, destrezza = ?,
-                        costituzione = ?, carisma = ?, pf_attuali = ?, pf_max = ?,
+                        costituzione = ?, carisma = ?, pf_attuali = ?, pf_max = ?, deceduto = ?, avventura_morte = ?,
                         ca = ?, mo = ?, pe = ?, ts = ?, attacco = ?,
                         abilita_classe = ?, fascia_becmi = ?, incantesimi_json = ?
                     WHERE id = ?
@@ -350,6 +363,7 @@ class DnDDatabase:
                     eroe["classe"], int(eroe["livello"]), eroe["allineamento"], int(bool(eroe.get("immortale", False))),
                     int(eroe["forza"]), int(eroe["intelligenza"]), int(eroe["saggezza"]), int(eroe["destrezza"]),
                     int(eroe["costituzione"]), int(eroe["carisma"]), int(eroe["pf_attuali"]), int(eroe["pf_max"]),
+                    int(eroe["deceduto"]), eroe.get("avventura_morte", ""),
                     int(eroe["ca"]), int(eroe["mo"]), int(eroe["pe"]),
                     eroe.get("ts", ""), eroe.get("attacco", ""), eroe.get("abilita_classe", ""), eroe.get("fascia_becmi", ""),
                     inc_json, pg_id
@@ -359,12 +373,13 @@ class DnDDatabase:
                     INSERT INTO personaggi (
                         nome, classe, livello, allineamento, immortale,
                         forza, intelligenza, saggezza, destrezza, costituzione, carisma,
-                        pf_attuali, pf_max, ca, mo, pe, ts, attacco, abilita_classe, fascia_becmi, incantesimi_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        pf_attuali, pf_max, deceduto, avventura_morte, ca, mo, pe, ts, attacco, abilita_classe, fascia_becmi, incantesimi_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     eroe["nome"], eroe["classe"], int(eroe["livello"]), eroe["allineamento"], int(bool(eroe.get("immortale", False))),
                     int(eroe["forza"]), int(eroe["intelligenza"]), int(eroe["saggezza"]), int(eroe["destrezza"]),
                     int(eroe["costituzione"]), int(eroe["carisma"]), int(eroe["pf_attuali"]), int(eroe["pf_max"]),
+                    int(eroe["deceduto"]), eroe.get("avventura_morte", ""),
                     int(eroe["ca"]), int(eroe["mo"]), int(eroe["pe"]),
                     eroe.get("ts", ""), eroe.get("attacco", ""), eroe.get("abilita_classe", ""), eroe.get("fascia_becmi", ""),
                     inc_json
@@ -385,6 +400,8 @@ class DnDDatabase:
         for r in cur.fetchall():
             pg = dict(r)
             pg["immortale"] = bool(pg["immortale"])
+            pg["deceduto"] = bool(pg.get("deceduto", False))
+            pg["avventura_morte"] = pg.get("avventura_morte", "")
             inv_cur = self.conn.execute("SELECT oggetto FROM inventario WHERE personaggio_id = ? ORDER BY id ASC", (pg["id"],))
             pg["equip"] = [ir["oggetto"] for ir in inv_cur.fetchall()]
             try:
@@ -1228,7 +1245,9 @@ def genera_batteria_party(eroi_party, avventura):
 
 
 def esegui_comando_regola(avventura, eroi_party, comando):
-    return regole_sessione.esegui_comando(avventura, eroi_party, comando, trova_dati_classe)
+    return regole_sessione.esegui_comando(
+        avventura, eroi_party, comando, trova_dati_classe, slot_incantesimi_per_cerchio
+    )
 
 
 def ottieni_ip_locale():
@@ -4406,6 +4425,9 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
         eroi_party.append(personaggi[nome_e])
 
     st_d = avventura.setdefault("stato_dungeon", {})
+    death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(avventura)
+    for eroe in eroi_party:
+        eroe["_permette_zero_pf"] = death_saves_enabled
     if "modalita_gioco" not in st_d:
         st_d["modalita_gioco"] = MODALITA_GIOCO
     if st_d.get("modalita_gioco") == "interattiva":
