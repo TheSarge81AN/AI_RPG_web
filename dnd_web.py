@@ -1308,7 +1308,7 @@ PAGE = r"""<!doctype html>
     #commandsBtn { min-width:84px; }
     #output { min-height:30px; padding:8px 12px 0; color:var(--red); font-size:13px; }
     .hero { border-bottom:1px dashed var(--line); padding:9px 0; }
-    .hero strong { color:var(--red); }
+    .hero strong { color:#000; }
     .party-hero-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
     .hero-actions { display:flex; align-items:center; gap:5px; }
     .inventory-button, .magic-button { position:relative; z-index:32; display:grid; place-items:center; width:32px; height:30px; padding:3px; background:var(--red); border-color:#6f1115; }
@@ -1442,7 +1442,6 @@ PAGE = r"""<!doctype html>
     </div>
     <div class="panel">
       <h2>I miei personaggi</h2>
-      <p class="muted">Personaggi vivi associati a questo account. Gli altri membri del party sono elencati in Partita.</p>
       <div id="characterList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
     </div>
@@ -2437,8 +2436,10 @@ function renderActive(allowAutoScroll = true) {
     const c = state.characters.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
     if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda personaggio non trovata nel database.</span></div>`;
     const safeName = escapeHtml(c.nome);
-    const ownerLabel = c.owned_by_current_user ? 'Personaggio associato a questo account' : 'Personaggio di un altro account o senza proprietario';
-    return `<div class="hero"><div class="party-hero-head"><strong>${safeName}</strong><div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div></div><span class="muted">${ownerLabel}</span><br>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
+    const actions = c.owned_by_current_user
+      ? `<div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div>`
+      : '';
+    return `<div class="hero"><div class="party-hero-head"><strong>${safeName}</strong>${actions}</div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
   }).join('');
   party.querySelectorAll('.inventory-button').forEach(button => {
     button.onclick = () => showInventory(button.dataset.character);
