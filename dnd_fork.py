@@ -20,7 +20,9 @@ from datetime import datetime
 from typing import Optional
 
 import db_backend
+import motore_regole
 import regole_aggiuntive
+import regole_sessione
 from google import genai
 from google.genai import errors, types
 
@@ -340,13 +342,16 @@ class DnDDatabase:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN incantesimi_json TEXT DEFAULT '{}'")
             if "deceduto" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN deceduto INTEGER NOT NULL DEFAULT 0")
+                self.conn.execute("UPDATE personaggi SET deceduto = 1 WHERE pf_attuali <= 0")
             if "avventura_morte" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN avventura_morte TEXT NOT NULL DEFAULT ''")
-            self.conn.execute("UPDATE personaggi SET deceduto = 1 WHERE pf_attuali <= 0 AND deceduto = 0")
 
-    def salva_personaggio(self, eroe: dict):
+    def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False):
         sincronizza_statistiche_becmi(eroe)
-        eroe["deceduto"] = bool(eroe.get("deceduto", False) or int(eroe["pf_attuali"]) <= 0)
+        eroe["deceduto"] = bool(
+            eroe.get("deceduto", False)
+            or (int(eroe["pf_attuali"]) <= 0 and not permette_zero_pf)
+        )
         inc_json = json.dumps({
             "memorizzati": eroe.get("incantesimi_memorizzati", []),
             "usati": eroe.get("slot_usati", {})
@@ -408,7 +413,7 @@ class DnDDatabase:
         for r in cur.fetchall():
             pg = dict(r)
             pg["immortale"] = bool(pg["immortale"])
-            pg["deceduto"] = bool(pg.get("deceduto", False) or pg["pf_attuali"] <= 0)
+            pg["deceduto"] = bool(pg.get("deceduto", False))
             pg["avventura_morte"] = pg.get("avventura_morte", "")
             inv_cur = self.conn.execute("SELECT oggetto FROM inventario WHERE personaggio_id = ? ORDER BY id ASC", (pg["id"],))
             pg["equip"] = [ir["oggetto"] for ir in inv_cur.fetchall()]
@@ -1206,7 +1211,7 @@ def valuta_reazione_mostro(tot2d6: int) -> str:
         return "12 (Amichevole/Aperto a Negoziazione)"
 
 
-def genera_batteria_dadi(nome_pg=""):
+def genera_batteria_dadi(nome_pg="", avventura=None, eroi_party=None):
     d20_pg = random.randint(1, 20)
     d20_ts = random.randint(1, 20)
     d20_dm = random.randint(1, 20)
@@ -1230,6 +1235,11 @@ def genera_batteria_dadi(nome_pg=""):
         f"Reazione Mostri 2d6: {tot_2d6} ({reaz_str}) | Morale Mostri 2d6: {morale_2d6} | "
         f"Danni 1d8: {d8}, 1d6: {d6_a}, 1d4: {d4} | DM 1d20: {d20_dm} | d%: {d100}]"
     )
+    esiti_regole = {}
+    if eroi_party and nome_pg == eroi_party[0].get("nome"):
+        esiti_regole, testo_regole = regole_sessione.esiti_batteria(avventura, eroi_party)
+        if testo_regole:
+            riga_visibile += f" {testo_regole}"
     return {
         "d20": d20_pg,
         "d20_ts": d20_ts,
@@ -1241,8 +1251,20 @@ def genera_batteria_dadi(nome_pg=""):
         "1d8": d8,
         "1d4": d4,
         "d100": d100,
+        "regole": esiti_regole,
         "testo": riga_visibile
     }
+
+
+def genera_batteria_party(eroi_party, avventura):
+    return [
+        genera_batteria_dadi(eroe["nome"], avventura, eroi_party if indice == 0 else None)
+        for indice, eroe in enumerate(eroi_party)
+    ]
+
+
+def esegui_comando_regola(avventura, eroi_party, comando):
+    return regole_sessione.esegui_comando(avventura, eroi_party, comando, trova_dati_classe)
 
 
 def ottieni_ip_locale():
@@ -1484,6 +1506,13 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
 
     blocco_party = "\n".join(schede_txt)
     blocco_riquadri = "\n".join(riquadri_esempio)
+    selezionate = regole_sessione.regole_attive(avventura)
+    blocco_regole_aggiuntive = regole_aggiuntive.CatalogoRegoleAggiuntive.istruzioni_per_dm(selezionate)
+    if selezionate:
+        blocco_regole_aggiuntive += (
+            "Le risoluzioni sono disponibili con i comandi /regola; il risultato del motore è autorevole. "
+            "Non inventare o ricalcolare un esito deterministico, e non applicare mai regole non selezionate.\n"
+        )
 
     modalita = "interattiva"
     if avventura and isinstance(avventura, dict):
@@ -1534,6 +1563,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         "Riportali senza ricalcolarli o sottrarli di nuovo in base all'azione di questo turno: il codice gestisce i consumi. "
         "La torcia attiva e il suo timer sono separati dalle torce di scorta nello zaino; non inventare consumi o quantità.\n"
         f"{blocco_regole_dadi}"
+        f"{blocco_regole_aggiuntive}"
         "3. Risolvi le azioni di tutti i membri del party nel round (sia che agiscano individualmente sia come azione di gruppo). "
         "4. A 0 PF un personaggio muore. Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! 1 MO recuperata = 1 PE. Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
         "5. Quando compaiono mostri o creature, rispetta il tiro [Reazione Mostri 2d6]: con esito incerto, neutrale o amichevole NON attaccano a testa bassa ma valutano il gruppo, parlano o accettano tributi/cibo. Con perdite gravi, valuta il [Morale Mostri 2d6]. "
@@ -4109,13 +4139,13 @@ def mostra_ultimo_turno_con_dadi(avventura):
 # RACCOLTA AZIONI PARTY & MODALITA' LAN (HOST / CLIENT)
 # ==============================================================================
 
-def raccogli_azioni_party_locale(eroi_party: list, prima_azione: str):
+def raccogli_azioni_party_locale(eroi_party: list, prima_azione: str, avventura=None):
     if len(eroi_party) == 1:
         eroe = eroi_party[0]
         if prima_azione.lower().startswith("/gruppo "):
             prima_azione = prima_azione[8:].strip()
         if AUTODADI_ATTIVI:
-            bat = genera_batteria_dadi(eroe["nome"])
+            bat = genera_batteria_dadi(eroe["nome"], avventura, eroi_party)
             if bat["d20"] == 20:
                 suona("critico")
             elif bat["d20"] == 1:
@@ -4132,8 +4162,8 @@ def raccogli_azioni_party_locale(eroi_party: list, prima_azione: str):
         righe_mostrate = [f"{MAGENTA}{GRASSETTO}[AZIONE DI GRUPPO]{RESET} {azione_comune}"]
         righe_inviate = [f"AZIONE COLLETTIVA DEL GRUPPO: {azione_comune}"]
         if AUTODADI_ATTIVI:
-            for e in eroi_party:
-                bat = genera_batteria_dadi(e["nome"])
+            for indice, e in enumerate(eroi_party):
+                bat = genera_batteria_dadi(e["nome"], avventura, eroi_party if indice == 0 else None)
                 if bat["d20"] == 20:
                     suona("critico")
                 elif bat["d20"] == 1:
@@ -4163,7 +4193,8 @@ def raccogli_azioni_party_locale(eroi_party: list, prima_azione: str):
         righe_mostrate.append(f"{CIANO}{e['nome']}{RESET}: {az}")
         righe_inviate.append(f"{e['nome']}: {az}")
         if AUTODADI_ATTIVI and "Dado locale" not in az:
-            bat = genera_batteria_dadi(e["nome"])
+            indice = next(i for i, membro in enumerate(eroi_party) if membro["nome"] == e["nome"])
+            bat = genera_batteria_dadi(e["nome"], avventura, eroi_party if indice == 0 else None)
             if bat["d20"] == 20:
                 suona("critico")
             elif bat["d20"] == 1:
@@ -4427,6 +4458,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
         eroi_party.append(personaggi[nome_e])
 
     st_d = avventura.setdefault("stato_dungeon", {})
+    death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(avventura)
     if "modalita_gioco" not in st_d:
         st_d["modalita_gioco"] = MODALITA_GIOCO
     if st_d.get("modalita_gioco") == "interattiva":
@@ -4461,7 +4493,9 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
         if not avventura["storia"]:
             prompt_init = f"Gruppo di avventurieri: {', '.join(party_nomi)}. {SCENARI_AVVENTURA['1'][1]}"
             if AUTODADI_ATTIVI:
-                prompt_init += "\n" + "\n".join(genera_batteria_dadi(n)["testo"] for n in party_nomi)
+                prompt_init += "\n" + "\n".join(
+                    batch["testo"] for batch in genera_batteria_party(eroi_party, avventura)
+                )
             avventura["storia"] = [{"role": "user", "parts": [{"text": prompt_init}]}]
             db.aggiungi_messaggio(avventura["id"], "user", prompt_init)
             suona("intro")
@@ -4480,7 +4514,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
             if luce_amb:
                 avventura["buio_totale"] = False
             for e in eroi_party:
-                db.salva_personaggio(e)
+                db.salva_personaggio(e, permette_zero_pf=death_saves_enabled)
             pulisci_schermo(avventura, eroi_party)
             mostra_ultimo_turno_con_dadi(avventura)
         except Exception as e:
@@ -4717,6 +4751,17 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
                     mostra_ultimo_turno_con_dadi(avventura)
             continue
 
+        if cmd.startswith("/regola"):
+            try:
+                risultato_regola = esegui_comando_regola(avventura, eroi_party, azione)
+                print(f"\n{CIANO}{risultato_regola}{RESET}")
+            except (ValueError, TypeError) as exc:
+                print(f"\n{ROSSO}{exc}{RESET}")
+            for eroe in eroi_party:
+                db.salva_personaggio(eroe, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(avventura))
+            db.salva_metadati_avventura(avventura)
+            continue
+
         if cmd in ["/emporio", "/negozio"]:
             apri_emporio(db, eroi_party, avventura)
             pulisci_schermo(avventura, eroi_party)
@@ -4896,17 +4941,17 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
             suona("dado")
             print(f"{VERDE}🎲 Risultato del tiro reale registrato: {GRASSETTO}{val_tiro}{RESET}")
             azione_effettiva = f"Ho effettuato il tiro reale richiesto: [TIRO REALE: {val_tiro}]. Risolvi la prova applicando le regole BECMI e narra le conseguenze."
-            testo_mostrato, testo_inviato = raccogli_azioni_party_locale(eroi_party, azione_effettiva)
+            testo_mostrato, testo_inviato = raccogli_azioni_party_locale(eroi_party, azione_effettiva, avventura)
         elif cmd.startswith("/") and re.match(r"^/\d*d\d+", cmd):
             tiro = tira_dado(azione)
             if tiro:
                 azione_effettiva = f"Ho effettuato il tiro richiesto con dadi reali: [TIRO REALE {azione.lstrip('/')}: {tiro}]. Risolvi la prova applicando le regole BECMI e narra le conseguenze."
-                testo_mostrato, testo_inviato = raccogli_azioni_party_locale(eroi_party, azione_effettiva)
+                testo_mostrato, testo_inviato = raccogli_azioni_party_locale(eroi_party, azione_effettiva, avventura)
             else:
                 print("Formato dado non valido. Esempi: /d20, /d8+1, /2d6")
                 continue
         else:
-            testo_mostrato, testo_inviato = raccogli_azioni_party_locale(eroi_party, azione)
+            testo_mostrato, testo_inviato = raccogli_azioni_party_locale(eroi_party, azione, avventura)
 
         avvisi_dungeon = aggiorna_tempo_e_torce(avventura, eroi_party)
         for avviso in avvisi_dungeon:
@@ -4941,7 +4986,7 @@ def esegui_sessione(db: DnDDatabase, avventura: dict, personaggi: dict, api_key:
             if luce_amb:
                 avventura["buio_totale"] = False
             for e in eroi_party:
-                db.salva_personaggio(e)
+                db.salva_personaggio(e, permette_zero_pf=death_saves_enabled)
             db.salva_metadati_avventura(avventura)
             pulisci_schermo(avventura, eroi_party)
             print(f"{DIM}{testo_mostrato}{RESET}\n")

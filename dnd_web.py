@@ -20,6 +20,7 @@ from urllib.parse import quote, urlsplit
 import db_backend
 import dnd_fork as game
 import regole_aggiuntive
+import regole_sessione
 import web_auth
 
 
@@ -151,7 +152,7 @@ def character_view(character):
         "razza": character.get("razza", "Umano"),
         "livello": character["livello"],
         "allineamento": character["allineamento"],
-        "deceduto": bool(character.get("deceduto", False) or character["pf_attuali"] <= 0),
+        "deceduto": bool(character.get("deceduto", False)),
         "avventura_morte": character.get("avventura_morte", ""),
         "pf_attuali": character["pf_attuali"],
         "pf_max": character["pf_max"],
@@ -293,6 +294,10 @@ def execute_slash(adventure, party, action):
         text, _ = capture_console(lambda: game.mostra_grimorio_e_incantesimi(eroi[0]))
         return True, text
 
+    if lower == "/regola" or lower.startswith("/regola "):
+        text, _ = capture_console(lambda: print(game.esegui_comando_regola(adventure, eroi, stripped)))
+        return True, text
+
     if lower.startswith("/lancia"):
         text, _ = capture_console(lambda: game.gestisci_comando_lancia(DB, eroi, adventure, stripped))
         return True, text
@@ -379,11 +384,20 @@ def perform_action(adventure_id, action, user):
         selected_character = characters.get(character_name)
         if selected_character is None:
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
-        if selected_character.get("deceduto") or selected_character["pf_attuali"] <= 0:
+        death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
+        is_death_save_action = action.strip().lower().startswith("/regola morte ")
+        if selected_character.get("deceduto") or (
+            selected_character["pf_attuali"] <= 0
+            and not (death_saves_enabled and is_death_save_action)
+        ):
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
 
         with LOCK:
             slash, slash_output = execute_slash(adventure, party, action)
+            if slash:
+                for hero in party:
+                    DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
+                DB.salva_metadati_avventura(adventure)
         if slash:
             clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)
             return 200, {"ok": True, "output": clean_output, "slash": True, "adventure": adventure_view(adventure)}
@@ -400,7 +414,9 @@ def perform_action(adventure_id, action, user):
         if encounter:
             action += "\n" + encounter
         if st_d.get("modalita_gioco") == "classica":
-            action += "\n" + "\n".join(game.genera_batteria_dadi(hero["nome"])["testo"] for hero in party)
+            action += "\n" + "\n".join(
+                batch["testo"] for batch in game.genera_batteria_party(party, adventure)
+            )
         if adventure.get("buio_totale"):
             action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
 
@@ -428,7 +444,7 @@ def perform_action(adventure_id, action, user):
                 hero["avventura_morte"] = adventure["titolo"]
         with LOCK:
             for hero in party:
-                DB.salva_personaggio(hero)
+                DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
             DB.aggiungi_messaggio(adventure_id, "model", response)
             DB.salva_metadati_avventura(adventure)
         return 200, {"ok": True, "adventure": adventure_view(adventure)}
@@ -542,7 +558,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 adventure_data.append(view)
             cemetery = []
             for character in characters.values():
-                if not (character.get("deceduto") or character["pf_attuali"] <= 0):
+                if not character.get("deceduto"):
                     continue
                 view = character_view(character)
                 if not view["avventura_morte"]:
@@ -925,7 +941,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 prompt = f"Gruppo di avventurieri: {', '.join(party_names)}. {scenario_prompt}"
                 mode = adventure["stato_dungeon"]["modalita_gioco"]
                 if mode == "classica":
-                    prompt += "\n" + "\n".join(game.genera_batteria_dadi(name)["testo"] for name in party_names)
+                    prompt += "\n" + "\n".join(
+                        batch["testo"] for batch in game.genera_batteria_party(party, adventure)
+                    )
                 adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
                 with LOCK:
                     party = get_party(adventure, characters)
@@ -1532,6 +1550,7 @@ const WEB_COMMANDS = [
   {label:'/ambiente [tipo]', value:'/ambiente ', description:'Imposta taverna, citta, dungeon o auto.'},
   {label:'/incontri [frequenza]', value:'/incontri ', description:'Usa raro, normale, frequente oppure off.'},
   {label:'/modalita [tipo]', value:'/modalita ', description:'Usa interattiva o classica.'},
+  {label:'/regola', value:'/regola help', description:'Mostra e applica le regole deterministiche selezionate per l’avventura.'},
   {label:'/scheda pdf', value:'/scheda pdf', description:'Esporta la scheda del primo eroe del party.'},
   {label:'/mappa pdf', value:'/mappa pdf', description:'Esporta la mappa tattica PDF.'},
   {label:'/esporta', value:'/esporta', description:'Esporta la cronaca della campagna.'},

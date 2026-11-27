@@ -8,6 +8,7 @@ Esecuzione:
 import random
 import unittest
 
+import regole_sessione
 from motore_regole import (
     StatoTiriSalvezzaMorte,
     abilita_ladro_basic_fantasy,
@@ -89,11 +90,14 @@ class TestMotoreRegole(unittest.TestCase):
         stato = StatoTiriSalvezzaMorte()
 
         for _ in range(20):
-            if stato.morto or stato.rialzato:
+            if stato.morto or stato.rialzato or stato.stabile:
                 break
             stato.tiro_salvezza_morte(rng)
 
         self.assertTrue(stato.morto or stato.rialzato or stato.stabile)
+        if stato.stabile:
+            with self.assertRaises(ValueError):
+                stato.tiro_salvezza_morte(rng)
 
     def test_condizioni(self):
         stato = {"condizioni": []}
@@ -129,6 +133,46 @@ class TestMotoreRegole(unittest.TestCase):
 
         risultato = sorpresa_iniziativa_basic_fantasy(rng)
         self.assertIn(risultato["iniziativa"]["prima_mossa"], {"eroi", "nemici", "simultanea"})
+
+    def test_batteria_include_solo_esiti_opzionali_selezionati(self):
+        adventure = {"stato_dungeon": {"regole_aggiuntive": ["iniziativa_5e", "sorpresa_iniziativa"]}}
+        party = [{"nome": "Eroe", "destrezza": 14}]
+
+        esiti, testo = regole_sessione.esiti_batteria(adventure, party)
+
+        self.assertIn("iniziativa_5e", esiti)
+        self.assertIn("sorpresa_iniziativa", esiti)
+        self.assertIn("INIZIATIVA D&D 5e", testo)
+        self.assertIn("BASIC FANTASY", testo)
+
+    def test_comando_regola_richiede_opzione_abilitata(self):
+        adventure = {"stato_dungeon": {"regole_aggiuntive": []}}
+        with self.assertRaisesRegex(ValueError, "non è attiva"):
+            regole_sessione.esegui_comando(adventure, [], "/regola iniziativa", lambda _: {})
+
+    def test_comandi_regola_persistono_condizioni_e_riposi(self):
+        adventure = {"titolo": "Prova", "stato_dungeon": {"regole_aggiuntive": ["condizioni_5e", "riposo_5e"]}}
+        hero = {
+            "nome": "Eroe",
+            "classe": "Guerriero",
+            "livello": 2,
+            "pf_attuali": 5,
+            "pf_max": 20,
+            "costituzione": 14,
+        }
+
+        condition_result = regole_sessione.esegui_comando(
+            adventure, [hero], '/regola condizione "Eroe" prono', lambda _: {"dado_vita": 8}
+        )
+        self.assertIn("prono", condition_result)
+        self.assertEqual(adventure["stato_dungeon"]["stato_regole_deterministiche"]["condizioni"]["Eroe"], ["prono"])
+
+        rest_result = regole_sessione.esegui_comando(
+            adventure, [hero], '/regola riposo breve "Eroe" 1', lambda _: {"dado_vita": 8}
+        )
+        self.assertIn("PF", rest_result)
+        self.assertGreater(hero["pf_attuali"], 5)
+        self.assertEqual(adventure["stato_dungeon"]["stato_regole_deterministiche"]["riposi"]["Eroe"]["dadi_vita"], 1)
 
 
 if __name__ == "__main__":

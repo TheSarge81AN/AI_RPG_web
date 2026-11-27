@@ -279,7 +279,7 @@ class StatoTiriSalvezzaMorte:
     ) -> EsitoTiro:
         """Esegue un tiro salvezza contro morte e aggiorna lo stato."""
 
-        if self.morto or self.rialzato:
+        if self.morto or self.rialzato or self.stabile:
             raise ValueError("Il personaggio non può effettuare altri tiri salvezza contro morte.")
 
         generatore = _rng(rng)
@@ -432,8 +432,12 @@ def riposo_lungo(personaggio: Mapping[str, Any]) -> tuple[dict[str, Any], EsitoT
     aggiornato["pf"] = pf_massimi
     aggiornato["dadi_vita"] = dadi_vita + dadi_recuperati
 
-    if "slot_incantesimo" in aggiornato:
+    if "slot_incantesimo_massimi" in aggiornato:
+        aggiornato["slot_incantesimo"] = dict(aggiornato["slot_incantesimo_massimi"])
+    elif "slot_incantesimo" in aggiornato:
         aggiornato["slot_incantesimo"] = dict(aggiornato["slot_incantesimo"])
+    if "slot_incantesimo_usati" in aggiornato:
+        aggiornato["slot_incantesimo_usati"] = {}
 
     esito = EsitoTiro(
         tipo="riposo_lungo_5e",
