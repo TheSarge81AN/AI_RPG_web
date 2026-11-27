@@ -17,12 +17,9 @@ import shutil
 import wave
 import zlib
 import hashlib
-import shlex
-from dataclasses import asdict
 from datetime import datetime
 from typing import Optional
 
-import motore_regole
 import regole_aggiuntive
 import regole_sessione
 from google import genai
@@ -1231,167 +1228,7 @@ def genera_batteria_party(eroi_party, avventura):
 
 
 def esegui_comando_regola(avventura, eroi_party, comando):
-    try:
-        parti = shlex.split(comando)
-    except ValueError as exc:
-        raise ValueError(f"Sintassi /regola non valida: {exc}") from exc
-    if len(parti) < 2 or parti[1].lower() in ("help", "aiuto"):
-        return (
-            "Regole deterministiche (solo se attive per questa avventura):\n"
-            "/regola iniziativa | sorpresa | ladro <percentuale>\n"
-            "/regola attacco <bonus> <CA> [vantaggio|svantaggio]\n"
-            "/regola danno <NdM[+/-K]> [tipo] [resistenze=a,b] [immunita=a,b] [vulnerabilita=a,b]\n"
-            "/regola salvezza|prova <modificatore> <CD> [vantaggio|svantaggio]\n"
-            "/regola morte \"Nome PG\" | condizione \"Nome PG\" <condizione>\n"
-            "/regola condizione rimuovi \"Nome PG\" <condizione>\n"
-            "/regola riposo breve \"Nome PG\" <dadi vita> | riposo lungo \"Nome PG\""
-        )
-
-    avventura.setdefault("stato_dungeon", {})
-    stato = avventura["stato_dungeon"].setdefault("stato_regole_deterministiche", {})
-    regole_attive = set(regole_aggiuntive_avventura(avventura))
-    azione = parti[1].lower()
-    regola_richiesta = {
-        "iniziativa": "iniziativa_5e",
-        "attacco": "attacco_danno_5e",
-        "danno": "attacco_danno_5e",
-        "salvezza": "salvezze_abilita_5e",
-        "prova": "salvezze_abilita_5e",
-        "morte": "morte_5e",
-        "condizione": "condizioni_5e",
-        "riposo": "riposo_5e",
-        "sorpresa": "sorpresa_iniziativa",
-        "ladro": "abilita_ladro",
-    }.get(azione)
-    if not regola_richiesta or regola_richiesta not in regole_attive:
-        raise ValueError("La regola richiesta non è attiva in questa avventura.")
-
-    if azione == "iniziativa":
-        if len(parti) != 2:
-            raise ValueError("Uso: /regola iniziativa")
-        risultati = motore_regole.iniziativa_5e([
-            {"nome": eroe["nome"], "iniziativa": modificatore_5e(eroe.get("destrezza", 10))}
-            for eroe in eroi_party
-        ])
-        return "Iniziativa D&D 5e (d20 + modificatore DES):\n" + "\n".join(
-            f"{indice}. {esito['nome']}: {esito['tiro']} {esito['modificatore']:+d} = {esito['totale']}"
-            for indice, esito in enumerate(risultati, start=1)
-        )
-    if azione == "sorpresa":
-        if len(parti) != 2:
-            raise ValueError("Uso: /regola sorpresa")
-        esito = motore_regole.sorpresa_iniziativa_basic_fantasy()
-        sorpresa = esito["sorpresa"]
-        iniziativa = esito["iniziativa"]
-        return (
-            f"Sorpresa 1d6: eroi {sorpresa['eroi']} ({'sorpresi' if sorpresa['eroi_sorpresi'] else 'pronti'}), "
-            f"nemici {sorpresa['nemici']} ({'sorpresi' if sorpresa['nemici_sorpresi'] else 'pronti'}). "
-            f"Iniziativa 1d6: eroi {iniziativa['eroi']}, nemici {iniziativa['nemici']}; "
-            f"agiscono prima: {iniziativa['prima_mossa']}."
-        )
-    if azione == "ladro":
-        if len(parti) != 3:
-            raise ValueError("Uso: /regola ladro <percentuale>")
-        esito = motore_regole.abilita_ladro_basic_fantasy(int(parti[2]))
-        return f"Abilità del Ladro: {esito.dettaglio} {'Successo' if esito.successo else 'Fallimento'}."
-    if azione in ("attacco", "salvezza", "prova"):
-        if len(parti) not in (4, 5):
-            raise ValueError(f"Uso: /regola {azione} <modificatore> <CA/CD> [vantaggio|svantaggio]")
-        modificatore, soglia = int(parti[2]), int(parti[3])
-        vantaggio = parti[4].lower() if len(parti) == 5 else "normale"
-        if azione == "attacco":
-            esito = motore_regole.attacco_5e(modificatore, soglia, vantaggio)
-        elif azione == "salvezza":
-            esito = motore_regole.salvezza_5e(modificatore, soglia, vantaggio)
-        else:
-            esito = motore_regole.prova_abilita_5e(modificatore, soglia, vantaggio)
-        return f"{esito.dettaglio} {'Successo' if esito.successo else 'Fallimento'}."
-    if azione == "danno":
-        if len(parti) < 3:
-            raise ValueError("Uso: /regola danno <NdM[+/-K]> [tipo] [resistenze=a,b] [immunita=a,b] [vulnerabilita=a,b]")
-        tipo = "fisico"
-        modificatori = {}
-        for elemento in parti[3:]:
-            if "=" not in elemento and tipo == "fisico":
-                tipo = elemento
-                continue
-            chiave, valore = elemento.split("=", 1)
-            if chiave not in ("resistenze", "immunita", "vulnerabilita"):
-                raise ValueError(f"Categoria di danno non valida: {chiave}")
-            modificatori[chiave] = tuple(filtro for filtro in valore.split(",") if filtro)
-        esito = motore_regole.danno_5e(
-            parti[2], tipo,
-            resistenze=modificatori.get("resistenze", ()),
-            immunita=modificatori.get("immunita", ()),
-            vulnerabilita=modificatori.get("vulnerabilita", ()),
-        )
-        return esito.dettaglio
-    if azione == "condizione":
-        rimuovi = len(parti) > 2 and parti[2].lower() == "rimuovi"
-        nome_indice = 3 if rimuovi else 2
-        if len(parti) != nome_indice + 2:
-            raise ValueError("Uso: /regola condizione [rimuovi] \"Nome PG\" <condizione>")
-        nome, condizione = parti[nome_indice], parti[nome_indice + 1]
-        if not any(eroe["nome"].casefold() == nome.casefold() for eroe in eroi_party):
-            raise ValueError("Personaggio non trovato nel party.")
-        condizioni = stato.setdefault("condizioni", {})
-        attuale = {"condizioni": condizioni.get(nome, [])}
-        aggiornato = (
-            motore_regole.rimuovi_condizione(attuale, condizione)
-            if rimuovi else motore_regole.applica_condizione(attuale, condizione)
-        )
-        condizioni[nome] = aggiornato["condizioni"]
-        return f"Condizioni di {nome}: {', '.join(aggiornato['condizioni']) or 'nessuna'}."
-    if azione == "morte":
-        if len(parti) != 3:
-            raise ValueError("Uso: /regola morte \"Nome PG\"")
-        nome = parti[2]
-        eroe = next((p for p in eroi_party if p["nome"].casefold() == nome.casefold()), None)
-        if eroe is None:
-            raise ValueError("Personaggio non trovato nel party.")
-        if int(eroe.get("pf_attuali", 0)) > 0:
-            raise ValueError("I tiri salvezza contro morte si effettuano solo a 0 PF.")
-        stati_morte = stato.setdefault("tiri_salvezza_morte", {})
-        dati = stati_morte.get(eroe["nome"], {})
-        tiro_morte = motore_regole.StatoTiriSalvezzaMorte(**dati)
-        esito = tiro_morte.tiro_salvezza_morte()
-        stati_morte[eroe["nome"]] = asdict(tiro_morte)
-        if tiro_morte.rialzato:
-            eroe["pf_attuali"] = 1
-        if tiro_morte.morto:
-            eroe["deceduto"] = True
-            eroe["avventura_morte"] = avventura.get("titolo", "Avventura corrente")
-        return f"{eroe['nome']}: {esito.dettaglio} (successi {tiro_morte.successi}/3, fallimenti {tiro_morte.fallimenti}/3)."
-    if azione == "riposo":
-        if len(parti) not in (4, 5) or parti[2].lower() not in ("breve", "lungo"):
-            raise ValueError("Uso: /regola riposo breve \"Nome PG\" <dadi vita> | riposo lungo \"Nome PG\"")
-        tipo_riposo = parti[2].lower()
-        nome = parti[3]
-        eroe = next((p for p in eroi_party if p["nome"].casefold() == nome.casefold()), None)
-        if eroe is None:
-            raise ValueError("Personaggio non trovato nel party.")
-        stato_riposi = stato.setdefault("riposi", {})
-        riposo = stato_riposi.setdefault(eroe["nome"], {"dadi_vita": max(1, int(eroe.get("livello", 1)))})
-        personaggio_5e = {
-            "pf": int(eroe.get("pf_attuali", 0)),
-            "pf_massimi": int(eroe.get("pf_max", 1)),
-            "dadi_vita": int(riposo["dadi_vita"]),
-            "dadi_per_livello": f"1d{trova_dati_classe(eroe['classe']).get('dado_vita', 8)}",
-            "modificatore_costituzione": modificatore_5e(eroe.get("costituzione", 10)),
-            "livello": int(eroe.get("livello", 1)),
-        }
-        if tipo_riposo == "breve":
-            if len(parti) != 5:
-                raise ValueError("Specifica quanti dadi vita spendere nel riposo breve.")
-            aggiornato, esito = motore_regole.riposo_breve(personaggio_5e, int(parti[4]))
-        else:
-            if len(parti) != 4:
-                raise ValueError("Il riposo lungo non accetta un numero di dadi vita.")
-            aggiornato, esito = motore_regole.riposo_lungo(personaggio_5e)
-        eroe["pf_attuali"] = aggiornato["pf"]
-        riposo["dadi_vita"] = aggiornato["dadi_vita"]
-        return f"{eroe['nome']}: {esito.dettaglio} PF {eroe['pf_attuali']}/{eroe['pf_max']}; dadi vita disponibili {riposo['dadi_vita']}."
-    raise ValueError("Sottocomando /regola non riconosciuto.")
+    return regole_sessione.esegui_comando(avventura, eroi_party, comando, trova_dati_classe)
 
 
 def ottieni_ip_locale():
@@ -1675,7 +1512,10 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         f"{blocco_regole_dadi}"
         f"{blocco_regole_aggiuntive}"
         "3. Risolvi le azioni di tutti i membri del party nel round (sia che agiscano individualmente sia come azione di gruppo). "
-        "4. A 0 PF un personaggio muore. Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! 1 MO recuperata = 1 PE. Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
+        + ("4. Con morte_5e attiva, a 0 PF non dichiarare il PG morto: "
+           "attendi l’esito autorevole dei tiri salvezza contro morte. "
+           if "morte_5e" in selezionate else "4. A 0 PF un personaggio muore. ")
+        + "Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! 1 MO recuperata = 1 PE. Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
         "5. Quando compaiono mostri o creature, rispetta il tiro [Reazione Mostri 2d6]: con esito incerto, neutrale o amichevole NON attaccano a testa bassa ma valutano il gruppo, parlano o accettano tributi/cibo. Con perdite gravi, valuta il [Morale Mostri 2d6]. "
         "6. Chiudi SEMPRE ogni messaggio con una riga vuota, poi TUTTI i riquadri aggiornati del party (una riga per ogni personaggio) e infine la domanda:\n"
         f"{blocco_riquadri}\nCosa fate?"
