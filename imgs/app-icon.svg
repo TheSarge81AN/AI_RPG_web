@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#17130f"/>
-  <image href="/imgs/DnD.webp" width="512" height="512" preserveAspectRatio="xMidYMid meet"/>
+  <rect width="512" height="512" fill="#9c1c20"/>
+  <path d="M256 64 414 155v202l-158 91-158-91V155z" fill="#17130f" stroke="#d5ad55" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M256 72v180m0 0 150-87m-150 87 150 87m-150-87-150 87m150-87-150-87m150 87v180" fill="none" stroke="#d5ad55" stroke-width="8" stroke-linejoin="round"/>
+  <text x="256" y="291" fill="#efe6cf" font-family="system-ui, sans-serif" font-size="108" font-weight="800" text-anchor="middle">20</text>
 </svg>
