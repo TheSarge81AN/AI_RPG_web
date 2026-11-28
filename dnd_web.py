@@ -733,7 +733,19 @@ class WebHandler(BaseHTTPRequestHandler):
             if not self.require_admin():
                 return
             try:
-                json_response(self, 200, {"users": AUTH_STORE.list_users(), "api_key": api_key_status()})
+                with LOCK:
+                    rows = DB.conn.execute("""
+                        SELECT a.id, a.titolo,
+                            (SELECT m.timestamp FROM messaggi_storia m
+                             WHERE m.avventura_id = a.id ORDER BY m.id DESC LIMIT 1) AS ultimo_messaggio
+                        FROM avventure a ORDER BY a.id
+                    """).fetchall()
+                    adventures = [
+                        {"id": row["id"], "titolo": row["titolo"],
+                         "ultimo_messaggio": str(row["ultimo_messaggio"]) if row["ultimo_messaggio"] is not None else None}
+                        for row in rows
+                    ]
+                json_response(self, 200, {"users": AUTH_STORE.list_users(), "api_key": api_key_status(), "adventures": adventures})
             except (OSError, ValueError) as exc:
                 json_response(self, 500, {"error": str(exc)})
             return
@@ -746,9 +758,10 @@ class WebHandler(BaseHTTPRequestHandler):
                 characters = safe_characters()
             owned_names = AUTH_STORE.character_names(user["id"])
             owned_name_keys = {name.casefold() for name in owned_names}
+            online_adventures = AUTH_STORE.online_adventure_ids()
             visible_character_keys = set(owned_name_keys)
             for adventure in adventures.values():
-                if AUTH_STORE.is_member(user["id"], adventure["id"]):
+                if adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"]):
                     visible_character_keys.update(
                         name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
                     )
@@ -760,6 +773,8 @@ class WebHandler(BaseHTTPRequestHandler):
             key = api_key_active()
             adventure_data = []
             for adventure in adventures.values():
+                if adventure["id"] not in online_adventures:
+                    continue
                 view = adventure_view(adventure)
                 view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
                 view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
@@ -827,6 +842,15 @@ class WebHandler(BaseHTTPRequestHandler):
                 json_response(self, 200, {"ok": True}, {"Set-Cookie": self.session_cookie()})
                 return
 
+            if path == "/api/presence":
+                if self.require_auth() is None:
+                    return
+                if not AUTH_STORE.update_presence(self.session_token()):
+                    json_response(self, 401, {"error": "Accedi per continuare."})
+                    return
+                json_response(self, 200, {"ok": True})
+                return
+
             if path.startswith("/api/admin/"):
                 if not self.require_admin():
                     return
@@ -843,6 +867,20 @@ class WebHandler(BaseHTTPRequestHandler):
                         json_response(self, 400, {"error": "Operazione utenti non valida."})
                         return
                     json_response(self, 200, {"ok": True, "users": AUTH_STORE.list_users()})
+                    return
+                if path == "/api/admin/delete-adventure":
+                    adventure_id = str(data.get("adventure_id", "")).strip()
+                    if not adventure_id:
+                        json_response(self, 400, {"error": "Seleziona un'avventura."})
+                        return
+                    with adventure_lock_for(adventure_id):
+                        with LOCK:
+                            if not DB.conn.execute("SELECT 1 FROM avventure WHERE id = ?", (adventure_id,)).fetchone():
+                                json_response(self, 404, {"error": "Avventura non trovata."})
+                                return
+                            DB.elimina_avventura(adventure_id)
+                            AUTH_STORE.remove_adventure(adventure_id)
+                    json_response(self, 200, {"ok": True})
                     return
                 if path == "/api/admin/cleanup-adventures":
                     adventure_ids = list(safe_adventures())
@@ -1076,6 +1114,9 @@ class WebHandler(BaseHTTPRequestHandler):
                         return
                     if AUTH_STORE.is_member(user["id"], adventure_id):
                         json_response(self, 409, {"error": "Sei già parte di questa avventura."})
+                        return
+                    if not AUTH_STORE.is_adventure_owner_online(adventure_id):
+                        json_response(self, 409, {"error": "Il creatore dell'avventura non è online. Riprova quando sarà collegato."})
                         return
                     if not AUTH_STORE.owns_character(user["id"], character_name):
                         json_response(self, 403, {"error": "Puoi unirti solo con un tuo personaggio."})
@@ -1589,8 +1630,9 @@ PAGE = r"""<!doctype html>
     </section>
     <section class="panel">
       <h2>Manutenzione avventure</h2>
-      <p class="muted">Elimina tutte le avventure dal database, comprese quelle iniziali o prive di proprietario.</p>
-      <button id="cleanupAdventuresBtn" class="danger" type="button">Pulisci tutte le avventure</button>
+      <p class="muted">Gestisci tutte le avventure, anche quelle iniziali, senza proprietario o con creatore offline. Le date sono quelle registrate dal database.</p>
+      <div id="adminAdventures" aria-label="Avventure da gestire"></div>
+      <button id="cleanupAdventuresBtn" class="danger" type="button" style="margin-top:12px">Pulisci tutte le avventure</button>
       <p id="cleanupAdventuresMessage" class="admin-key-status" role="status"></p>
     </section>
     <section class="panel">
@@ -1880,6 +1922,16 @@ async function api(url, data, trackDatabaseActivity = Boolean(data)) {
   }
 }
 
+let authenticated = false;
+let presenceInFlight = false;
+
+async function updatePresence() {
+  if (!authenticated || presenceInFlight) return;
+  presenceInFlight = true;
+  try { await api('/api/presence', {}, false); }
+  finally { presenceInFlight = false; }
+}
+
 let refreshing = false;
 let renderedAdventureId = null;
 let renderedStorySnapshot = '';
@@ -1888,6 +1940,7 @@ let storyPageIndex = 0;
 const STORY_PAGE_LINE_LIMIT = 60;
 
 function showLogin(message = '') {
+  authenticated = false;
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
@@ -1903,6 +1956,8 @@ function showLogin(message = '') {
 }
 
 async function showGame(user) {
+  authenticated = true;
+  await updatePresence();
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
@@ -1981,7 +2036,9 @@ function openRules() {
 
 async function loadAdmin() {
   const list = document.getElementById('adminUsers');
+  const adventures = document.getElementById('adminAdventures');
   list.textContent = 'Caricamento account...';
+  adventures.textContent = 'Caricamento avventure...';
   document.getElementById('adminApiKeyStatus').textContent = 'Caricamento stato chiave API...';
   setDatabaseActivity(true);
   try {
@@ -2029,11 +2086,45 @@ async function loadAdmin() {
       }
     }
     list.append(rows);
+    adventures.replaceChildren();
+    if (!result.adventures.length) adventures.textContent = 'Nessuna avventura presente.';
+    for (const adventure of result.adventures) {
+      const row = document.createElement('div');
+      row.className = 'admin-user-row';
+      const details = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = adventure.titolo;
+      const date = document.createElement('div');
+      date.className = 'muted';
+      date.textContent = adventure.ultimo_messaggio
+        ? `Ultimo messaggio: ${adventure.ultimo_messaggio}` : 'Nessun messaggio registrato';
+      details.append(title, date);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'danger';
+      remove.textContent = 'Elimina';
+      remove.setAttribute('aria-label', `Elimina avventura ${adventure.titolo}`);
+      remove.onclick = async () => {
+        if (!confirm(`Eliminare definitivamente l'avventura "${adventure.titolo}" e la sua cronaca?`)) return;
+        remove.disabled = true;
+        try {
+          await api('/api/admin/delete-adventure', {adventure_id:adventure.id});
+          document.getElementById('cleanupAdventuresMessage').textContent = `Avventura "${adventure.titolo}" eliminata.`;
+          await loadAdmin();
+        } catch(e) {
+          document.getElementById('cleanupAdventuresMessage').textContent = e.message;
+          remove.disabled = false;
+        }
+      };
+      row.append(details, remove);
+      adventures.append(row);
+    }
     const key = result.api_key;
     document.getElementById('adminApiKeyStatus').textContent = key.configured
       ? `Configurata (${key.source}): ${key.masked}` : 'Nessuna chiave Gemini configurata.';
   } catch(e) {
     list.replaceChildren();
+    adventures.textContent = `Impossibile caricare le avventure: ${e.message}`;
     document.getElementById('adminApiKeyMessage').textContent = e.message;
   } finally {
     setDatabaseActivity(false);
@@ -2075,7 +2166,7 @@ document.getElementById('cleanupAdventuresBtn').onclick = async () => {
   try {
     const result = await api('/api/admin/cleanup-adventures', {});
     message.textContent = `Eliminate ${result.deleted} avventure.`;
-    await refresh();
+    await loadAdmin();
   } catch(e) { message.textContent = e.message; }
   finally { button.disabled = false; }
 };
@@ -2228,6 +2319,12 @@ async function refresh(force = false) {
 
   const list = document.getElementById('adventureList');
   list.innerHTML = '';
+  if (!state.adventures.length) {
+    list.textContent = 'Nessuna avventura con creatore online.';
+    list.className = 'muted';
+  } else {
+    list.className = '';
+  }
   state.adventures.forEach(a => {
     const wrap = document.createElement('div');
     wrap.className = 'adv-wrap';
@@ -2370,7 +2467,10 @@ document.getElementById('joinSubmit').onclick = async event => {
     document.getElementById('joinDialog').close();
     selectAdventure(joiningAdventureId);
     await refresh();
-  } catch(e) { alert(e.message); }
+  } catch(e) {
+    alert(e.message);
+    try { await refresh(); } catch(refreshError) { reportPollingError(refreshError); }
+  }
   finally { button.disabled = false; }
 };
 
@@ -2749,14 +2849,29 @@ async function initialize() {
   } catch(e) { showLogin(e.message); }
 }
 
+function reportPollingError(error) {
+  if (error.message === 'Accedi per continuare.') showLogin('La sessione è scaduta. Accedi di nuovo.');
+  else {
+    console.error('Aggiornamento della sessione non riuscito:', error);
+    document.getElementById('status').textContent = error.message;
+  }
+}
+
 initialize();
 window.setInterval(async () => {
   try { await refresh(); }
-  catch(e) {
-    if (e.message === 'Accedi per continuare.') showLogin('La sessione è scaduta. Accedi di nuovo.');
-    else document.getElementById('status').textContent = e.message;
-  }
+  catch(e) { reportPollingError(e); }
 }, 2500);
+window.setInterval(async () => {
+  try { await updatePresence(); }
+  catch(e) { reportPollingError(e); }
+}, 10000);
+document.addEventListener('visibilitychange', async () => {
+  if (!document.hidden && authenticated) {
+    try { await updatePresence(); await refresh(); }
+    catch(e) { reportPollingError(e); }
+  }
+});
 </script>
 </body>
 </html>

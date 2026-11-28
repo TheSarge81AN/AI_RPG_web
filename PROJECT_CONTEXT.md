@@ -44,7 +44,7 @@ La pagina usa API HTTP JSON e riusa funzioni di `dnd-fork.py` per personaggi, av
 - catalogo modulare `regole_aggiuntive.py` con opzioni selezionabili per avventura, whitelist API e istruzioni al DM per sorpresa/iniziativa e abilità percentuali del Ladro; le selezioni sono conservate nello stato dungeon JSON;
 - personaggi associati all'account che li crea, eliminabili dall'interfaccia; l'eliminazione li rimuove dai party delle avventure ma è bloccata se il personaggio è l'ultimo membro di un'avventura;
 - i personaggi morti sono persistiti e mostrati nel Cimitero degli Eroi con il titolo dell'avventura in cui sono caduti; non sono ammessi ad azioni di gioco, nuove avventure o join; risultati dei comandi slash esposti nel drawer condiviso con l'inventario;
-- elenco delle avventure condivise e join con un personaggio proprio;
+- elenco e join delle sole avventure con creatore online, verificato anche dal server al join; la presenza usa `web_sessions.last_seen_at` e un heartbeat ogni 10 secondi con timeout di 90 secondi, indipendente dal polling della cronaca; le avventure senza proprietario non vengono elencate;
 - azioni e risposte Gemini salvate nel database configurato e visualizzate dagli altri partecipanti tramite polling ogni 2,5 secondi;
 - azioni concorrenti serializzate per singola avventura per preservare l'ordine del transcript;
 - eliminazione consentita solo al creatore dell'avventura;
