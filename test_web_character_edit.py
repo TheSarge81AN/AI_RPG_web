@@ -81,6 +81,12 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		mage_values = mage_data['values']
 		status, _, _ = request('/api/adventure/character-edit', owner_cookie, {**mage_base, 'operation': 'save', 'baseline': mage_values, 'changes': {'incantesimi_memorizzati': ['Incantesimo inesistente']}})
 		assert status == 400
+		status, _, _ = request('/api/adventure/character-edit', owner_cookie, {**mage_base, 'operation': 'save', 'baseline': mage_values, 'changes': {'incantesimi_appresi': ['Cura Ferite Leggere']}})
+		assert status == 400
+		status, _, _ = request('/api/adventure/character-edit', owner_cookie, {**mage_base, 'operation': 'save', 'baseline': mage_values, 'changes': {'incantesimi_appresi': ['Scudo'], 'incantesimi_memorizzati': ['Scudo']}})
+		assert status == 200 and web.DB.carica_tutti_personaggi()['Morgana']['incantesimi_appresi'] == ['Scudo']
+		_, mage_data, _ = request('/api/adventure/character-edit', owner_cookie, {**mage_base, 'operation': 'load'})
+		mage_values = mage_data['values']
 		status, _, _ = request('/api/adventure/character-edit', owner_cookie, {**mage_base, 'operation': 'save', 'baseline': mage_values, 'changes': {'slot_usati': {}}})
 		assert status == 200 and web.DB.carica_tutti_personaggi()['Morgana']['slot_usati'] == {}
 		current_adventure = web.DB.carica_tutte_avventure()['edit-test']

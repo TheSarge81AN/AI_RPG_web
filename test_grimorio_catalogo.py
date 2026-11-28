@@ -8,8 +8,10 @@ import dnd_fork as game
 
 class TestGrimorioCatalogo(unittest.TestCase):
 	def test_catalogo_filtra_tipo_e_cerchi_accessibili(self):
-		mage = {'nome': 'Elara', 'classe': 'Mago', 'livello': 3}
-		divine = {'nome': 'Kael', 'classe': 'Druido', 'livello': 4}
+		mage = {'nome': 'Elara', 'classe': 'Mago', 'livello': 3,
+				'incantesimi_appresi': ['Sonno', 'Invisibilita', 'Palla di Fuoco']}
+		divine = {'nome': 'Kael', 'classe': 'Druido', 'livello': 4,
+				'incantesimi_appresi': ['Benedizione', 'Cura Malattie']}
 		mage_spells = game.incantesimi_disponibili_per_eroe(mage)
 		divine_spells = game.incantesimi_disponibili_per_eroe(divine)
 		self.assertIn('Invisibilita', mage_spells)

@@ -310,6 +310,13 @@ class DnDDatabase:
                     modulo_testo TEXT DEFAULT ''
                 );
 
+                CREATE TABLE IF NOT EXISTS incantesimi_appresi (
+                    personaggio_id INTEGER NOT NULL,
+                    nome TEXT NOT NULL,
+                    PRIMARY KEY (personaggio_id, nome),
+                    FOREIGN KEY (personaggio_id) REFERENCES personaggi(id) ON DELETE CASCADE
+                );
+
                 CREATE TABLE IF NOT EXISTS messaggi_storia (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     avventura_id TEXT NOT NULL,
@@ -346,6 +353,19 @@ class DnDDatabase:
                 self.conn.execute("UPDATE personaggi SET deceduto = 1 WHERE pf_attuali <= 0")
             if "avventura_morte" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN avventura_morte TEXT NOT NULL DEFAULT ''")
+            if "appresi_inizializzati" not in cols_pg:
+                self.conn.execute("ALTER TABLE personaggi ADD COLUMN appresi_inizializzati INTEGER NOT NULL DEFAULT 0")
+            for row in self.conn.execute("SELECT id, classe, livello, incantesimi_json FROM personaggi WHERE appresi_inizializzati = 0").fetchall():
+                equip = [item["oggetto"] for item in self.conn.execute(
+                    "SELECT oggetto FROM inventario WHERE personaggio_id = ? ORDER BY id", (row["id"],)
+                ).fetchall()]
+                inc_data = json.loads(row["incantesimi_json"] or "{}")
+                hero = {"classe": row["classe"], "livello": row["livello"], "equip": equip,
+                        "incantesimi_memorizzati": inc_data.get("memorizzati", [])}
+                appresi = incantesimi_iniziali(hero)
+                self.conn.executemany("INSERT OR IGNORE INTO incantesimi_appresi (personaggio_id, nome) VALUES (?, ?)",
+                                      [(row["id"], nome) for nome in appresi])
+                self.conn.execute("UPDATE personaggi SET appresi_inizializzati = 1 WHERE id = ?", (row["id"],))
 
     def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False):
         sincronizza_statistiche_becmi(eroe)
@@ -394,6 +414,10 @@ class DnDDatabase:
                 ))
                 pg_id = cur.lastrowid
 
+            self.conn.execute("DELETE FROM incantesimi_appresi WHERE personaggio_id = ?", (pg_id,))
+            self.conn.executemany("INSERT INTO incantesimi_appresi (personaggio_id, nome) VALUES (?, ?)",
+                                  [(pg_id, nome) for nome in eroe["incantesimi_appresi"]])
+            self.conn.execute("UPDATE personaggi SET appresi_inizializzati = 1 WHERE id = ?", (pg_id,))
             self.conn.execute("DELETE FROM inventario WHERE personaggio_id = ?", (pg_id,))
             equip_list = eroe.get("equip", [])
             if equip_list:
@@ -423,6 +447,9 @@ class DnDDatabase:
                 inc_data = {}
             pg["incantesimi_memorizzati"] = inc_data.get("memorizzati", [])
             pg["slot_usati"] = inc_data.get("usati", {})
+            pg["incantesimi_appresi"] = [item["nome"] for item in self.conn.execute(
+                "SELECT nome FROM incantesimi_appresi WHERE personaggio_id = ? ORDER BY nome", (pg["id"],)
+            ).fetchall()]
             sincronizza_statistiche_becmi(pg)
             personaggi[pg["nome"]] = pg
         return personaggi
@@ -854,6 +881,8 @@ def sincronizza_statistiche_becmi(eroe):
             eroe["incantesimi_memorizzati"] = ["Cura Ferite Leggere"]
         elif c == "druido":
             eroe["incantesimi_memorizzati"] = ["Purificare Cibo e Acqua"]
+    if "incantesimi_appresi" not in eroe:
+        eroe["incantesimi_appresi"] = incantesimi_iniziali(eroe)
 
 
 def verifica_passaggio_livello(eroe):
@@ -1483,6 +1512,8 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
             else f"{eroe['classe']} Livello {eroe['livello']}"
         )
         prep_spells = eroe.get("incantesimi_memorizzati", [])
+        available_spells = incantesimi_disponibili_per_eroe(eroe)
+        prep_spells = [spell for spell in prep_spells if spell in available_spells]
         spell_slots = slot_incantesimi_per_cerchio(
             eroe["classe"], eroe["livello"], eroe.get("immortale", False)
         )
@@ -3550,11 +3581,31 @@ def comprimi_memoria(db: DnDDatabase, avventura: dict, api_key: str, system_prom
     print(riassunto)
 
 
+def incantesimi_iniziali(eroe: dict) -> list[str]:
+    classe = eroe.get("classe", "").casefold()
+    if classe in ("mago", "elfo"):
+        nomi = []
+        for oggetto in eroe.get("equip", []):
+            match = re.fullmatch(r"\s*Libro Incantesimi\s*\(([^()]*)\)\s*", oggetto, re.IGNORECASE)
+            if match:
+                nomi.extend(nome.strip() for nome in match.group(1).split(","))
+        tipo = "arcano"
+    elif classe in ("chierico", "druido", "paladino"):
+        nomi = eroe.get("incantesimi_memorizzati", [])
+        tipo = "divino"
+    else:
+        return []
+    catalogo = {nome.casefold(): nome for nome, dati in INCANTESIMI_DATABASE.items() if dati["tipo"] == tipo}
+    return list(dict.fromkeys(catalogo[nome.casefold()] for nome in nomi if nome.casefold() in catalogo))
+
+
 def incantesimi_disponibili_per_eroe(eroe: dict) -> list[str]:
     slots = slot_incantesimi_per_cerchio(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
     tipo = "arcano" if eroe["classe"].lower() in ("mago", "elfo") else "divino"
-    return [nome for nome, dati in INCANTESIMI_DATABASE.items()
-            if dati["tipo"] == tipo and dati["cerchio"] in slots]
+    appresi = eroe.get("incantesimi_appresi", [])
+    return [nome for nome in appresi if nome in INCANTESIMI_DATABASE
+            and INCANTESIMI_DATABASE[nome]["tipo"] == tipo
+            and INCANTESIMI_DATABASE[nome]["cerchio"] in slots]
 
 
 def slot_liberi_per_preparazione(eroe: dict, cerchio: int) -> int:
@@ -3590,19 +3641,20 @@ def mostra_grimorio_e_incantesimi(eroe: dict):
             info = INCANTESIMI_DATABASE.get(inc, {})
             c = info.get("cerchio", 1)
             desc = info.get("desc", "")
-            print(f"  {VERDE}[{idx}]{RESET} {GRASSETTO}{inc}{RESET} ({c}° Cerchio) — {DIM}{desc}{RESET}")
+            avviso = " [NON APPRESO: correggere prima del lancio]" if inc not in eroe.get("incantesimi_appresi", []) else ""
+            print(f"  {VERDE}[{idx}]{RESET} {GRASSETTO}{inc}{RESET} ({c}° Cerchio) — {DIM}{desc}{RESET}{avviso}")
     else:
         print(f"  {DIM}Nessun incantesimo preparato.{RESET}")
 
     disponibili = incantesimi_disponibili_per_eroe(eroe)
-    print(f"\n{GIALLO}Catalogo compatibile con classe e livello:{RESET}")
+    print(f"\n{GIALLO}Incantesimi appresi e preparabili per classe e livello:{RESET}")
     if disponibili:
         for nome in disponibili:
             info = INCANTESIMI_DATABASE[nome]
             print(f"  {nome} ({info['cerchio']}° Cerchio) — {info['desc']}")
     else:
-        print("  Nessun incantesimo nel catalogo per i cerchi disponibili.")
-    print("Il catalogo comprende anche incantesimi già preparati; prepararne altri richiede uno slot libero.")
+        print("  Nessun incantesimo appreso per i cerchi disponibili.")
+    print("La preparazione richiede uno slot libero.")
 
 
 def memorizza_incantesimo_eroe(db, eroe: dict):
@@ -3668,6 +3720,9 @@ def gestisci_comando_lancia(db, eroi_party, avventura, azione):
             inc_scelto = prep[int(scelta) - 1]
 
     if not inc_scelto:
+        return None
+    if inc_scelto not in incantesimi_disponibili_per_eroe(eroe):
+        print(f"{ROSSO}Incantesimo non appreso o non disponibile per il personaggio; lancio annullato.{RESET}")
         return None
 
     cerchio = INCANTESIMI_DATABASE.get(inc_scelto, {}).get("cerchio", 1)

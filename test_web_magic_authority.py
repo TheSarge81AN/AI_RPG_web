@@ -50,8 +50,11 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 			assert 'Dardo Incantato' in output and 'Sonno' in output, output
 			assert 'Palla di Fuoco' not in output and 'Cura Ferite Leggere' not in output, output
 			assert 'liberi per preparazione: 0' in output, output
+			assert 'Scudo' not in output and 'Luce' in output, output
 		output = post('/api/action', {'adventure_id': adventure['id'], 'action': '/grimorio Kael'})['output']
-		assert 'Cura Ferite Leggere' in output and 'Dardo Incantato' not in output, output
+		assert 'Purificare Cibo e Acqua' in output and 'Cura Ferite Leggere' not in output and 'Dardo Incantato' not in output, output
+		catalog = post('/api/action', {'adventure_id': adventure['id'], 'action': '/catalogo Elara'})['output']
+		assert 'Scudo' in catalog and 'Palla di Fuoco' in catalog and 'Cura Ferite Leggere' not in catalog, catalog
 		output = post('/api/action', {'adventure_id': adventure['id'], 'action': '/magia Dorian'})['output']
 		assert 'non ha ancora slot' in output, output
 		full = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
@@ -99,8 +102,17 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		assert 'Nessuno slot libero' in used['output'], used
 		elara['slot_usati'] = {}
 		web.DB.salva_personaggio(elara)
-		invalid = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Cura Ferite Leggere'})
-		assert 'non disponibile' in invalid['output'], invalid
+		invalid = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Scudo'})
+		assert 'non appreso' in invalid['output'], invalid
+		elara['incantesimi_memorizzati'] = ['Scudo']
+		web.DB.salva_personaggio(elara)
+		grimorio = post('/api/action', {'adventure_id': adventure['id'], 'action': '/grimorio Elara'})['output']
+		assert 'NON APPRESO' in grimorio, grimorio
+		blocked = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /lancia Scudo'})
+		assert 'non è appreso' in blocked['output'], blocked
+		assert len(gemini_calls) == initial_calls + 1
+		elara['incantesimi_memorizzati'] = []
+		web.DB.salva_personaggio(elara)
 		prepared = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
 		assert 'ha preparato Sonno' in prepared['output'], prepared
 		assert web.DB.carica_tutti_personaggi()['Elara']['incantesimi_memorizzati'] == ['Sonno']

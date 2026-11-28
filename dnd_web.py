@@ -178,7 +178,7 @@ def character_view(character):
 EDITABLE_CHARACTER_FIELDS = (
     "livello", "allineamento", "forza", "intelligenza", "saggezza", "destrezza",
     "costituzione", "carisma", "pf_attuali", "pf_max", "ca", "mo", "pe",
-    "deceduto", "equip", "incantesimi_memorizzati", "slot_usati",
+    "deceduto", "equip", "incantesimi_appresi", "incantesimi_memorizzati", "slot_usati",
 )
 
 
@@ -207,7 +207,7 @@ def validate_character_edit(hero, changes, adventure):
         elif field == "deceduto":
             if type(value) is not bool:
                 raise ValueError("Stato di morte non valido.")
-        elif field in ("equip", "incantesimi_memorizzati"):
+        elif field in ("equip", "incantesimi_appresi", "incantesimi_memorizzati"):
             if (not isinstance(value, list) or len(value) > 200 or
                     any(not isinstance(item, str) or not item.strip() or len(item) > 200 for item in value)):
                 raise ValueError(f"Elenco non valido per {field}.")
@@ -229,13 +229,25 @@ def validate_character_edit(hero, changes, adventure):
     if "slot_usati" in changes or "livello" in changes:
         if any(count > slots.get(int(circle), 0) for circle, count in result["slot_usati"].items()):
             raise ValueError("Gli slot usati superano quelli disponibili per classe e livello.")
-    if "incantesimi_memorizzati" in changes or "livello" in changes:
+    if "incantesimi_appresi" in changes:
+        classe = result["classe"].lower()
+        tipo_appreso = "arcano" if classe in ("mago", "elfo") else "divino" if classe in ("chierico", "druido", "paladino") else None
+        learned = result["incantesimi_appresi"]
+        if len(set(learned)) != len(learned):
+            raise ValueError("Gli incantesimi appresi non possono contenere duplicati.")
+        for spell in learned:
+            info = game.INCANTESIMI_DATABASE.get(spell)
+            if not info or info["tipo"] != tipo_appreso:
+                raise ValueError(f"Incantesimo non valido per la classe: {spell}.")
+    if "incantesimi_memorizzati" in changes or "livello" in changes or "incantesimi_appresi" in changes:
         tipo = "arcano" if result["classe"].lower() in ("mago", "elfo") else "divino"
         counts = {}
         for spell in result["incantesimi_memorizzati"]:
             info = game.INCANTESIMI_DATABASE.get(spell)
             if not info or info["tipo"] != tipo or info["cerchio"] not in slots:
                 raise ValueError(f"Incantesimo non disponibile per questo personaggio: {spell}.")
+            if spell not in result["incantesimi_appresi"]:
+                raise ValueError(f"Incantesimo preparato ma non appreso: {spell}. Correggi entrambi gli elenchi.")
             circle = info["cerchio"]
             counts[circle] = counts.get(circle, 0) + 1
             if counts[circle] > slots[circle]:
@@ -346,6 +358,8 @@ def resolve_web_spell_cast(action, party, actor_name):
         return True, message, ""
 
     spell = matches[0]
+    if spell not in game.incantesimi_disponibili_per_eroe(actor):
+        return True, f"L'incantesimo {spell} non è appreso o non è disponibile per questo personaggio; lancio annullato.", ""
     spell_data = game.INCANTESIMI_DATABASE.get(spell)
     if not spell_data:
         return True, f"L'incantesimo {spell} non ha dati validi nel catalogo; lancio annullato.", ""
@@ -504,7 +518,8 @@ def execute_slash(adventure, party, action, actor_name=None):
                 "\n\nComandi web per il DM:\n"
                 "  /dm <messaggio>   Domanda o correzione fuori gioco, anche su più righe.\n"
                 "  /info <messaggio> Alias di /dm.\n"
-                "  /magia [personaggio] o /grimorio [personaggio]   Slot, preparati e catalogo compatibile.\n"
+                "  /magia [personaggio] o /grimorio [personaggio]   Slot, preparati e incantesimi appresi.\n"
+                "  /catalogo [personaggio]   Catalogo generale della classe, anche non appreso.\n"
                 "  Nome: /memorizza <incantesimo>   Prepara un incantesimo con uno slot libero."
             )
         return True, text
@@ -518,6 +533,21 @@ def execute_slash(adventure, party, action, actor_name=None):
         else:
             text, _ = capture_console(lambda: game.mostra_inventario_party(eroi))
         return True, text
+
+    if lower == "/catalogo" or lower.startswith("/catalogo "):
+        name = stripped[len("/catalogo"):].strip() or actor_name or ""
+        selected = next((hero for hero in eroi if hero["nome"].casefold() == name.casefold()), None)
+        if selected is None:
+            return True, f"Personaggio non trovato: {name}."
+        classe = selected["classe"].casefold()
+        tipo = "arcano" if classe in ("mago", "elfo") else "divino" if classe in ("chierico", "druido", "paladino") else None
+        if tipo is None:
+            return True, f"{selected['nome']} non ha un catalogo di incantesimi per la sua classe."
+        lines = [f"Catalogo generale {tipo} (non indica gli incantesimi appresi):"]
+        lines.extend(f"  {nome} ({info['cerchio']}° cerchio) — {info['desc']}"
+                     for nome, info in game.INCANTESIMI_DATABASE.items() if info["tipo"] == tipo)
+        lines.append("Il creatore può aggiornare gli incantesimi appresi con la matita nel pannello Partita.")
+        return True, "\n".join(lines)
 
     magic_commands = ("/magia", "/incantesimi", "/grimorio", "/spells")
     magic_command = next((command for command in magic_commands if lower == command or lower.startswith(command + " ")), None)
@@ -555,13 +585,13 @@ def execute_slash(adventure, party, action, actor_name=None):
             return True, "Personaggio non trovato nel party."
         query = stripped[len("/memorizza"):].strip()
         if not query:
-            return True, f"Uso: {selected['nome']}: /memorizza <nome incantesimo>. Consulta /magia {selected['nome']} per il catalogo."
+            return True, f"Uso: {selected['nome']}: /memorizza <nome incantesimo>. Consulta /magia {selected['nome']} per gli incantesimi appresi."
         available = game.incantesimi_disponibili_per_eroe(selected)
         matches = [name for name in available if name.casefold() == query.casefold()]
         if not matches:
             matches = [name for name in available if query.casefold() in name.casefold()]
         if len(matches) != 1:
-            return True, "Incantesimo non disponibile o non univoco. Consulta il catalogo con /magia."
+            return True, "Incantesimo non appreso, non disponibile o non univoco. Consulta /magia."
         spell = matches[0]
         circle = game.INCANTESIMI_DATABASE[spell]["cerchio"]
         if not game.slot_liberi_per_preparazione(selected, circle):
@@ -2071,7 +2101,7 @@ PAGE = r"""<!doctype html>
           <ul>
             <li>Il pulsante Comandi apre l'elenco dei comandi web e inserisce quello scelto nella casella di testo. Invia un comando per volta: i risultati si aprono nel pannello inferiore.</li>
             <li>Per una domanda o una correzione fuori gioco usa <code>/dm</code> o <code>/info</code> seguito dal messaggio, anche su più righe. La risposta è condivisa nella cronaca e non viene consumato un turno.</li>
-            <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; l'icona della magia o <code>/magia</code> mostra slot, incantesimi preparati e catalogo compatibile. Usa <code>Nome: /memorizza &lt;incantesimo&gt;</code> per preparare un incantesimo con uno slot libero.</li>
+            <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; l'icona della magia o <code>/magia</code> mostra slot, incantesimi preparati e appresi compatibili. Usa <code>Nome: /memorizza &lt;incantesimo&gt;</code> per prepararne uno con uno slot libero. Il creatore gestisce gli incantesimi appresi nell'editor del party.</li>
             <li>Il bottino comune in oro viene diviso dal motore tra i membri vivi del party; il resto va al capo spedizione (il primo eroe dell'avventura, se vivo) e ogni MO assegnata conferisce un PE. Gli oggetti vengono registrati solo quando il DM ne indica il destinatario. Controlla il risultato nella cronaca; se manca, chiedi chiarimenti o usa la matita del creatore.</li>
             <li><code>/lancia &lt;incantesimo&gt;</code> verifica preparazione e slot prima del lancio. <code>/riposo lungo</code> applica una notte al party; <code>/riposo breve</code> gestisce la pausa BECMI. Con riposo 5e usa <code>/regola riposo breve "Nome PG" &lt;dadi vita&gt;</code>.</li>
             <li>Il DM può segnalare un riposo completato; controlla che il risultato del motore compaia nella cronaca. Se manca, usa il comando esplicito. I riposi non vengono applicati retroattivamente.</li>
@@ -2235,7 +2265,8 @@ const WEB_COMMANDS = [
   {label:'/zaino [nome|party]', value:'/zaino ', description:'Alias di /inventario.'},
   {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra grimorio e slot.'},
   {label:'/incantesimi', value:'/incantesimi', spellCommand:true, description:'Mostra grimorio e slot (comando per Chierici).'},
-  {label:'/grimorio', value:'/grimorio', description:'Mostra slot, incantesimi preparati e catalogo compatibile.'},
+  {label:'/grimorio', value:'/grimorio', description:'Mostra slot, incantesimi preparati e appresi compatibili.'},
+  {label:'/catalogo [personaggio]', value:'/catalogo ', description:'Mostra il catalogo generale della classe, anche per incantesimi non appresi.'},
   {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara un incantesimo con uno slot libero; specifica il personaggio con “Nome: /memorizza …”.'},
   {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia solo un incantesimo preparato con slot disponibile; specifica il personaggio con “Nome: /lancia …”.'},
   {label:'/riposo', value:'/riposo', description:'Mostra come scegliere il tipo di riposo.'},
@@ -3023,6 +3054,7 @@ const EDIT_CHARACTER_FIELDS = [
   ['pf_attuali', 'PF attuali', 'number'], ['pf_max', 'PF massimi', 'number'],
   ['ca', 'Classe armatura', 'number'], ['mo', 'Monete oro', 'number'], ['pe', 'Esperienza', 'number'],
   ['deceduto', 'Stato', 'death'], ['equip', 'Inventario (una voce per riga)', 'list'],
+  ['incantesimi_appresi', 'Incantesimi o preghiere appresi (uno per riga)', 'list'],
   ['incantesimi_memorizzati', 'Incantesimi preparati (uno per riga)', 'list'],
   ['slot_usati', 'Slot usati (JSON, es. {"1": 1})', 'json']
 ];
