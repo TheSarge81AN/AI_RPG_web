@@ -342,7 +342,7 @@ def create_web_export(kind, adventure, party):
     return "schede_personaggi.zip", "application/zip", archive_buffer.getvalue()
 
 
-def execute_slash(adventure, party, action):
+def execute_slash(adventure, party, action, actor_name=None):
     stripped = action.strip()
     lower = stripped.lower()
     eroi = party
@@ -399,7 +399,9 @@ def execute_slash(adventure, party, action):
 
     if lower.startswith("/torcia"):
         subcmd = stripped[len("/torcia"):].strip()
-        text, _ = capture_console(lambda: game.gestisci_comando_torcia(DB, eroi, adventure, subcmd))
+        text, _ = capture_console(
+            lambda: game.gestisci_comando_torcia(DB, eroi, adventure, subcmd, actor_name=actor_name)
+        )
         return True, text
 
     if lower.startswith("/ambiente"):
@@ -534,7 +536,7 @@ def perform_action(adventure_id, action, user):
             slash, slash_output = False, ""
         else:
             with LOCK:
-                slash, slash_output = execute_slash(adventure, party, action)
+                slash, slash_output = execute_slash(adventure, party, action, actor_name=character_name)
                 if slash:
                     for hero in party:
                         DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
@@ -577,11 +579,9 @@ def perform_action(adventure_id, action, user):
             DB.aggiungi_messaggio(adventure_id, "user", action)
             DB.salva_metadati_avventura(adventure)
 
-        pdf_path = adventure.get("modulo_pdf") if adventure.get("modulo_pdf") and not adventure.get("modulo_testo") else None
         response = game.chiama_gemini(
             adventure["storia"], key,
             game.costruisci_system_prompt(party, adventure),
-            pdf_path=pdf_path,
             desc_attesa="sta valutando la scena",
         )
         response = game.applica_decisioni_resurrezione_dm(response, party, adventure)
@@ -1131,11 +1131,9 @@ class WebHandler(BaseHTTPRequestHandler):
                         batch["testo"] for batch in game.genera_batteria_party(party, adventure)
                     )
                 adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
-                pdf_path = module_pdf if module_pdf and not module_text and os.path.isfile(module_pdf) else None
                 response = game.chiama_gemini(
                     adventure["storia"], key,
                     game.costruisci_system_prompt(party, adventure),
-                    pdf_path=pdf_path,
                     desc_attesa="sta generando la scena iniziale",
                 )
                 adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
@@ -1259,16 +1257,12 @@ PAGE = r"""<!doctype html>
     .login-palette-control { justify-content:center; margin-top:22px; }
     .login-palette-control label { color:var(--label); font-size:13px; }
     .login-palette-control select { border-color:var(--panel-border); }
-    #busyIndicator[hidden] { display:none; }
-    .busy-indicator { display:inline-flex; align-items:center; font-size:21px; line-height:1; }
-    .busy-indicator[aria-hidden="false"] { animation: hourglass-turn 1.2s ease-in-out infinite; }
-    @keyframes hourglass-turn { 50% { transform:rotate(180deg); } }
     #databaseSavingIndicator[hidden] { display:none; }
-    .database-saving-indicator { position:fixed; z-index:40; left:18px; bottom:18px; display:grid; place-items:center; width:44px; height:44px; padding:8px; color:var(--red); background:var(--paper); border:2px solid var(--gold); border-radius:14px; box-shadow:var(--card-shadow); }
+    .database-saving-indicator { display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; width:24px; height:24px; color:var(--status); }
     .database-saving-indicator[aria-hidden="false"] { animation: database-saving-pulse 1s ease-in-out infinite alternate; }
-    .database-saving-indicator svg { width:24px; height:24px; }
+    .database-saving-indicator svg { width:22px; height:22px; }
     @keyframes database-saving-pulse { to { transform:scale(1.12); } }
-    @media (prefers-reduced-motion: reduce) { .busy-indicator[aria-hidden="false"], .database-saving-indicator[aria-hidden="false"] { animation:none; } }
+    @media (prefers-reduced-motion: reduce) { .database-saving-indicator[aria-hidden="false"] { animation:none; } }
     main { flex:1; min-height:0; height:auto; display:grid; grid-template-columns:292px minmax(0, 1fr); }
     aside, section { min-height:0; }
     aside { background:var(--paper); border-right:1px solid var(--line); overflow:auto; padding:16px; }
@@ -1424,7 +1418,7 @@ PAGE = r"""<!doctype html>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span></div>
-  <div class="header-actions"><span id="busyIndicator" class="busy-indicator" role="status" aria-label="Elaborazione in corso" aria-hidden="true" title="Elaborazione in corso" hidden>⌛</span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+  <div class="header-actions"><span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
@@ -1652,13 +1646,10 @@ PAGE = r"""<!doctype html>
     </div>
   </main>
 </section>
-<span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span>
-
 <script>
 let state = null;
 let activeId = null;
 let activeDiaryAdventureId = null;
-let processingOperations = 0;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
 
@@ -1710,13 +1701,6 @@ try {
 document.querySelectorAll('.palette-select').forEach(select => {
   select.addEventListener('change', () => applyPalette(select.value));
 });
-
-function setProcessing(active) {
-  processingOperations = Math.max(0, processingOperations + (active ? 1 : -1));
-  const indicator = document.getElementById('busyIndicator');
-  indicator.hidden = processingOperations === 0;
-  indicator.setAttribute('aria-hidden', String(indicator.hidden));
-}
 
 function setDatabaseActivity(active) {
   databaseActivityOperations = Math.max(0, databaseActivityOperations + (active ? 1 : -1));
@@ -2632,7 +2616,6 @@ document.getElementById('createAdv').onclick = async (event) => {
   if (!party.length) { alert('Seleziona almeno un personaggio.'); return; }
   const send = document.getElementById('sendBtn');
   send.disabled = true;
-  setProcessing(true);
   try {
     const result = await api('/api/adventure',{
       titolo:document.getElementById('advTitle').value,
@@ -2645,7 +2628,7 @@ document.getElementById('createAdv').onclick = async (event) => {
     document.getElementById('adventureDialog').close();
     await refresh();
   } catch(e) { alert(e.message); }
-  finally { send.disabled = false; setProcessing(false); }
+  finally { send.disabled = false; }
 };
 
 document.getElementById('sendBtn').onclick = sendAction;
@@ -2692,7 +2675,6 @@ async function sendAction() {
   if (!action) return;
   const send = document.getElementById('sendBtn');
   send.disabled = true;
-  setProcessing(true);
   document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
   try {
     if (isExportCommand(action)) {
@@ -2716,7 +2698,6 @@ async function sendAction() {
     document.getElementById('output').textContent = e.message;
   } finally {
     send.disabled = false;
-    setProcessing(false);
   }
 }
 

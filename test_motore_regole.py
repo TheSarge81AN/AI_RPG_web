@@ -272,6 +272,109 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertIn("stabilizzato", result)
         self.assertTrue(adventure["stato_dungeon"]["stato_regole_deterministiche"]["tiri_salvezza_morte"]["Eroe"]["stabile"])
 
+    def test_dm_prompt_includes_hidden_module_text_as_private_reference(self):
+        module_path = Path(__file__).with_name("dnd-fork.py")
+        spec = importlib.util.spec_from_file_location("dnd_cli_module_prompt_test", module_path)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        hero = cli.normalizza_personaggio_json("Eroe", {})[1]
+        secret = "porta segreta a est della sala"
+
+        prompt = cli.costruisci_system_prompt([hero], {
+            "modulo_pdf": "Convento.pdf",
+            "modulo_testo": f"APPUNTO RISERVATO: {secret}.",
+        })
+
+        self.assertIn(secret, prompt)
+        self.assertIn("<riferimento_modulo_riservato>", prompt)
+        self.assertIn("RIFERIMENTO RISERVATO AL DM", prompt)
+        self.assertIn("rivela il segreto solo dopo un esito riuscito", prompt)
+        self.assertNotIn("| Torce:", prompt)
+        with patch.object(cli, "estrai_testo_pdf", return_value="Nota breve: porta segreta."):
+            short_text, pdf_data = cli.prepara_contenuto_modulo("modulo.pdf")
+        self.assertEqual(short_text, "Nota breve: porta segreta.")
+        self.assertIsNone(pdf_data)
+        with patch.object(cli, "chiama_gemini", return_value="") as map_call:
+            cli.genera_mappa_ascii(
+                {"storia": [], "titolo": "Test", "modulo_testo": secret}, "", [hero]
+            )
+        map_request = map_call.call_args[0][0][0]["parts"][0]["text"]
+        self.assertNotIn(secret, map_request)
+
+    def test_cli_torch_consumption_changes_one_character_once(self):
+        module_path = Path(__file__).with_name("dnd-fork.py")
+        spec = importlib.util.spec_from_file_location("dnd_cli_torch_test", module_path)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+
+        class Database:
+            def salva_personaggio(self, hero):
+                pass
+
+            def salva_metadati_avventura(self, adventure):
+                pass
+
+        heroes = [
+            {"nome": name, "equip": ["6 Torce"]}
+            for name in ("Elara", "Dorian", "Kael")
+        ]
+        adventure = {"stato_dungeon": {"torcia_turni": 0, "torcia_attiva": False}}
+        with patch("builtins.print"):
+            cli.gestisci_comando_torcia(Database(), heroes, adventure, "on")
+            cli.gestisci_comando_torcia(Database(), heroes, adventure, "on")
+        self.assertEqual(heroes[0]["equip"], ["5 Torce"])
+        self.assertEqual(heroes[1]["equip"], ["6 Torce"])
+        self.assertEqual(heroes[2]["equip"], ["6 Torce"])
+
+        adventure["stato_dungeon"]["torcia_turni"] = 1
+        cli.aggiorna_tempo_e_torce(adventure, heroes)
+        self.assertEqual(heroes[0]["equip"], ["4 Torce"])
+        self.assertEqual(heroes[1]["equip"], ["6 Torce"])
+        self.assertEqual(heroes[2]["equip"], ["6 Torce"])
+
+        empty_adventure = {"stato_dungeon": {"torcia_turni": 0, "torcia_attiva": False}}
+        with patch("builtins.print"):
+            cli.gestisci_comando_torcia(
+                Database(), [{"nome": "Senza scorte", "equip": []}], empty_adventure, "on"
+            )
+        self.assertEqual(empty_adventure["stato_dungeon"]["torcia_turni"], 0)
+        self.assertFalse(empty_adventure["stato_dungeon"]["torcia_attiva"])
+
+    def test_cast_spell_consumes_slot_without_repreparing_it(self):
+        module_path = Path(__file__).with_name("dnd-fork.py")
+        spec = importlib.util.spec_from_file_location("dnd_cli_cast_test", module_path)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = cli.DnDDatabase(str(Path(temp_dir) / "spell-test.db"))
+            hero = cli.normalizza_personaggio_json("Elara", {"classe": "Mago"})[1]
+            self.assertEqual(hero["incantesimi_memorizzati"], ["Dardo Incantato"])
+            database.salva_personaggio(hero)
+            hero = database.carica_tutti_personaggi()["Elara"]
+
+            with patch("builtins.input", return_value=""), patch.object(cli, "suona"):
+                authorized_action = cli.gestisci_comando_lancia(
+                    database, [hero], {"storia": []}, "/lancia Dardo Incantato"
+                )
+
+            self.assertIn("[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE:", authorized_action)
+            hero = database.carica_tutti_personaggi()["Elara"]
+            self.assertEqual(hero["slot_usati"].get("1"), 1)
+            self.assertEqual(hero["incantesimi_memorizzati"], [])
+            with patch("builtins.print") as output:
+                cli.mostra_grimorio_e_incantesimi(hero)
+            self.assertIn("0/1 disponibili", " ".join(str(call) for call in output.call_args_list))
+            database.chiudi()
+
+    def test_cli_rejects_unverified_spellcasting_text(self):
+        module_path = Path(__file__).with_name("dnd-fork.py")
+        spec = importlib.util.spec_from_file_location("dnd_cli_unverified_cast_test", module_path)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        self.assertTrue(cli.is_unverified_spell_cast("Elara ha lanciato Dardo Incantato"))
+        self.assertTrue(cli.is_unverified_spell_cast("Elara lancia un incantesimo"))
+        self.assertFalse(cli.is_unverified_spell_cast("Elara cerca un incantesimo nel libro"))
+
     def test_cli_death_state_survives_database_reload(self):
         module_path = Path(__file__).with_name("dnd-fork.py")
         spec = importlib.util.spec_from_file_location("dnd_cli_rules_test", module_path)

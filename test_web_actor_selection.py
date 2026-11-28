@@ -18,10 +18,12 @@ import dnd_web as web
 web.AUTH_STORE.configure_admin('tester', 'Password-test-123')
 gemini_calls = []
 prompts = []
+pdf_paths = []
 authorize_resurrection = False
 def fake_gemini(history, *args, **kwargs):
 	gemini_calls.append(copy.deepcopy(history))
 	prompts.append(args[1])
+	pdf_paths.append(kwargs.get('pdf_path'))
 	response = '[Dorian | PF: 1/8 | CA: 3 | Torce: 5 | Razioni: 7 | Frecce: 0 | MO: 15 | PE: 0] La scena prosegue.'
 	if authorize_resurrection:
 		response = '[ESITO DM: RESURREZIONE|Dorian|1] ' + response
@@ -57,6 +59,10 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		)
 		assert invalid_decision == ''
 		assert dorian['deceduto'] is True and dorian['pf_attuali'] == 0, dorian
+		adventure_record = web.DB.carica_tutte_avventure()[adventure['id']]
+		adventure_record['modulo_pdf'] = 'modulo-prova.pdf'
+		adventure_record['modulo_testo'] = 'APPUNTO RISERVATO: porta segreta a est della sala.'
+		web.DB.salva_metadati_avventura(adventure_record)
 		action_calls_before = len(gemini_calls)
 		result = post('/api/action', {
 			'adventure_id': adventure['id'], 'action': 'Elara: esamino la porta.'
@@ -68,13 +74,22 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		assert 'decisione narrativa del DM' in prompts[-1], prompts[-1]
 		assert 'hai l\'ultima parola narrativa' in prompts[-1], prompts[-1]
 		assert 'Risolvi le azioni solo dei personaggi vivi e coscienti' in prompts[-1], prompts[-1]
+		assert 'porta segreta a est della sala' in prompts[-1], prompts[-1]
+		assert '<riferimento_modulo_riservato>' in prompts[-1], prompts[-1]
+		assert 'RIFERIMENTO RISERVATO AL DM' in prompts[-1], prompts[-1]
+		assert 'rivela il segreto solo dopo un esito riuscito' in prompts[-1], prompts[-1]
+		assert pdf_paths[-1] is None, pdf_paths[-1]
+		assert 'porta segreta a est della sala' not in ''.join(item['text'] for item in result['adventure']['storia']), result
 		dorian_after = web.DB.carica_tutti_personaggi()['Dorian']
 		assert dorian_after['deceduto'] is True and dorian_after['pf_attuali'] == 0, dorian_after
 		assert '[ESITO DM:' not in ''.join(item['text'] for item in result['adventure']['storia']), result
+		adventure_record['modulo_testo'] = ''
+		web.DB.salva_metadati_avventura(adventure_record)
 		authorize_resurrection = True
 		resurrection = post('/api/action', {
 			'adventure_id': adventure['id'], 'action': 'Elara: chiedo al DM il destino di Dorian.'
 		})
+		assert pdf_paths[-1] is None, pdf_paths[-1]
 		dorian_after = web.DB.carica_tutti_personaggi()['Dorian']
 		assert dorian_after['deceduto'] is False and dorian_after['pf_attuali'] == 1, dorian_after
 		assert dorian_after['avventura_morte'] == '', dorian_after
@@ -84,6 +99,26 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 			(adventure['id'],)
 		).fetchone()['testo']
 		assert '[ESITO DM:' not in latest_message, latest_message
+		assert '| Torce:' not in prompts[-1], prompts[-1]
+		for name in ('Dorian', 'Elara'):
+			hero = web.DB.carica_tutti_personaggi()[name]
+			hero['equip'] = [item for item in hero['equip'] if 'torc' not in item.casefold()] + ['6 Torce']
+			web.DB.salva_personaggio(hero)
+		adventure_record = web.DB.carica_tutte_avventure()[adventure['id']]
+		adventure_record['stato_dungeon']['torcia_turni'] = 0
+		adventure_record['stato_dungeon']['torcia_attiva'] = False
+		web.DB.salva_metadati_avventura(adventure_record)
+		torch_result = post('/api/action', {
+			'adventure_id': adventure['id'], 'action': 'Elara: /torcia on'
+		})
+		assert torch_result.get('slash') is True, torch_result
+		characters_after = web.DB.carica_tutti_personaggi()
+		assert '5 Torce' in characters_after['Elara']['equip'], characters_after['Elara']['equip']
+		assert '6 Torce' in characters_after['Dorian']['equip'], characters_after['Dorian']['equip']
+		post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /torcia on'})
+		characters_after = web.DB.carica_tutti_personaggi()
+		assert '5 Torce' in characters_after['Elara']['equip'], characters_after['Elara']['equip']
+		assert '6 Torce' in characters_after['Dorian']['equip'], characters_after['Dorian']['equip']
 		user_id = web.AUTH_STORE.get_user(cookie.split('=', 1)[1])['id']
 		assert web.AUTH_STORE.member_character(user_id, adventure['id']) == 'Dorian'
 		_, thorin = web.game.normalizza_personaggio_json('Thorin', {})

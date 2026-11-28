@@ -89,7 +89,7 @@ L'interfaccia web sostituisce il menu e gli input della console per le operazion
 - pagina Cimitero degli Eroi con personaggi a 0 PF o contrassegnati come deceduti, indicazione dell'avventura in cui sono caduti, non selezionabili per nuove avventure o per unirsi a sessioni;
 - pagina informativa delle regole implementate, accessibile dal pulsante `?` accanto ad Amministrazione, con limiti dell'automazione, fonti e proposte di estensione; le opzioni indicano esplicitamente quali calcoli sono deterministici e quali restano al DM;
 - comando amministrativo per eliminare tutte le avventure, comprese quelle iniziali o senza proprietario, previa conferma;
-- scelta dei moduli in `moduli_pdf/`;
+- scelta dei moduli in `moduli_pdf/`; il contenuto testuale è fornito al DM come riferimento riservato per adjudicare ricerche e segreti, con istruzioni di rivelarlo solo dopo una scoperta valida; non viene passato al generatore di mappe;
 - invio delle azioni al DM;
 - consultazione della cronaca, automaticamente suddivisa in pagine da circa 60 righe quando è lunga;
 - icona dei dadi in fondo alle richieste di tiro del Master, con apertura in popup.
