@@ -84,5 +84,5 @@ class TestPersistenzaPF(unittest.TestCase):
         self.assertTrue(result['has_result'])
         self.assertEqual((result['calls'], result['blocks']), (3, 1))
         self.assertEqual(result['rest'], expected)
-        self.assertEqual(result['next'], expected,
-                         'Il riquadro narrativo del turno successivo ha riscritto i PF')
+        self.assertEqual(result['next'], [1, 8],
+                         'Il riquadro del DM deve prevalere nel turno narrativo successivo')

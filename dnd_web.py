@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -172,6 +173,78 @@ def character_view(character):
         "mo": character["mo"],
         "pe": character["pe"],
     }
+
+
+EDITABLE_CHARACTER_FIELDS = (
+    "livello", "allineamento", "forza", "intelligenza", "saggezza", "destrezza",
+    "costituzione", "carisma", "pf_attuali", "pf_max", "ca", "mo", "pe",
+    "deceduto", "equip", "incantesimi_memorizzati", "slot_usati",
+)
+
+
+def editable_character_view(hero):
+    return {field: hero[field] for field in EDITABLE_CHARACTER_FIELDS}
+
+
+def validate_character_edit(hero, changes, adventure):
+    if not isinstance(changes, dict) or not changes or set(changes) - set(EDITABLE_CHARACTER_FIELDS):
+        raise ValueError("Seleziona almeno un campo modificabile valido.")
+    result = dict(hero)
+    limits = {
+        "livello": (1, 36 if hero.get("immortale") else game.trova_dati_classe(hero["classe"])["max_liv"]),
+        "pf_attuali": (0, 1000000), "pf_max": (1, 1000000), "ca": (-100, 100),
+        "mo": (0, 1000000000), "pe": (0, 1000000000),
+        **{field: (1, 100) for field in ("forza", "intelligenza", "saggezza", "destrezza", "costituzione", "carisma")},
+    }
+    for field, value in changes.items():
+        if field in limits:
+            low, high = limits[field]
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f"Valore non valido per {field}: inserisci un intero tra {low} e {high}.")
+        elif field == "allineamento":
+            if value not in ("Legale", "Neutrale", "Caotico"):
+                raise ValueError("Allineamento non valido.")
+        elif field == "deceduto":
+            if type(value) is not bool:
+                raise ValueError("Stato di morte non valido.")
+        elif field in ("equip", "incantesimi_memorizzati"):
+            if (not isinstance(value, list) or len(value) > 200 or
+                    any(not isinstance(item, str) or not item.strip() or len(item) > 200 for item in value)):
+                raise ValueError(f"Elenco non valido per {field}.")
+            value = [item.strip() for item in value]
+        elif field == "slot_usati":
+            if not isinstance(value, dict) or any(
+                not isinstance(key, str) or key not in tuple(str(n) for n in range(1, 10)) or
+                type(count) is not int or count < 0 or count > 100 for key, count in value.items()
+            ):
+                raise ValueError("Slot usati non validi: indica un oggetto JSON con cerchi da 1 a 9 e conteggi interi non negativi.")
+        result[field] = value
+    if result["pf_attuali"] > result["pf_max"]:
+        raise ValueError("I PF attuali non possono superare i PF massimi.")
+    if result["deceduto"] and result["pf_attuali"] > 0:
+        raise ValueError("Un personaggio deceduto deve avere 0 PF.")
+    if not result["deceduto"] and result["pf_attuali"] == 0 and "morte_5e" not in regole_sessione.regole_attive(adventure):
+        raise ValueError("Senza tiri salvezza contro morte un personaggio a 0 PF è deceduto.")
+    slots = game.slot_incantesimi_per_cerchio(result["classe"], result["livello"], result.get("immortale", False))
+    if "slot_usati" in changes or "livello" in changes:
+        if any(count > slots.get(int(circle), 0) for circle, count in result["slot_usati"].items()):
+            raise ValueError("Gli slot usati superano quelli disponibili per classe e livello.")
+    if "incantesimi_memorizzati" in changes or "livello" in changes:
+        tipo = "arcano" if result["classe"].lower() in ("mago", "elfo") else "divino"
+        counts = {}
+        for spell in result["incantesimi_memorizzati"]:
+            info = game.INCANTESIMI_DATABASE.get(spell)
+            if not info or info["tipo"] != tipo or info["cerchio"] not in slots:
+                raise ValueError(f"Incantesimo non disponibile per questo personaggio: {spell}.")
+            circle = info["cerchio"]
+            counts[circle] = counts.get(circle, 0) + 1
+            if counts[circle] > slots[circle]:
+                raise ValueError(f"Troppi incantesimi preparati per il cerchio {circle}.")
+    if result["deceduto"] and not hero.get("deceduto"):
+        result["avventura_morte"] = adventure["titolo"]
+    elif not result["deceduto"]:
+        result["avventura_morte"] = ""
+    return result
 
 
 def adventure_view(adventure):
@@ -365,6 +438,59 @@ def create_web_export(kind, adventure, party):
     return "schede_personaggi.zip", "application/zip", archive_buffer.getvalue()
 
 
+REST_MARKER = re.compile(r"\[ESITO DM:\s*RIPOSO\b[^\]\r\n]*\]", re.IGNORECASE)
+REST_PROMPT = (
+    "\nRIPOSO NARRATIVO: se in questa risposta decidi che uno o più personaggi hanno COMPLETATO "
+    "una o più notti intere di riposo, aggiungi un solo marcatore interno "
+    "[ESITO DM: RIPOSO|NomeEsatto1,NomeEsatto2|N], con i soli personaggi che hanno completato "
+    "tutte le N notti (da 1 a 30). Non includere i deceduti. Non emetterlo per riposi previsti, "
+    "iniziati o interrotti, né per riposi già registrati nella cronaca o per narrare un comando /regola. "
+    "Il motore calcola guarigione e slot e rimuove il marcatore. Riporta nei riquadri i PF prima "
+    "del recupero: il motore li aggiornerà.\n"
+)
+
+
+def applica_riposo_lungo_web(adventure, heroes, nights=1):
+    if "riposo_5e" not in regole_sessione.regole_attive(adventure):
+        return game.applica_riposo_lungo_becmi(heroes, nights)
+    report = []
+    for _ in range(nights):
+        for hero in heroes:
+            if hero.get("deceduto"):
+                continue
+            report.append(regole_sessione.esegui_comando(
+                adventure, heroes, f"/regola riposo lungo {shlex.quote(hero['nome'])}",
+                game.trova_dati_classe, game.slot_incantesimi_per_cerchio,
+            ))
+            if hero["pf_attuali"] > 0:
+                adventure["stato_dungeon"]["stato_regole_deterministiche"].setdefault(
+                    "tiri_salvezza_morte", {}
+                ).pop(hero["nome"], None)
+    return report
+
+
+def applica_riposo_narrato(response, adventure, party, consentito=True):
+    markers = list(REST_MARKER.finditer(response))
+    if not markers:
+        return response
+    response = REST_MARKER.sub("", response).strip()
+    match = re.fullmatch(r"\[ESITO DM:\s*RIPOSO\|([^|\]\r\n]+)\|(\d+)\]", markers[0].group(), re.IGNORECASE)
+    names = [name.strip() for name in match.group(1).split(",")] if match else []
+    by_name = {hero["nome"].casefold(): hero for hero in party}
+    keys = [name.casefold() for name in names]
+    valid = (consentito and len(markers) == 1 and match and 1 <= int(match.group(2)) <= 30
+             and all(key in by_name and not by_name[key].get("deceduto") for key in keys)
+             and len(keys) == len(set(keys)))
+    if not valid:
+        return response + "\n\n[Il riposo non è stato applicato: esito del DM non valido o ambiguo. Usa /riposo lungo se necessario.]"
+    heroes = [by_name[key] for key in keys]
+    report = applica_riposo_lungo_web(adventure, heroes, int(match.group(2)))
+    for hero in heroes:
+        pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|\s*PF:\s*)-?\d+(\s*/\s*\d+)"
+        response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['pf_attuali']}{m.group(2)}", response, flags=re.IGNORECASE)
+    return response + "\n\n[Riposo completato - risultato del motore]\n" + "\n".join(report)
+
+
 def execute_slash(adventure, party, action, actor_name=None):
     stripped = action.strip()
     lower = stripped.lower()
@@ -442,9 +568,18 @@ def execute_slash(adventure, party, action, actor_name=None):
         text, _ = capture_console(lambda: game.gestisci_comando_modalita(DB, adventure, subcmd))
         return True, text
 
-    if lower.startswith("/riposo"):
-        text, _ = capture_console(lambda: game.gestisci_comando_riposo(DB, eroi, adventure))
-        return True, text
+    if lower == "/riposo" or lower.startswith("/riposo "):
+        tipo = lower[len("/riposo"):].strip()
+        if tipo not in ("breve", "lungo"):
+            return True, "Uso: /riposo breve oppure /riposo lungo (per il party)."
+        if "riposo_5e" in regole_sessione.regole_attive(adventure):
+            if tipo == "breve":
+                return True, 'Con riposo 5e usa /regola riposo breve "Nome PG" <dadi vita>.'
+            return True, "\n".join(applica_riposo_lungo_web(adventure, eroi))
+        text, narrato = capture_console(lambda: game.gestisci_comando_riposo(
+            DB, eroi, adventure, scelta="1" if tipo == "breve" else "2"
+        ))
+        return True, text + ("\n" + narrato if narrato else "")
 
     if lower in ("/scheda pdf", "/schedapdf"):
         text, _ = capture_console(lambda: print(game.esporta_scheda_pdf_a4(eroi[0])))
@@ -577,11 +712,26 @@ def perform_action(adventure_id, action, user):
                 slash, slash_output = execute_slash(adventure, party, action, actor_name=character_name)
                 if slash:
                     for hero in party:
+                        if not hero.get("deceduto") and hero["pf_attuali"] <= 0 and not death_saves_enabled:
+                            hero["avventura_morte"] = adventure["titolo"]
                         DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
                     DB.salva_metadati_avventura(adventure)
         rule_result = ""
         if slash and not is_rule_resolution:
             clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)
+            rest_command = action.strip().lower()
+            if rest_command == "/riposo lungo" or (
+                rest_command == "/riposo breve" and "riposo_5e" not in regole_sessione.regole_attive(adventure)
+            ):
+                request_text = f"[{character_name}] {action}"
+                rest_text = "[Riposo completato - risultato del motore]\n" + clean_output.strip()
+                adventure["storia"].extend([
+                    {"role": "user", "parts": [{"text": request_text}]},
+                    {"role": "model", "parts": [{"text": rest_text}]},
+                ])
+                with LOCK:
+                    DB.aggiungi_messaggio(adventure_id, "user", request_text)
+                    DB.aggiungi_messaggio(adventure_id, "model", rest_text)
             return 200, {"ok": True, "output": clean_output, "slash": True, "adventure": adventure_view(adventure)}
         if is_rule_resolution:
             rule_result = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output).strip()
@@ -621,11 +771,9 @@ def perform_action(adventure_id, action, user):
 
         response = game.chiama_gemini(
             adventure["storia"], key,
-            game.costruisci_system_prompt(party, adventure),
+            game.costruisci_system_prompt(party, adventure) + REST_PROMPT,
             desc_attesa="sta valutando la scena",
         )
-        response = game.applica_decisioni_resurrezione_dm(response, party, adventure)
-        adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
         previously_alive = {
             hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0
             for hero in party
@@ -633,9 +781,17 @@ def perform_action(adventure_id, action, user):
         # Nei turni /regola il DM narra, ma il motore è la fonte dello stato.
         if not is_rule_resolution:
             game.aggiorna_party_da_riquadro(party, response, adventure)
+        response = game.applica_decisioni_resurrezione_dm(
+            response, party, adventure, leggi_riquadri=not is_rule_resolution
+        )
         for hero in party:
-            if previously_alive[hero["nome"]] and (hero.get("deceduto") or hero["pf_attuali"] <= 0):
+            if hero["pf_attuali"] <= 0 and not death_saves_enabled and not hero.get("deceduto"):
+                hero["deceduto"] = True
                 hero["avventura_morte"] = adventure["titolo"]
+            elif previously_alive[hero["nome"]] and hero.get("deceduto"):
+                hero["avventura_morte"] = adventure["titolo"]
+        response = applica_riposo_narrato(response, adventure, party, consentito=not is_rule_resolution)
+        adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
         with LOCK:
             for hero in party:
                 DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
@@ -984,6 +1140,66 @@ class WebHandler(BaseHTTPRequestHandler):
                             return
                         notes = DB.carica_note_diario(adventure_id)
                 json_response(self, 200, {"ok": True, "notes": notes})
+                return
+
+            if path == "/api/adventure/character-edit":
+                adventure_id = str(data.get("adventure_id", "")).strip()
+                name = str(data.get("character", "")).strip()
+                operation = data.get("operation")
+                if operation not in ("load", "save") or not adventure_id or not name:
+                    json_response(self, 400, {"error": "Richiesta di modifica non valida."})
+                    return
+                if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+                    json_response(self, 403, {"error": "Solo il creatore può modificare i personaggi dell'avventura."})
+                    return
+                with LOCK:
+                    adventures = safe_adventures()
+                    affected_ids = {aid for aid, item in adventures.items() if any(
+                        member.casefold() == name.casefold() for member in (item.get("party") or [item.get("eroe", "")])
+                    )}
+                affected_ids.add(adventure_id)
+                with ExitStack() as locks:
+                    for aid in sorted(affected_ids):
+                        locks.enter_context(adventure_lock_for(aid))
+                    if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+                        json_response(self, 403, {"error": "Solo il creatore può modificare i personaggi dell'avventura."})
+                        return
+                    with LOCK:
+                        adventures = safe_adventures()
+                        adventure = adventures.get(adventure_id)
+                        if not adventure:
+                            json_response(self, 404, {"error": "Avventura non trovata."})
+                            return
+                        names = adventure.get("party") or [adventure.get("eroe", "")]
+                        canonical = next((item for item in names if item.casefold() == name.casefold()), None)
+                        hero = safe_characters().get(canonical) if canonical else None
+                        if hero is None:
+                            json_response(self, 404, {"error": "Personaggio non presente nel party."})
+                            return
+                        current_ids = {aid for aid, item in adventures.items() if any(
+                            member.casefold() == canonical.casefold() for member in (item.get("party") or [item.get("eroe", "")])
+                        )}
+                        if not current_ids.issubset(affected_ids):
+                            json_response(self, 409, {"error": "Il personaggio è stato assegnato a un'altra avventura. Riprova."})
+                            return
+                        current = editable_character_view(hero)
+                        if operation == "save":
+                            if data.get("baseline") != current:
+                                json_response(self, 409, {"error": "La scheda è cambiata nel frattempo. Chiudi e riaprila prima di salvare."})
+                                return
+                            changes = data.get("changes")
+                            updated = validate_character_edit(hero, changes, adventure)
+                            DB.salva_personaggio(updated, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(adventure))
+                            if any(field in changes for field in ("pf_attuali", "deceduto")):
+                                for aid in current_ids:
+                                    related = adventures[aid]
+                                    rules = related.setdefault("stato_dungeon", {}).setdefault("stato_regole_deterministiche", {})
+                                    rules.setdefault("tiri_salvezza_morte", {}).pop(hero["nome"], None)
+                                    DB.salva_metadati_avventura(related)
+                            fields = ", ".join(changes)
+                            DB.aggiungi_messaggio(adventure_id, "model", f"[Correzione del creatore: {hero['nome']} — campi aggiornati: {fields}.]")
+                            current = editable_character_view(updated)
+                json_response(self, 200, {"ok": True, "character": canonical, "values": current})
                 return
 
             if path == "/api/character/delete":
@@ -1351,6 +1567,13 @@ PAGE = r"""<!doctype html>
     #sidebarBackdrop { display:none; }
     .panel { background:var(--panel); border:1px solid var(--panel-border); border-radius:14px; padding:14px; margin-bottom:14px; box-shadow:var(--card-shadow); }
     .panel h2 { margin:0 0 12px; color:var(--red); font-size:15px; border-bottom:1px solid var(--panel-heading-border); padding-bottom:8px; letter-spacing:.01em; }
+    .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid var(--panel-heading-border); margin-bottom:12px; padding-bottom:8px; }
+    .panel-heading h2 { border:0; margin:0; padding:0; }
+    #editPartyBtn { width:32px; height:32px; padding:5px; }
+    #editPartyBtn[hidden] { display:none; }
+    #editPartyBtn svg { width:19px; height:19px; }
+    #editPartyDialog { width:min(600px,94vw); max-height:90vh; overflow:auto; }
+    #editPartyDialog textarea { min-height:70px; resize:vertical; }
     button, select, input, textarea { font:inherit; }
     button { border:1px solid var(--button-border); background:var(--button-bg); color:var(--button-text); border-radius:9px; padding:9px 13px; cursor:pointer; font-weight:600; transition:transform .15s ease,filter .15s ease,box-shadow .15s ease; }
     button:hover:not(:disabled) { filter:brightness(1.06); transform:translateY(-1px); box-shadow:0 4px 12px #0002; }
@@ -1506,7 +1729,7 @@ PAGE = r"""<!doctype html>
 <main>
   <aside id="sidebar">
     <div class="panel">
-      <h2>Partita</h2>
+      <div class="panel-heading"><h2>Partita</h2><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button></div>
       <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
       <button id="diaryBtn" class="secondary" type="button" style="width:100%;margin:0 0 8px" disabled>Gestisci diario</button>
       <div id="party"></div>
@@ -1562,6 +1785,17 @@ PAGE = r"""<!doctype html>
       <button value="cancel" class="secondary">Annulla</button>
       <button value="ok" id="createChar">Crea</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="editPartyDialog" aria-labelledby="editPartyTitle">
+  <form id="editPartyForm">
+    <h2 id="editPartyTitle">Modifica personaggi del party</h2>
+    <p class="muted">Solo il creatore può correggere i personaggi del party. Le modifiche sono condivise e valgono anche nelle altre avventure in cui sono presenti.</p>
+    <label for="editPartyCharacter">Personaggio</label><select id="editPartyCharacter" required></select>
+    <div id="editPartyFields"></div>
+    <p id="editPartyError" role="alert"></p>
+    <div style="display:flex;gap:8px;margin-top:14px"><button id="editPartyCancel" type="button" class="secondary">Chiudi</button><button id="editPartySave" type="submit" disabled>Salva correzioni</button></div>
   </form>
 </dialog>
 
@@ -1663,7 +1897,63 @@ PAGE = r"""<!doctype html>
   </header>
   <main class="rules-main">
     <div class="rules-content">
-      <p class="rules-lead">Questa guida riassume le regole e le automazioni configurate nel progetto. È un gioco di ruolo fantasy con meccaniche BECMI e opzioni ispirate allo SRD 5.2.1; non è affiliato né approvato dai titolari delle fonti. Le procedure sono adattamenti, non trascrizioni, e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
+      <p class="rules-lead">Questa guida riassume le funzionalità web, le regole e le automazioni del gioco. È un gioco di ruolo fantasy con meccaniche BECMI e opzioni ispirate allo SRD 5.2.1; non è affiliato né approvato dai titolari delle fonti. Le procedure sono adattamenti, non trascrizioni, e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
+      <h2>Sommario delle funzionalità</h2>
+      <div class="rules-grid">
+        <article class="panel rules-card">
+          <h2>Accesso e aspetto</h2>
+          <ul>
+            <li>Accedi con un account creato dall'amministratore; la sessione resta disponibile nel browser fino alla scadenza o all'uscita.</li>
+            <li>Scegli la palette Rosso, Foresta, Arcano o Notte dal login o dall'intestazione: la scelta viene conservata nel browser.</li>
+            <li>Su dispositivi mobili il pannello laterale è richiudibile. L'icona del database segnala le operazioni di caricamento o salvataggio in corso.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Personaggi e avventure</h2>
+          <ul>
+            <li>Crea i tuoi personaggi e consulta il loro riepilogo. Puoi eliminarli; l'ultimo personaggio di un'avventura non può essere eliminato finché esiste l'avventura.</li>
+            <li>Crea un'avventura scegliendo party, modalità di gioco, eventuale modulo PDF e regole opzionali. Il creatore può eliminarla.</li>
+            <li>Unisciti con un tuo personaggio a un'avventura esistente: sono visibili e accessibili per il join solo quelle il cui creatore è online.</li>
+            <li>Nel pannello Partita il creatore può usare la matita per correggere i personaggi del party, compresi PF, stato di morte, caratteristiche, inventario, incantesimi e slot. La scheda è condivisa anche con le altre avventure del personaggio.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Giocare insieme e consultare la cronaca</h2>
+          <ul>
+            <li>Invia le azioni al Dungeon Master AI; per controllare più personaggi propri scrivi una riga per ciascuno, ad esempio <code>Elara: esamino la porta</code>.</li>
+            <li>La cronaca è condivisa e si aggiorna automaticamente per i partecipanti; quando è lunga viene suddivisa in pagine.</li>
+            <li>Nella modalità interattiva il DM chiede i tiri dei giocatori; l'icona del dado apre il simulatore online in un popup. Nella modalità classica i tiri vengono gestiti automaticamente.</li>
+            <li>Il diario dell'avventura permette di aggiungere, consultare ed eliminare annotazioni condivise con il gruppo.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Comandi, inventario e magia</h2>
+          <ul>
+            <li>Il pulsante Comandi apre l'elenco dei comandi web e inserisce quello scelto nella casella di testo. Invia un comando per volta: i risultati si aprono nel pannello inferiore.</li>
+            <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; l'icona della magia o <code>/magia</code> mostra incantesimi e slot.</li>
+            <li><code>/lancia &lt;incantesimo&gt;</code> verifica preparazione e slot prima del lancio. <code>/riposo lungo</code> applica una notte al party; <code>/riposo breve</code> gestisce la pausa BECMI. Con riposo 5e usa <code>/regola riposo breve "Nome PG" &lt;dadi vita&gt;</code>.</li>
+            <li>Il DM può segnalare un riposo completato; controlla che il risultato del motore compaia nella cronaca. Se manca, usa il comando esplicito. I riposi non vengono applicati retroattivamente.</li>
+            <li><code>/torcia</code>, <code>/ambiente</code>, <code>/incontri</code> e <code>/modalita</code> gestiscono illuminazione, esplorazione e modalità; <code>/regola</code> mostra i comandi deterministici disponibili.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Morte, esportazioni e dati</h2>
+          <ul>
+            <li>Il Cimitero degli Eroi mostra i personaggi deceduti e l'avventura in cui sono caduti; non possono agire o partecipare a nuove sessioni. Con la regola opzionale dei tiri contro morte, 0 PF non indica automaticamente un decesso.</li>
+            <li>Il DM può decidere un ritorno in vita: il motore lo registra quando riceve un esito strutturato valido. Una correzione manuale è disponibile al creatore tramite la matita.</li>
+            <li>Scarica schede e mappe PDF, manuale dei comandi e cronaca; le schede di più personaggi vengono scaricate in un archivio ZIP.</li>
+            <li>Personaggi, avventure e cronaca sono salvati nel database configurato; il loro contenuto è condiviso secondo l'accesso all'avventura.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Amministrazione</h2>
+          <ul>
+            <li>La pagina Amministrazione è riservata all'amministratore: consente di gestire account e password e configurare la chiave API Gemini.</li>
+            <li>La manutenzione mostra tutte le avventure, anche quelle non visibili ai giocatori, e la data dell'ultimo messaggio; permette di eliminarle singolarmente o tutte insieme previa conferma.</li>
+          </ul>
+        </article>
+      </div>
+      <h2>Regole e automazioni nel dettaglio</h2>
       <div class="rules-grid">
         <article class="panel rules-card">
           <h2>Ambientazione delle regole e personaggi</h2>
@@ -1689,8 +1979,9 @@ PAGE = r"""<!doctype html>
           <ul>
             <li>Slot giornalieri calcolati per classe e livello; Mago/Elfo usano magia arcana, Chierico/Druido/Paladino magia divina.</li>
             <li>Il database contiene 36 incantesimi (cerchi 1–3); si possono preparare, lanciare e consumare slot. La tabella degli slot contempla cerchi più alti, ma il catalogo presente è limitato ai primi tre.</li>
-            <li>Le regole opzionali di riposo 5e sono semplificate: riposo breve con dadi vita; riposo lungo ripristina PF e slot e recupera fino a metà dei dadi vita, entro il livello.</li>
-            <li>Durante un accampamento in un luogo buio è previsto un controllo di imboscata notturna, con probabilità 1 su 1d8; il riposo in un ambiente illuminato è trattato come sicuro.</li>
+            <li>Il DM può registrare un riposo lungo completato nella narrazione; il motore applica i recuperi e li riporta nella cronaca. In alternativa usa /riposo lungo per il party o /riposo breve.</li>
+            <li>Le regole opzionali di riposo 5e sono semplificate: riposo breve con dadi vita tramite /regola riposo breve; riposo lungo ripristina PF e slot e recupera fino a metà dei dadi vita, entro il livello.</li>
+            <li>Con /riposo lungo BECMI, in un luogo buio è previsto un controllo di imboscata notturna, con probabilità 1 su 1d8; il riposo in un ambiente illuminato è trattato come sicuro. Per un riposo narrato la sicurezza è valutata dal DM.</li>
           </ul>
         </article>
         <article class="panel rules-card">
@@ -1802,6 +2093,9 @@ const WEB_COMMANDS = [
   {label:'/incantesimi', value:'/incantesimi', spellCommand:true, description:'Mostra grimorio e slot (comando per Chierici).'},
   {label:'/grimorio', value:'/grimorio', description:'Alias per visualizzare grimorio e slot.'},
   {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia solo un incantesimo preparato con slot disponibile; specifica il personaggio con “Nome: /lancia …”.'},
+  {label:'/riposo', value:'/riposo', description:'Mostra come scegliere il tipo di riposo.'},
+  {label:'/riposo lungo', value:'/riposo lungo', description:'Applica una notte di riposo al party.'},
+  {label:'/riposo breve', value:'/riposo breve', description:'Applica una pausa BECMI; per il riposo breve 5e usa /regola.'},
   {label:'/torcia [on|off|auto]', value:'/torcia ', description:'Gestisce torce; completa con on, off o auto.'},
   {label:'/ambiente [tipo]', value:'/ambiente ', description:'Imposta taverna, citta, dungeon o auto.'},
   {label:'/incontri [frequenza]', value:'/incontri ', description:'Usa raro, normale, frequente oppure off.'},
@@ -2502,6 +2796,7 @@ function renderActive(allowAutoScroll = true) {
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
   document.getElementById('diaryBtn').disabled = !adv;
+  document.getElementById('editPartyBtn').hidden = !adv?.can_delete;
   if (!adv) {
     title.textContent = 'Nessuna avventura selezionata';
     const placeholder = '<div class="message">Seleziona una sessione a cui partecipi o unisciti a una sessione disponibile.</div>';
@@ -2574,6 +2869,104 @@ function renderActive(allowAutoScroll = true) {
     button.onclick = () => showMagic(button.dataset.magicCharacter);
   });
 }
+
+const EDIT_CHARACTER_FIELDS = [
+  ['livello', 'Livello', 'number'], ['allineamento', 'Allineamento', 'alignment'],
+  ['forza', 'Forza', 'number'], ['intelligenza', 'Intelligenza', 'number'],
+  ['saggezza', 'Saggezza', 'number'], ['destrezza', 'Destrezza', 'number'],
+  ['costituzione', 'Costituzione', 'number'], ['carisma', 'Carisma', 'number'],
+  ['pf_attuali', 'PF attuali', 'number'], ['pf_max', 'PF massimi', 'number'],
+  ['ca', 'Classe armatura', 'number'], ['mo', 'Monete oro', 'number'], ['pe', 'Esperienza', 'number'],
+  ['deceduto', 'Stato', 'death'], ['equip', 'Inventario (una voce per riga)', 'list'],
+  ['incantesimi_memorizzati', 'Incantesimi preparati (uno per riga)', 'list'],
+  ['slot_usati', 'Slot usati (JSON, es. {"1": 1})', 'json']
+];
+let editPartyAdventureId = null;
+let editPartyBaseline = null;
+let editPartyLoadSequence = 0;
+
+async function loadEditableCharacter() {
+  const sequence = ++editPartyLoadSequence;
+  const button = document.getElementById('editPartySave');
+  const container = document.getElementById('editPartyFields');
+  const error = document.getElementById('editPartyError');
+  button.disabled = true;
+  editPartyBaseline = null;
+  container.replaceChildren();
+  error.textContent = '';
+  try {
+    const result = await api('/api/adventure/character-edit', {
+      operation:'load', adventure_id:editPartyAdventureId, character:document.getElementById('editPartyCharacter').value
+    }, false);
+    if (sequence !== editPartyLoadSequence || !document.getElementById('editPartyDialog').open) return;
+    editPartyBaseline = result.values;
+    EDIT_CHARACTER_FIELDS.forEach(([field, title, type]) => {
+      const label = document.createElement('label');
+      label.htmlFor = `edit-field-${field}`;
+      label.textContent = title;
+      const input = document.createElement(type === 'list' || type === 'json' ? 'textarea' : type === 'death' || type === 'alignment' ? 'select' : 'input');
+      input.id = label.htmlFor;
+      if (type === 'number') { input.type = 'number'; input.step = '1'; input.required = true; }
+      if (type === 'death' || type === 'alignment') {
+        const options = type === 'death' ? [['false', 'Non deceduto'], ['true', 'Deceduto']] : ['Legale', 'Neutrale', 'Caotico'].map(value => [value, value]);
+        options.forEach(([value, text]) => input.add(new Option(text, value)));
+      }
+      input.value = type === 'list' ? result.values[field].join('\n') : type === 'json' ? JSON.stringify(result.values[field]) : String(result.values[field]);
+      container.append(label, input);
+    });
+    button.disabled = false;
+  } catch(e) { if (sequence === editPartyLoadSequence) error.textContent = e.message; }
+}
+
+document.getElementById('editPartyBtn').onclick = () => {
+  const adventure = state?.adventures.find(item => item.id === activeId && item.joined && item.can_delete);
+  if (!adventure) return;
+  editPartyAdventureId = adventure.id;
+  const select = document.getElementById('editPartyCharacter');
+  select.replaceChildren(...adventure.party.map(name => new Option(name, name)));
+  closeSidebar();
+  document.getElementById('editPartyDialog').showModal();
+  loadEditableCharacter();
+};
+document.getElementById('editPartyCharacter').onchange = loadEditableCharacter;
+document.getElementById('editPartyCancel').onclick = () => document.getElementById('editPartyDialog').close();
+document.getElementById('editPartyDialog').addEventListener('close', () => { editPartyLoadSequence++; editPartyBaseline = null; });
+document.getElementById('editPartyForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!editPartyBaseline) return;
+  const button = document.getElementById('editPartySave');
+  const error = document.getElementById('editPartyError');
+  try {
+    const changes = {};
+    for (const [field, , type] of EDIT_CHARACTER_FIELDS) {
+      const raw = document.getElementById(`edit-field-${field}`).value;
+      let value;
+      if (type === 'number') {
+        if (!/^-?\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error(`Inserisci un intero valido per ${field}.`);
+        value = Number(raw);
+      } else if (type === 'death') value = raw === 'true';
+      else if (type === 'list') value = raw.split('\n').map(item => item.trim()).filter(Boolean);
+      else if (type === 'json') {
+        try { value = JSON.parse(raw); } catch { throw new Error('Il JSON degli slot usati non è valido.'); }
+      } else value = raw;
+      if (JSON.stringify(value) !== JSON.stringify(editPartyBaseline[field])) changes[field] = value;
+    }
+    if (!Object.keys(changes).length) throw new Error('Nessuna modifica da salvare.');
+    button.disabled = true;
+    document.getElementById('editPartyCharacter').disabled = true;
+    await api('/api/adventure/character-edit', {
+      operation:'save', adventure_id:editPartyAdventureId, character:document.getElementById('editPartyCharacter').value,
+      baseline:editPartyBaseline, changes
+    });
+    document.getElementById('editPartyDialog').close();
+    await refresh(true);
+    document.getElementById('output').textContent = 'Correzioni salvate.';
+  } catch(e) { error.textContent = e.message; }
+  finally {
+    document.getElementById('editPartyCharacter').disabled = false;
+    if (editPartyBaseline) button.disabled = false;
+  }
+};
 
 document.getElementById('storyPrevious').onclick = () => {
   if (storyPageIndex > 0) {

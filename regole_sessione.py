@@ -39,9 +39,9 @@ def istruzioni_pf_autorevoli(avventura: Any, eroi_party: list[dict]) -> str:
 		f"{eroe['nome']}: {eroe['pf_attuali']}/{eroe['pf_max']} PF" for eroe in stati
 	)
 	return (
-		"STATO PF AUTOREVOLE DEL MOTORE: " + valori + ". Riporta esattamente questi PF nei riquadri; "
-		"non attribuire danni o cure autonomamente. Le variazioni PF sono applicate dal codice tramite "
-		"riposo, tiri salvezza contro morte o i comandi deterministici di danno/cura.\n"
+		"STATO PF ATTUALE REGISTRATO DAL MOTORE: " + valori + ". Parti da questi valori; "
+		"rispetta gli esiti dei comandi deterministici, ma aggiorna i PF nei riquadri "
+		"quando gli eventi successivi della storia causano danni o cure.\n"
 	)
 
 
@@ -257,6 +257,8 @@ def esegui_comando(avventura: dict, eroi_party: list[dict], comando: str,
 		eroe = next((p for p in eroi_party if p["nome"].casefold() == nome.casefold()), None)
 		if eroe is None:
 			raise ValueError("Personaggio non trovato nel party.")
+		if eroe.get("deceduto"):
+			raise ValueError("Un personaggio deceduto non può beneficiare di un riposo.")
 		riposi = stato.setdefault("riposi", {})
 		riposo = riposi.setdefault(eroe["nome"], {"dadi_vita": max(1, int(eroe.get("livello", 1)))})
 		slot_massimi = (

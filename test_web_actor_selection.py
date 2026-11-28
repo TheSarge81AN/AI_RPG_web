@@ -25,12 +25,13 @@ def fake_gemini(history, *args, **kwargs):
 	gemini_calls.append(copy.deepcopy(history))
 	prompts.append(args[1])
 	pdf_paths.append(kwargs.get('pdf_path'))
-	response = '[Dorian | PF: 1/8 | CA: 3 | Torce: 5 | Razioni: 7 | Frecce: 0 | MO: 15 | PE: 0] La scena prosegue.'
+	maximum = web.DB.carica_tutti_personaggi()['Dorian']['pf_max']
+	response = f'[Dorian | PF: 0/{maximum} | CA: 3 | Torce: 5 | Razioni: 7 | Frecce: 0 | MO: 15 | PE: 0] La scena prosegue.'
 	if authorize_resurrection:
-		response = '[ESITO DM: RESURREZIONE|Dorian|1] ' + response
+		response = f'[Dorian | PF: 1/{maximum} | CA: 3 | Stato: Cosciente | MO: 15 | PE: 0] La scena prosegue.'
 	return response
 
-with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
+with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game, 'suona'), web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	thread = threading.Thread(target=server.serve_forever, daemon=True)
 	thread.start()
 	cookie = ''
@@ -90,6 +91,10 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		adventure_record['modulo_testo'] = ''
 		web.DB.salva_metadati_avventura(adventure_record)
 		authorize_resurrection = True
+		with patch.object(web, 'execute_slash', return_value=(True, 'Esito deterministico')):
+			rule_turn = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /regola prova'})
+		assert rule_turn.get('ok'), rule_turn
+		assert web.DB.carica_tutti_personaggi()['Dorian']['deceduto'] is True
 		resurrection = post('/api/action', {
 			'adventure_id': adventure['id'], 'action': 'Elara: chiedo al DM il destino di Dorian.'
 		})
@@ -97,6 +102,11 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		dorian_after = web.DB.carica_tutti_personaggi()['Dorian']
 		assert dorian_after['deceduto'] is False and dorian_after['pf_attuali'] == 1, dorian_after
 		assert dorian_after['avventura_morte'] == '', dorian_after
+		state_request = Request(f'http://127.0.0.1:{server.server_port}/api/state', headers={'Cookie': cookie})
+		with urlopen(state_request, timeout=5) as state_response:
+			revived_state = json.load(state_response)
+		assert any(c['nome'] == 'Dorian' for c in revived_state['my_characters'])
+		assert not any(c['nome'] == 'Dorian' for c in revived_state['cemetery'])
 		assert '[ESITO DM:' not in ''.join(item['text'] for item in resurrection['adventure']['storia']), resurrection
 		latest_message = web.DB.conn.execute(
 			"SELECT testo FROM messaggi_storia WHERE avventura_id = ? AND ruolo = 'model' ORDER BY id DESC LIMIT 1",
@@ -104,6 +114,14 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		).fetchone()['testo']
 		assert '[ESITO DM:' not in latest_message, latest_message
 		assert '| Torce:' not in prompts[-1], prompts[-1]
+		authorize_resurrection = False
+		post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: continuo.'})
+		dorian_after = web.DB.carica_tutti_personaggi()['Dorian']
+		assert dorian_after['deceduto'] and dorian_after['pf_attuali'] == 0, dorian_after
+		assert dorian_after['avventura_morte'] == adventure['titolo'], dorian_after
+		authorize_resurrection = True
+		post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: chiedo un ritorno.'})
+		assert web.DB.carica_tutti_personaggi()['Dorian']['pf_attuali'] == 1
 		before_multi_action = len(gemini_calls)
 		multi_result = post('/api/action', {
 			'adventure_id': adventure['id'],
@@ -172,9 +190,10 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		state_request = Request(f'http://127.0.0.1:{server.server_port}/api/state', headers={'Cookie': cookie})
 		with urlopen(state_request, timeout=5) as response:
 			state = json.load(response)
-		thorin_view = next(character for character in state['my_characters'] if character['nome'] == 'Thorin')
-		assert thorin_view['pf_attuali'] == 1 and thorin_view['deceduto'] is False, thorin_view
-		print('ACTOR_RESULT=' + json.dumps({'slash': result.get('slash'), 'actor': 'Elara', 'active_character_unchanged': True, 'resurrected_character_reconciled': True}))
+		thorin_view = next(character for character in state['cemetery'] if character['nome'] == 'Thorin')
+		assert thorin_view['pf_attuali'] == 1 and thorin_view['deceduto'] is True, thorin_view
+		assert not any(character['nome'] == 'Thorin' for character in state['my_characters'])
+		print('ACTOR_RESULT=' + json.dumps({'slash': result.get('slash'), 'actor': 'Elara', 'active_character_unchanged': True, 'death_preserved': True}))
 	finally:
 		server.shutdown()
 		thread.join()
@@ -206,7 +225,7 @@ class TestWebActorSelection(unittest.TestCase):
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 		result_line = next(line for line in run.stdout.splitlines() if line.startswith('ACTOR_RESULT='))
 		result = json.loads(result_line.split('=', 1)[1])
-		self.assertEqual(result, {'slash': None, 'actor': 'Elara', 'active_character_unchanged': True, 'resurrected_character_reconciled': True})
+		self.assertEqual(result, {'slash': None, 'actor': 'Elara', 'active_character_unchanged': True, 'death_preserved': True})
 
 
 if __name__ == '__main__':
