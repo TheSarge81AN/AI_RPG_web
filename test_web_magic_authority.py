@@ -39,11 +39,24 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		classes = {value['classe'].casefold(): key for key, value in web.game.CLASSI_BASE.items()}
 		post('/api/character', {'nome': 'Elara', 'classe': classes['mago'], 'razza': 'Umano'})
 		post('/api/character', {'nome': 'Dorian', 'classe': classes['guerriero'], 'razza': 'Umano'})
+		post('/api/character', {'nome': 'Kael', 'classe': classes['druido'], 'razza': 'Umano'})
 		adventure = post('/api/adventure', {
-			'titolo': 'Test lancio', 'party': ['Dorian', 'Elara'],
+			'titolo': 'Test lancio', 'party': ['Dorian', 'Elara', 'Kael'],
 			'modalita': 'interattiva', 'regole_aggiuntive': []
 		})['adventure']
 		initial_calls = len(gemini_calls)
+		for command in ('/magia Elara', '/grimorio Elara', '/incantesimi Elara', '/spells Elara'):
+			output = post('/api/action', {'adventure_id': adventure['id'], 'action': command})['output']
+			assert 'Dardo Incantato' in output and 'Sonno' in output, output
+			assert 'Palla di Fuoco' not in output and 'Cura Ferite Leggere' not in output, output
+			assert 'liberi per preparazione: 0' in output, output
+		output = post('/api/action', {'adventure_id': adventure['id'], 'action': '/grimorio Kael'})['output']
+		assert 'Cura Ferite Leggere' in output and 'Dardo Incantato' not in output, output
+		output = post('/api/action', {'adventure_id': adventure['id'], 'action': '/magia Dorian'})['output']
+		assert 'non ha ancora slot' in output, output
+		full = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
+		assert 'Nessuno slot libero' in full['output'], full
+		assert len(gemini_calls) == initial_calls
 
 		narrative_cast = post('/api/action', {
 			'adventure_id': adventure['id'], 'action': 'Elara: lancia Dardo Incantato'
@@ -71,6 +84,7 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		elara = web.DB.carica_tutti_personaggi()['Elara']
 		assert elara['incantesimi_memorizzati'] == [], elara
 		assert elara['slot_usati'].get('1') == 1, elara
+		slot_consumed = elara['slot_usati']['1']
 
 		elara['incantesimi_memorizzati'].append('Dardo Incantato')
 		web.DB.salva_personaggio(elara)
@@ -79,8 +93,20 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		})
 		assert repeated.get('slash') is True and 'nessuno slot disponibile' in repeated.get('output', '').casefold(), repeated
 		assert len(gemini_calls) == initial_calls + 1, 'Il secondo lancio senza slot è arrivato al DM'
+		elara['incantesimi_memorizzati'] = []
+		web.DB.salva_personaggio(elara)
+		used = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
+		assert 'Nessuno slot libero' in used['output'], used
+		elara['slot_usati'] = {}
+		web.DB.salva_personaggio(elara)
+		invalid = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Cura Ferite Leggere'})
+		assert 'non disponibile' in invalid['output'], invalid
+		prepared = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
+		assert 'ha preparato Sonno' in prepared['output'], prepared
+		assert web.DB.carica_tutti_personaggi()['Elara']['incantesimi_memorizzati'] == ['Sonno']
+		assert len(gemini_calls) == initial_calls + 1
 		print('MAGIC_RESULT=' + json.dumps({'unprepared_rejected': True, 'prepared_cast_authorized': True,
-			'slot_consumed': elara['slot_usati']['1'], 'repeat_rejected': True}))
+			'slot_consumed': slot_consumed, 'repeat_rejected': True}))
 	finally:
 		server.shutdown()
 		thread.join()

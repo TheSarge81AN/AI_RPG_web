@@ -500,7 +500,13 @@ def execute_slash(adventure, party, action, actor_name=None):
         if lower in ("/help pdf", "/comandi pdf"):
             text, _ = capture_console(lambda: game.aggiorna_manuale_comandi_pdf(forza=True, silenzioso=False))
         else:
-            text = game.HELP_TESTO
+            text = game.HELP_TESTO + (
+                "\n\nComandi web per il DM:\n"
+                "  /dm <messaggio>   Domanda o correzione fuori gioco, anche su più righe.\n"
+                "  /info <messaggio> Alias di /dm.\n"
+                "  /magia [personaggio] o /grimorio [personaggio]   Slot, preparati e catalogo compatibile.\n"
+                "  Nome: /memorizza <incantesimo>   Prepara un incantesimo con uno slot libero."
+            )
         return True, text
 
     if lower.startswith(("/inventario", "/zaino", "/equip")):
@@ -532,6 +538,7 @@ def execute_slash(adventure, party, action, actor_name=None):
         if selected is None:
             return True, "Nessun personaggio disponibile nel party."
         text, _ = capture_console(lambda: game.mostra_grimorio_e_incantesimi(selected))
+        text += f"\nSul web usa {selected['nome']}: /memorizza <nome incantesimo> per prepararlo."
         return True, text
 
     if lower == "/regola" or lower.startswith("/regola "):
@@ -542,9 +549,25 @@ def execute_slash(adventure, party, action, actor_name=None):
         text, _ = capture_console(lambda: game.gestisci_comando_lancia(DB, eroi, adventure, stripped))
         return True, text
 
-    if lower.startswith("/memorizza"):
-        text, _ = capture_console(lambda: game.memorizza_incantesimo_eroe(DB, eroi[0]))
-        return True, text
+    if lower == "/memorizza" or lower.startswith("/memorizza "):
+        selected = next((hero for hero in eroi if hero["nome"].casefold() == (actor_name or "").casefold()), None)
+        if selected is None:
+            return True, "Personaggio non trovato nel party."
+        query = stripped[len("/memorizza"):].strip()
+        if not query:
+            return True, f"Uso: {selected['nome']}: /memorizza <nome incantesimo>. Consulta /magia {selected['nome']} per il catalogo."
+        available = game.incantesimi_disponibili_per_eroe(selected)
+        matches = [name for name in available if name.casefold() == query.casefold()]
+        if not matches:
+            matches = [name for name in available if query.casefold() in name.casefold()]
+        if len(matches) != 1:
+            return True, "Incantesimo non disponibile o non univoco. Consulta il catalogo con /magia."
+        spell = matches[0]
+        circle = game.INCANTESIMI_DATABASE[spell]["cerchio"]
+        if not game.slot_liberi_per_preparazione(selected, circle):
+            return True, f"Nessuno slot libero per preparare un incantesimo del {circle}° cerchio."
+        selected.setdefault("incantesimi_memorizzati", []).append(spell)
+        return True, f"{selected['nome']} ha preparato {spell} ({circle}° cerchio)."
 
     if lower.startswith("/torcia"):
         subcmd = stripped[len("/torcia"):].strip()
@@ -612,6 +635,104 @@ def execute_slash(adventure, party, action, actor_name=None):
     return False, ""
 
 
+LOOT_MARKER = re.compile(r"\[ESITO DM:\s*(?:TESORO|OGGETTO)\b[^\]\r\n]*\]", re.IGNORECASE)
+LOOT_PROMPT = (
+    "\nTESORI E INVENTARIO: quando un totale di monete d'oro viene realmente raccolto come bottino "
+    "comune in questa risposta, emetti esattamente [ESITO DM: TESORO|totale] con il totale intero "
+    "una sola volta. Il motore lo divide tra i membri vivi del party e assegna il resto al capo "
+    "spedizione; assegna anche 1 PE per MO ricevuta. Non aggiungere il totale a ciascun personaggio. "
+    "Quando un oggetto viene effettivamente assegnato a un personaggio, emetti "
+    "[ESITO DM: OGGETTO|NomeEsatto|descrizione], uno per oggetto o gruppo di oggetti, "
+    "ad esempio [ESITO DM: OGGETTO|Elara|Mantello di Elvenkind] o "
+    "[ESITO DM: OGGETTO|Kael|10 Frecce]. Usa il nome e la quantità precisi. "
+    "Non assegnare oggetti semplicemente scoperti, né duplicare oggetti già posseduti o eventi "
+    "già avvenuti; se il destinatario è incerto chiedi ai giocatori. I marcatori vengono rimossi "
+    "e il motore riporta i risultati registrati. Per correzioni fuori gioco usa i riquadri.\n"
+)
+
+
+def applica_bottino_dm(response, party, adventure, allow_treasure=True):
+    markers = list(LOOT_MARKER.finditer(response))
+    treasure = [item for item in markers if re.match(r"\[ESITO DM:\s*TESORO\b", item.group(), re.IGNORECASE)]
+    objects = [item for item in markers if item not in treasure]
+    response = LOOT_MARKER.sub("", response).strip()
+    report = []
+    if treasure:
+        match = re.fullmatch(r"\[ESITO DM:\s*TESORO\|(\d{1,9})\]", treasure[0].group(), re.IGNORECASE)
+        recipients = [hero for hero in party if not hero.get("deceduto")]
+        if not allow_treasure or len(treasure) != 1 or not match or int(match.group(1)) <= 0 or not recipients:
+            report.append("Tesoro non applicato: indicazione del DM non valida o ambigua; verifica e correggi manualmente.")
+        else:
+            total = int(match.group(1))
+            leader = next((hero for hero in recipients if hero['nome'].casefold() == str(adventure.get('eroe', '')).casefold()), recipients[0])
+            share, remainder = divmod(total, len(recipients))
+            entries = []
+            for hero in recipients:
+                awarded = share + (remainder if hero is leader else 0)
+                hero['mo'] += awarded
+                hero['pe'] += awarded
+                game.verifica_passaggio_livello(hero)
+                entries.append(f"{hero['nome']}: +{awarded} MO e +{awarded} PE")
+            report.append(f"Tesoro di {total} MO ripartito (resto a {leader['nome']}): " + '; '.join(entries) + '.')
+    seen = set()
+    for marker in objects:
+        match = re.fullmatch(r"\[ESITO DM:\s*OGGETTO\|([^|\]\r\n]{1,60})\|([^|\]\r\n]{1,200})\]", marker.group(), re.IGNORECASE)
+        if not match:
+            report.append("Oggetto non registrato: indicazione del DM non valida; verifica e correggi manualmente.")
+            continue
+        name, item = (part.strip() for part in match.groups())
+        hero = next((hero for hero in party if hero['nome'].casefold() == name.casefold()), None)
+        key = (name.casefold(), item.casefold())
+        if not hero or hero.get('deceduto') or not item or key in seen:
+            report.append(f"Oggetto non registrato per {name}: destinatario o indicazione non valida o duplicata.")
+            continue
+        seen.add(key)
+        if any(existing.strip().casefold() == item.casefold() for existing in hero.get('equip', [])):
+            report.append(f"{name}: {item} è già presente nell'inventario; non duplicato.")
+            continue
+        hero.setdefault('equip', []).append(item)
+        report.append(f"{hero['nome']}: aggiunto {item} all'inventario.")
+    if markers:
+        for hero in party:
+            pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
+            response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['mo']}{m.group(2)}{hero['pe']}", response, flags=re.IGNORECASE)
+    if report:
+        response += "\n\n[Bottino - risultato del motore]\n" + "\n".join(report)
+    return response
+
+
+def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution=False, allow_rest=True, direct_dm=False):
+    previously_alive = {
+        hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0
+        for hero in party
+    }
+    treasure_present = any(re.match(r"\[ESITO DM:\s*TESORO\b", marker.group(), re.IGNORECASE) for marker in LOOT_MARKER.finditer(response))
+    gold_increase = any(
+        any(int(match.group(1)) > hero['mo'] for match in re.finditer(
+            rf"\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*(\d+)", response, re.IGNORECASE
+        )) for hero in party
+    )
+    block_gold = treasure_present or (gold_increase and not direct_dm)
+    if not is_rule_resolution:
+        game.aggiorna_party_da_riquadro(party, response, adventure, aggiorna_mo_pe=not block_gold, solo_nominativi=True)
+    response = game.applica_decisioni_resurrezione_dm(
+        response, party, adventure, leggi_riquadri=not is_rule_resolution
+    )
+    for hero in party:
+        if hero["pf_attuali"] <= 0 and not death_saves_enabled and not hero.get("deceduto"):
+            hero["deceduto"] = True
+            hero["avventura_morte"] = adventure["titolo"]
+        elif previously_alive[hero["nome"]] and hero.get("deceduto"):
+            hero["avventura_morte"] = adventure["titolo"]
+    response = applica_bottino_dm(response, party, adventure, allow_treasure=not is_rule_resolution)
+    if block_gold and not treasure_present:
+        for hero in party:
+            pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
+            response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['mo']}{m.group(2)}{hero['pe']}", response, flags=re.IGNORECASE)
+        response += "\n\n[Bottino non registrato: il DM non ha specificato il totale da ripartire. Chiedi chiarimenti o usa la modifica del creatore.]"
+    return applica_riposo_narrato(response, adventure, party, consentito=allow_rest and not is_rule_resolution)
+
+
 def perform_action(adventure_id, action, user):
     with adventure_lock_for(adventure_id):
         with LOCK:
@@ -622,6 +743,37 @@ def perform_action(adventure_id, action, user):
             party = get_party(adventure, characters)
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+        direct_dm = re.match(r"^/(?:dm|info)(?=\s|$)", action, re.IGNORECASE)
+        if direct_dm:
+            question = action[direct_dm.end():].strip()
+            if not question:
+                return 400, {"error": "Scrivi una domanda dopo /dm o /info."}
+            if "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE:" in question.upper():
+                return 400, {"error": "Il testo di autorizzazione al lancio è riservato al motore; usa /lancia."}
+            key = api_key_active()
+            if not key:
+                return 400, {"error": "Chiave Gemini non configurata."}
+            message = f"[Domanda al DM - {user['username']}] {question}"
+            adventure["storia"].append({"role": "user", "parts": [{"text": message}]})
+            with LOCK:
+                DB.aggiungi_messaggio(adventure_id, "user", message)
+            response = game.chiama_gemini(
+                adventure["storia"], key,
+                game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT
+                + "\nDOMANDA FUORI GIOCO: rispondi direttamente al giocatore e gestisci eventuali correzioni richieste. "
+                  "Non attribuire azioni ai personaggi, non far avanzare il tempo, non consumare risorse, "
+                  "non narrare riposi o lanci di incantesimi. Riporta eventuali correzioni nei riquadri del party.\n",
+                desc_attesa="sta rispondendo alla domanda",
+            )
+            death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
+            response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False, direct_dm=True)
+            adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+            with LOCK:
+                for hero in party:
+                    DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
+                DB.aggiungi_messaggio(adventure_id, "model", response)
+                DB.salva_metadati_avventura(adventure)
+            return 200, {"ok": True, "adventure": adventure_view(adventure)}
         party_names = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
         character_name = AUTH_STORE.member_character(user["id"], adventure_id)
         owned_names = {name.casefold() for name in AUTH_STORE.character_names(user["id"])}
@@ -634,7 +786,7 @@ def perform_action(adventure_id, action, user):
 
         party_actions = parse_party_action_lines(action, party_names)
         if party_actions == []:
-            return 400, {"error": "Ogni riga deve iniziare con il nome di un personaggio del party, seguito dalla sua azione."}
+            return 400, {"error": "Ogni riga deve iniziare con il nome di un personaggio del party, seguito dalla sua azione. Per una domanda diretta usa /dm seguito dal messaggio."}
         multi_actor_actions = party_actions is not None
         if multi_actor_actions:
             for requested_actor, actor_action in party_actions:
@@ -745,7 +897,7 @@ def perform_action(adventure_id, action, user):
         for warning in game.aggiorna_tempo_e_torce(adventure, party):
             clean_warning = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", warning)
             action += "\n" + clean_warning
-        turn = (len(adventure["storia"]) // 2) + 1
+        turn = game.conta_turni_storia(adventure) + 1
         encounter = game.verifica_incontro_errante(adventure, turn)
         if encounter:
             action += "\n" + encounter
@@ -771,26 +923,10 @@ def perform_action(adventure_id, action, user):
 
         response = game.chiama_gemini(
             adventure["storia"], key,
-            game.costruisci_system_prompt(party, adventure) + REST_PROMPT,
+            game.costruisci_system_prompt(party, adventure) + REST_PROMPT + LOOT_PROMPT,
             desc_attesa="sta valutando la scena",
         )
-        previously_alive = {
-            hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0
-            for hero in party
-        }
-        # Nei turni /regola il DM narra, ma il motore è la fonte dello stato.
-        if not is_rule_resolution:
-            game.aggiorna_party_da_riquadro(party, response, adventure)
-        response = game.applica_decisioni_resurrezione_dm(
-            response, party, adventure, leggi_riquadri=not is_rule_resolution
-        )
-        for hero in party:
-            if hero["pf_attuali"] <= 0 and not death_saves_enabled and not hero.get("deceduto"):
-                hero["deceduto"] = True
-                hero["avventura_morte"] = adventure["titolo"]
-            elif previously_alive[hero["nome"]] and hero.get("deceduto"):
-                hero["avventura_morte"] = adventure["titolo"]
-        response = applica_riposo_narrato(response, adventure, party, consentito=not is_rule_resolution)
+        response = applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution)
         adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
         with LOCK:
             for hero in party:
@@ -1430,11 +1566,15 @@ class WebHandler(BaseHTTPRequestHandler):
                 adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
                 response = game.chiama_gemini(
                     adventure["storia"], key,
-                    game.costruisci_system_prompt(party, adventure),
+                    game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT,
                     desc_attesa="sta generando la scena iniziale",
                 )
+                death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
+                response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False)
                 adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
                 with LOCK:
+                    for hero in party:
+                        DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
                     DB.salva_metadati_avventura(adventure)
                     DB.aggiungi_messaggio(adventure_id, "user", prompt)
                     DB.aggiungi_messaggio(adventure_id, "model", response)
@@ -1930,7 +2070,9 @@ PAGE = r"""<!doctype html>
           <h2>Comandi, inventario e magia</h2>
           <ul>
             <li>Il pulsante Comandi apre l'elenco dei comandi web e inserisce quello scelto nella casella di testo. Invia un comando per volta: i risultati si aprono nel pannello inferiore.</li>
-            <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; l'icona della magia o <code>/magia</code> mostra incantesimi e slot.</li>
+            <li>Per una domanda o una correzione fuori gioco usa <code>/dm</code> o <code>/info</code> seguito dal messaggio, anche su più righe. La risposta è condivisa nella cronaca e non viene consumato un turno.</li>
+            <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; l'icona della magia o <code>/magia</code> mostra slot, incantesimi preparati e catalogo compatibile. Usa <code>Nome: /memorizza &lt;incantesimo&gt;</code> per preparare un incantesimo con uno slot libero.</li>
+            <li>Il bottino comune in oro viene diviso dal motore tra i membri vivi del party; il resto va al capo spedizione (il primo eroe dell'avventura, se vivo) e ogni MO assegnata conferisce un PE. Gli oggetti vengono registrati solo quando il DM ne indica il destinatario. Controlla il risultato nella cronaca; se manca, chiedi chiarimenti o usa la matita del creatore.</li>
             <li><code>/lancia &lt;incantesimo&gt;</code> verifica preparazione e slot prima del lancio. <code>/riposo lungo</code> applica una notte al party; <code>/riposo breve</code> gestisce la pausa BECMI. Con riposo 5e usa <code>/regola riposo breve "Nome PG" &lt;dadi vita&gt;</code>.</li>
             <li>Il DM può segnalare un riposo completato; controlla che il risultato del motore compaia nella cronaca. Se manca, usa il comando esplicito. I riposi non vengono applicati retroattivamente.</li>
             <li><code>/torcia</code>, <code>/ambiente</code>, <code>/incontri</code> e <code>/modalita</code> gestiscono illuminazione, esplorazione e modalità; <code>/regola</code> mostra i comandi deterministici disponibili.</li>
@@ -2084,6 +2226,8 @@ function setDatabaseActivity(active) {
 
 const WEB_COMMANDS = [
   {label:'/help', value:'/help', description:'Mostra la guida rapida.'},
+  {label:'/dm [messaggio]', value:'/dm ', description:'Invia una domanda o correzione direttamente al DM, anche su più righe, senza consumare un turno.'},
+  {label:'/info [messaggio]', value:'/info ', description:'Alias di /dm.'},
   {label:'/aiuto', value:'/aiuto', description:'Alias di /help.'},
   {label:'/help pdf', value:'/help pdf', description:'Genera il manuale comandi PDF.'},
   {label:'/comandi pdf', value:'/comandi pdf', description:'Alias per generare il manuale comandi PDF.'},
@@ -2091,7 +2235,8 @@ const WEB_COMMANDS = [
   {label:'/zaino [nome|party]', value:'/zaino ', description:'Alias di /inventario.'},
   {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra grimorio e slot.'},
   {label:'/incantesimi', value:'/incantesimi', spellCommand:true, description:'Mostra grimorio e slot (comando per Chierici).'},
-  {label:'/grimorio', value:'/grimorio', description:'Alias per visualizzare grimorio e slot.'},
+  {label:'/grimorio', value:'/grimorio', description:'Mostra slot, incantesimi preparati e catalogo compatibile.'},
+  {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara un incantesimo con uno slot libero; specifica il personaggio con “Nome: /memorizza …”.'},
   {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia solo un incantesimo preparato con slot disponibile; specifica il personaggio con “Nome: /lancia …”.'},
   {label:'/riposo', value:'/riposo', description:'Mostra come scegliere il tipo di riposo.'},
   {label:'/riposo lungo', value:'/riposo lungo', description:'Applica una notte di riposo al party.'},

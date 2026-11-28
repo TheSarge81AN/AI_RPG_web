@@ -90,13 +90,15 @@ L'interfaccia web sostituisce il menu e gli input della console per le operazion
 - guida accessibile dal pulsante `?` accanto ad Amministrazione, con un sommario delle funzionalità web e il dettaglio delle regole implementate, dei limiti dell'automazione, delle fonti e delle proposte di estensione;
 - manutenzione amministrativa di tutte le avventure, anche iniziali, senza proprietario o con creatore offline, con data dell'ultimo messaggio registrata dal database ed eliminazione singola o completa previa conferma;
 - scelta dei moduli in `moduli_pdf/`; il contenuto testuale è fornito al DM come riferimento riservato per adjudicare ricerche e segreti, con istruzioni di rivelarlo solo dopo una scoperta valida; non viene passato al generatore di mappe;
-- invio delle azioni al DM;
+- invio delle azioni al DM; con `/dm <messaggio>` o `/info <messaggio>` si possono porre domande o chiedere correzioni fuori gioco, anche su più righe, senza consumare un turno. La richiesta e la risposta sono condivise nella cronaca; il DM può riportare correzioni nei riquadri, mentre per quelle non recepite è disponibile la matita del creatore;
 - consultazione della cronaca, automaticamente suddivisa in pagine da circa 60 righe quando è lunga;
 - icona dei dadi in fondo alle richieste di tiro del Master, con apertura in popup.
 
 I comandi `/...` possono essere inviati dalla casella azione della pagina; i relativi risultati vengono aperti nel drawer, come l'inventario. Nei turni narrativi i PF nei riquadri del DM aggiornano i personaggi anche se precedentemente modificati dal motore; durante la risoluzione di `/regola` prevale invece il risultato deterministico. Quando è attiva la regola dei tiri salvezza contro morte, 0 PF non significa automaticamente decesso; senza questa regola i personaggi a 0 PF vengono storicizzati come deceduti e mostrati nel Cimitero. Il riposo non annulla lo stato di morte. Se il DM decide una resurrezione, i PF positivi validi nel riquadro nominativo del personaggio o il marcatore interno di resurrezione ne registrano il ritorno in vita; la sola narrazione senza un esito strutturato non modifica il database. I personaggi deceduti non possono giocare né essere selezionati per avviare o unirsi a un'avventura. Dalla pagina Amministrazione è possibile eliminare tutte le avventure con un'azione esplicita e irreversibile. In modalità locale il file utenti viene inizializzato con `{"users": []}` e aggiornato dal pannello; in modalità PostgreSQL i dati account sono memorizzati nella tabella `web_users`. In entrambi i casi sono conservati salt e hash scrypt, mai password in chiaro. Crea o reimposta le password dal pannello amministrativo.
 
 Il DM può segnalare al motore un riposo lungo completato nella narrazione: il risultato calcolato appare nella cronaca e viene salvato. Il riconoscimento dipende dalla risposta del modello; se il risultato non appare, usa `/riposo lungo` per applicare una notte al party senza attendere la console. Con le regole BECMI il motore recupera 1d3 PF per notte, ripristina gli slot e consuma una razione disponibile per personaggio; con `riposo_5e` usa le regole opzionali. `/riposo breve` gestisce la pausa BECMI; per il riposo breve 5e usa `/regola riposo breve "Nome PG" <dadi vita>`. Nessun riposo modifica i personaggi deceduti. Non vengono rielaborati automaticamente i messaggi precedenti.
+
+Nel web il DM segnala al motore il totale del bottino comune raccolto: il motore lo divide tra i membri vivi, assegna il resto all'eroe principale dell'avventura (o al primo membro vivo se è deceduto) e assegna 1 PE per MO ricevuta. Gli oggetti sono inseriti nell'inventario solo quando il DM comunica un destinatario preciso; il risultato è riportato nella cronaca. Il modello può omettere le indicazioni strutturate: se il bottino o gli oggetti non vengono registrati, chiedi chiarimenti oppure usa la matita del creatore. I saldi e gli oggetti precedenti non vengono corretti automaticamente.
 
 ### Pubblicazione su Render
 
@@ -144,7 +146,8 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 | `/help pdf` | Genera o apre la guida comandi in PDF A4 (`manuale_comandi_dnd.pdf`) |
 | `/inventario` | Mostra equipaggiamento, armi, armatura e monete d'oro |
 | `/torcia [on\|off]` | Accende o ripone la torcia nello zaino |
-| `/magia [personaggio]` | Mostra grimorio, incantesimi preparati e slot disponibili |
+| `/magia [personaggio]` / `/grimorio [personaggio]` | Mostra slot, incantesimi preparati e catalogo compatibile con classe e cerchi accessibili |
+| `Nome: /memorizza <incantesimo>` | Prepara un incantesimo del catalogo per un proprio personaggio, se il cerchio ha uno slot non usato né già occupato da un incantesimo preparato |
 | `Nome: /lancia <incantesimo>` | Lancia solo un incantesimo preparato e consuma uno slot; i lanci narrativi non autorizzati vengono rifiutati |
 | `/riposo` | Effettua un riposo breve (10m) o lungo (8h, recupera PF e slot) |
 | `/scheda pdf` | Esporta la scheda del personaggio in PDF vettoriale A4 |

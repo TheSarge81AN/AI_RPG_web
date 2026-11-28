@@ -1655,14 +1655,14 @@ def applica_decisioni_resurrezione_dm(testo_dm: str, eroi_party: list, avventura
     return testo_dm
 
 
-def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None):
+def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None, aggiorna_mo_pe=True, solo_nominativi=False):
     for eroe in eroi_party:
         if eroe.get("deceduto"):
             continue
         nome_esc = re.escape(eroe["nome"])
         pat_nome = rf"\[\s*{nome_esc}\s*\|\s*PF:\s*(-?\d+)/(\d+)\s*\|\s*CA:\s*(-?\d+).*?\|\s*MO:\s*(\d+)\s*\|\s*PE:\s*(\d+)\]"
         m = re.search(pat_nome, testo_dm, re.IGNORECASE)
-        if not m and len(eroi_party) == 1:
+        if not m and len(eroi_party) == 1 and not solo_nominativi:
             m = re.search(r"\[PF:\s*(-?\d+)/(\d+)\s*\|\s*CA:\s*(-?\d+).*?\|\s*MO:\s*(\d+)\s*\|\s*PE:\s*(\d+)\]", testo_dm)
         if m:
             vecchi_pf = eroe["pf_attuali"]
@@ -1670,8 +1670,9 @@ def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None):
             eroe["pf_attuali"] = int(m.group(1))
             eroe["pf_max"] = int(m.group(2))
             eroe["ca"] = int(m.group(3))
-            eroe["mo"] = int(m.group(4))
-            eroe["pe"] = int(m.group(5))
+            if aggiorna_mo_pe:
+                eroe["mo"] = int(m.group(4))
+                eroe["pe"] = int(m.group(5))
             if eroe["pf_attuali"] < vecchi_pf:
                 suona("danno")
             elif eroe["mo"] > vecchie_mo:
@@ -2955,7 +2956,7 @@ def esporta_mappa_pdf_a4(avventura: dict, eroi_party: list, testo_mappa: Optiona
     righe_griglia, righe_legenda = separa_mappa_e_legenda(testo_mappa)
     dossier = estrai_dossier_stanze(righe_legenda)
 
-    turni = len(avventura.get("storia", [])) // 2
+    turni = conta_turni_storia(avventura)
     minuti = turni * 10
     tempo_str = f"{minuti // 60}h {minuti % 60:02d}m"
     st_dungeon = avventura.get("stato_dungeon", {})
@@ -3549,6 +3550,21 @@ def comprimi_memoria(db: DnDDatabase, avventura: dict, api_key: str, system_prom
     print(riassunto)
 
 
+def incantesimi_disponibili_per_eroe(eroe: dict) -> list[str]:
+    slots = slot_incantesimi_per_cerchio(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
+    tipo = "arcano" if eroe["classe"].lower() in ("mago", "elfo") else "divino"
+    return [nome for nome, dati in INCANTESIMI_DATABASE.items()
+            if dati["tipo"] == tipo and dati["cerchio"] in slots]
+
+
+def slot_liberi_per_preparazione(eroe: dict, cerchio: int) -> int:
+    slots = slot_incantesimi_per_cerchio(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
+    preparati = sum(1 for nome in eroe.get("incantesimi_memorizzati", [])
+                    if INCANTESIMI_DATABASE.get(nome, {}).get("cerchio") == cerchio)
+    usati = eroe.get("slot_usati", {}).get(str(cerchio), 0)
+    return max(0, slots.get(cerchio, 0) - usati - preparati)
+
+
 def mostra_grimorio_e_incantesimi(eroe: dict):
     slots = slot_incantesimi_per_cerchio(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
     if not slots:
@@ -3564,7 +3580,8 @@ def mostra_grimorio_e_incantesimi(eroe: dict):
         usati_cerchio = usati.get(str(cerchio), 0)
         rimasti = max(0, tot - usati_cerchio)
         colore_slot = VERDE if rimasti > 0 else ROSSO
-        print(f"  {cerchio}° Cerchio: {colore_slot}{rimasti}/{tot} disponibili{RESET} (usati oggi: {usati_cerchio})")
+        liberi = slot_liberi_per_preparazione(eroe, cerchio)
+        print(f"  {cerchio}° Cerchio: {colore_slot}{rimasti}/{tot} disponibili{RESET} (usati oggi: {usati_cerchio}; liberi per preparazione: {liberi})")
 
     prep = eroe.get("incantesimi_memorizzati", [])
     print(f"\n{GIALLO}Incantesimi Attualmente Preparati per la Giornata:{RESET}")
@@ -3575,7 +3592,17 @@ def mostra_grimorio_e_incantesimi(eroe: dict):
             desc = info.get("desc", "")
             print(f"  {VERDE}[{idx}]{RESET} {GRASSETTO}{inc}{RESET} ({c}° Cerchio) — {DIM}{desc}{RESET}")
     else:
-        print(f"  {DIM}Nessun incantesimo preparato. Usa '/magia memorizza' per preparare i tuoi incantesimi.{RESET}")
+        print(f"  {DIM}Nessun incantesimo preparato.{RESET}")
+
+    disponibili = incantesimi_disponibili_per_eroe(eroe)
+    print(f"\n{GIALLO}Catalogo compatibile con classe e livello:{RESET}")
+    if disponibili:
+        for nome in disponibili:
+            info = INCANTESIMI_DATABASE[nome]
+            print(f"  {nome} ({info['cerchio']}° Cerchio) — {info['desc']}")
+    else:
+        print("  Nessun incantesimo nel catalogo per i cerchi disponibili.")
+    print("Il catalogo comprende anche incantesimi già preparati; prepararne altri richiede uno slot libero.")
 
 
 def memorizza_incantesimo_eroe(db, eroe: dict):
@@ -3584,12 +3611,7 @@ def memorizza_incantesimo_eroe(db, eroe: dict):
         print(f"{GIALLO}{eroe['nome']} non possiede slot incantesimi da memorizzare.{RESET}")
         return
 
-    tipo_inc = "arcano" if eroe["classe"].lower() in ["mago", "elfo"] else "divino"
-    max_c = max(slots.keys())
-    inc_disponibili = [
-        nome for nome, dati in INCANTESIMI_DATABASE.items()
-        if dati["tipo"] == tipo_inc and dati["cerchio"] <= max_c
-    ]
+    inc_disponibili = incantesimi_disponibili_per_eroe(eroe)
 
     print(f"\n{CIANO}{GRASSETTO}=== MEMORIZZAZIONE INCANTESIMI: {eroe['nome']} ==={RESET}")
     for idx, nome in enumerate(inc_disponibili, 1):
@@ -3600,10 +3622,8 @@ def memorizza_incantesimo_eroe(db, eroe: dict):
     if scelta.isdigit() and 1 <= int(scelta) <= len(inc_disponibili):
         scelto = inc_disponibili[int(scelta) - 1]
         cerchio = INCANTESIMI_DATABASE[scelto]["cerchio"]
-        tot_slot = slots.get(cerchio, 0)
-        gia_prep = [x for x in eroe.get("incantesimi_memorizzati", []) if INCANTESIMI_DATABASE.get(x, {}).get("cerchio") == cerchio]
-        if len(gia_prep) >= tot_slot:
-            print(f"\n{ROSSO}Hai gia memorizzato il numero massimo di incantesimi per il {cerchio}° Cerchio ({tot_slot}/{tot_slot})!{RESET}")
+        if not slot_liberi_per_preparazione(eroe, cerchio):
+            print(f"\n{ROSSO}Nessuno slot libero per preparare un incantesimo del {cerchio}° Cerchio.{RESET}")
         else:
             eroe.setdefault("incantesimi_memorizzati", []).append(scelto)
             db.salva_personaggio(eroe)
@@ -3773,6 +3793,23 @@ def _consuma_torcia(eroe: dict) -> bool:
             eroe["equip"].pop(indice)
         return True
     return False
+
+
+def conta_turni_storia(avventura: dict) -> int:
+    storia = avventura.get("storia", [])
+    messaggi_turno = 0
+    domanda_precedente = False
+    for messaggio in storia:
+        testo = "".join(part.get("text", "") for part in messaggio.get("parts", []))
+        if messaggio.get("role") == "user" and testo.startswith("[Domanda al DM - "):
+            domanda_precedente = True
+            continue
+        if domanda_precedente and messaggio.get("role") == "model":
+            domanda_precedente = False
+            continue
+        domanda_precedente = False
+        messaggi_turno += 1
+    return messaggi_turno // 2
 
 
 def aggiorna_tempo_e_torce(avventura: dict, eroi_party: list):
@@ -4152,7 +4189,7 @@ def esporta_cronaca_avventura(db, avventura: dict, eroi_party: list):
     nome_file = f"cronaca_{titolo_pulito}_{timestamp}.md"
     percorso_completo = os.path.join(dir_cronache, nome_file)
 
-    turni = len(avventura.get("storia", [])) // 2
+    turni = conta_turni_storia(avventura)
     tempo_min = turni * 10
     tempo_str = f"{tempo_min // 60} ore e {tempo_min % 60:02d} minuti"
 
