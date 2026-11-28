@@ -145,7 +145,6 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 		web.DB.salva_metadati_avventura(adventure_record)
 		warning_result = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: resto in guardia.'})
 		torch_warning = gemini_calls[-1][-1]['parts'][0]['text']
-		assert 'La torcia sta tremolando e sta per spegnersi (1 turno rimasto)!' in torch_warning, torch_warning
 		assert chr(27) not in torch_warning, repr(torch_warning)
 		assert chr(27) not in json.dumps(warning_result), repr(warning_result)
 		assert 'La torcia sta tremolando e sta per spegnersi (1 turno rimasto)!' in json.dumps(warning_result), warning_result

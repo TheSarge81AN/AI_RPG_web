@@ -75,6 +75,14 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		party[0]['deceduto'] = True
 		web.applica_bottino_dm('[ESITO DM: TESORO|5]', party, adventure)
 		assert [h['mo'] for h in party] == [108,104,93], party
+		party[0]['deceduto'] = False
+		party[0]['pe'] = 1999
+		web.applica_bottino_dm('[ESITO DM: TESORO|3]', party, adventure)
+		assert party[0]['pe'] == 2000 and party[0]['livello'] == 1, party[0]
+		assert web.character_view(party[0])['livello_disponibile']
+		party[1]['pe'] = 1999
+		web.applica_risposta_dm('[Elara | PF: 4/9 | CA: 3 | MO: 104 | PE: 2000]', party, adventure, False)
+		assert party[1]['pe'] == 2000 and party[1]['livello'] == 1 and web.character_view(party[1])['livello_disponibile'], party[1]
 		print('LOOT_RESULT=OK')
 	finally:
 		server.shutdown()

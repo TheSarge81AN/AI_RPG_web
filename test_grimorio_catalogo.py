@@ -36,6 +36,24 @@ class TestGrimorioCatalogo(unittest.TestCase):
 		self.assertIn('liberi per preparazione: 0', output.getvalue())
 		self.assertIn('liberi per preparazione: 1', output.getvalue())
 
+	def test_sostituzione_e_slot_consumati(self):
+		hero = {'nome': 'Elara', 'classe': 'Mago', 'livello': 3,
+				'incantesimi_appresi': ['Sonno', 'Dardo Incantato', 'Luce', 'Invisibilita'],
+				'incantesimi_memorizzati': ['Sonno', 'Dardo Incantato'], 'slot_usati': {}}
+		with self.assertRaisesRegex(ValueError, 'Scegli quale'):
+			game.prepara_incantesimo(hero, 'Luce')
+		self.assertEqual(hero['incantesimi_memorizzati'], ['Sonno', 'Dardo Incantato'])
+		with self.assertRaisesRegex(ValueError, 'stesso cerchio'):
+			game.prepara_incantesimo(hero, 'Invisibilita', 'Sonno')
+		game.prepara_incantesimo(hero, 'Luce', 'Sonno')
+		self.assertEqual(hero['incantesimi_memorizzati'], ['Luce', 'Dardo Incantato'])
+		self.assertEqual(hero['slot_usati'], {})
+		hero['incantesimi_memorizzati'] = []
+		hero['slot_usati'] = {'1': 2}
+		with self.assertRaisesRegex(ValueError, 'richiedono un riposo'):
+			game.prepara_incantesimo(hero, 'Sonno')
+		self.assertEqual(hero['incantesimi_memorizzati'], [])
+
 	def test_personaggio_senza_slot(self):
 		hero = {'nome': 'Dorian', 'classe': 'Guerriero', 'livello': 1}
 		self.assertEqual(game.incantesimi_disponibili_per_eroe(hero), [])

@@ -853,7 +853,7 @@ def prossima_soglia_pe(classe, livello, immortale=False):
         return livello * 100000
     dati = trova_dati_classe(classe)
     xp_tab = dati["xp"]
-    if livello >= len(xp_tab):
+    if livello >= dati["max_liv"] or livello >= len(xp_tab):
         return None
     return xp_tab[livello]
 
@@ -883,6 +883,13 @@ def sincronizza_statistiche_becmi(eroe):
             eroe["incantesimi_memorizzati"] = ["Purificare Cibo e Acqua"]
     if "incantesimi_appresi" not in eroe:
         eroe["incantesimi_appresi"] = incantesimi_iniziali(eroe)
+
+
+def livello_disponibile(eroe):
+    if eroe.get("immortale", False) or eroe.get("deceduto", False) or eroe.get("pf_attuali", 0) <= 0:
+        return False
+    soglia = prossima_soglia_pe(eroe["classe"], eroe["livello"])
+    return soglia is not None and eroe["pe"] >= soglia
 
 
 def verifica_passaggio_livello(eroe):
@@ -921,6 +928,22 @@ def verifica_passaggio_livello(eroe):
         for liv, _, dett in avanzamenti:
             print(f"{GIALLO}  -> {eroe['nome']} sale al Livello {liv} ({fascia_regole_becmi(liv)})! [{dett}]{RESET}")
         print(f"{CIANO}  -> Nuovi PF Max: {eroe['pf_max']} | {eroe['attacco']}{RESET}\n")
+    return avanzamenti
+
+
+def verifica_livello_comando(eroe):
+    if eroe.get("deceduto") or eroe.get("pf_attuali", 0) <= 0:
+        print(f"{eroe['nome']} non è cosciente e non può avanzare di livello.")
+        return []
+    avanzamenti = verifica_passaggio_livello(eroe)
+    soglia = prossima_soglia_pe(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
+    if eroe.get("immortale"):
+        prossimo = "La progressione immortale non è automatica."
+    elif soglia is None:
+        prossimo = "Livello massimo raggiunto."
+    else:
+        prossimo = f"Non può ancora avanzare. Prossima soglia: {soglia} PE (mancano {max(0, soglia - eroe['pe'])} PE)."
+    print(f"{eroe['nome']}: {eroe['classe']} livello {eroe['livello']}, {eroe['pe']} PE, PF {eroe['pf_attuali']}/{eroe['pf_max']}. {prossimo}")
     return avanzamenti
 
 
@@ -1603,6 +1626,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         "SCORTE INVENTARIO: i conteggi Torce, Razioni e Frecce nelle schede sono autorevoli e vengono gestiti dal codice. "
         "Non sottrarre scorte nei riquadri o nella narrazione: una torcia attiva è una sola luce condivisa dal party, e un'eventuale scorta consumata è quella di un solo personaggio. "
         "Non riportare Torce, Razioni o Frecce nei riquadri del party. La torcia attiva e il suo timer sono distinti dalle torce di scorta.\n"
+        "PROGRESSIONE: i livelli, PF massimi e capacità nelle schede sono autorevoli. Non dichiarare avanzamenti di livello né modificare PF massimi o capacità per un avanzamento non registrato dal motore; usa /livello per verificare PE e soglie. Il creatore può correggere la scheda per una decisione esplicita del DM.\n"
         "Un personaggio a 0 PF non deceduto è incosciente e non può agire; rispetta gli eventuali risultati dei tiri salvezza e delle cure deterministiche. "
         "I riquadri dei personaggi deceduti devono mantenere PF a 0, salvo una tua decisione esplicita di riportarli in vita.\n"
         "CONTROLLO INCANTESIMI OBBLIGATORIO: per ogni eroe, incantesimi preparati e slot disponibili indicati nella scheda sono lo stato autorevole. "
@@ -1686,7 +1710,7 @@ def applica_decisioni_resurrezione_dm(testo_dm: str, eroi_party: list, avventura
     return testo_dm
 
 
-def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None, aggiorna_mo_pe=True, solo_nominativi=False):
+def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None, aggiorna_mo_pe=True, solo_nominativi=False, avanzamento_automatico=True):
     for eroe in eroi_party:
         if eroe.get("deceduto"):
             continue
@@ -1698,8 +1722,12 @@ def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None, 
         if m:
             vecchi_pf = eroe["pf_attuali"]
             vecchie_mo = eroe["mo"]
-            eroe["pf_attuali"] = int(m.group(1))
-            eroe["pf_max"] = int(m.group(2))
+            pf, massimo = int(m.group(1)), int(m.group(2))
+            if massimo <= 0 or pf > massimo:
+                logging.warning("PF non validi nel riquadro DM per %s: %s/%s; PF non aggiornati", eroe["nome"], pf, massimo)
+            else:
+                eroe["pf_attuali"] = pf
+                eroe["pf_max"] = massimo
             eroe["ca"] = int(m.group(3))
             if aggiorna_mo_pe:
                 eroe["mo"] = int(m.group(4))
@@ -1708,7 +1736,8 @@ def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None, 
                 suona("danno")
             elif eroe["mo"] > vecchie_mo:
                 suona("tesoro")
-            verifica_passaggio_livello(eroe)
+            if avanzamento_automatico:
+                verifica_passaggio_livello(eroe)
 
     if "20 ->" in testo_dm or "20 naturale" in testo_dm.lower() or "critico" in testo_dm.lower():
         suona("critico")
@@ -2552,14 +2581,11 @@ def gestisci_comando_livello(db: DnDDatabase, eroi_party: list, avventura: dict)
     clear_console()
     sincronizza_statistiche_becmi(eroe)
     mostra_scheda(eroe)
-    avanzamenti = verifica_passaggio_livello(eroe)
+    if eroe.get("deceduto") or eroe.get("pf_attuali", 0) <= 0:
+        verifica_livello_comando(eroe)
+        return
+    avanzamenti = verifica_livello_comando(eroe)
     if avanzamenti:
-        msg = f"{eroe['nome']} e salito al Livello {eroe['livello']} ({eroe['fascia_becmi']})! Ora ha {eroe['pf_max']} PF max, {eroe['attacco']}."
-        risp = f"Congratulazioni! Ho registrato il passaggio di {eroe['nome']} al Livello {eroe['livello']}.\n\nCosa fate?"
-        avventura["storia"].append({"role": "user", "parts": [{"text": msg}]})
-        avventura["storia"].append({"role": "model", "parts": [{"text": risp}]})
-        db.aggiungi_messaggio(avventura["id"], "user", msg)
-        db.aggiungi_messaggio(avventura["id"], "model", risp)
         db.salva_personaggio(eroe)
         input(f"\n{DIM}Premi INVIO per continuare...{RESET}")
         return
@@ -3616,6 +3642,37 @@ def slot_liberi_per_preparazione(eroe: dict, cerchio: int) -> int:
     return max(0, slots.get(cerchio, 0) - usati - preparati)
 
 
+def prepara_incantesimo(eroe: dict, nome: str, da_sostituire: str = "") -> str:
+    if nome not in incantesimi_disponibili_per_eroe(eroe):
+        raise ValueError("Incantesimo non appreso o non disponibile per questo personaggio.")
+    cerchio = INCANTESIMI_DATABASE[nome]["cerchio"]
+    preparati = eroe.get("incantesimi_memorizzati", [])
+    candidati = [inc for inc in preparati if INCANTESIMI_DATABASE.get(inc, {}).get("cerchio") == cerchio]
+    slots = slot_incantesimi_per_cerchio(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
+    usati = eroe.get("slot_usati", {}).get(str(cerchio), 0)
+    if da_sostituire:
+        corrispondenze = [inc for inc in candidati if inc.casefold() == da_sostituire.casefold()]
+        if not corrispondenze:
+            raise ValueError("Incantesimo da sostituire non preparato nello stesso cerchio.")
+        precedente = corrispondenze[0]
+    elif slot_liberi_per_preparazione(eroe, cerchio):
+        eroe.setdefault("incantesimi_memorizzati", []).append(nome)
+        return f"{eroe['nome']} ha preparato {nome} ({cerchio}° cerchio)."
+    elif len(set(candidati)) == 1:
+        precedente = candidati[0]
+    elif candidati:
+        elenco = ", ".join(dict.fromkeys(candidati))
+        raise ValueError(f"Scegli quale incantesimo sostituire tra: {elenco}. Usa /memorizza {nome} | <incantesimo preparato>.")
+    else:
+        raise ValueError(f"Nessuno slot libero per il {cerchio}° cerchio: gli slot usati richiedono un riposo.")
+    if usati + len(candidati) > slots.get(cerchio, 0):
+        raise ValueError("Slot usati e preparati incoerenti: correggi la scheda prima di sostituire un incantesimo.")
+    if precedente == nome:
+        return f"{nome} è già preparato per {eroe['nome']}."
+    preparati[preparati.index(precedente)] = nome
+    return f"{eroe['nome']} ha sostituito {precedente} con {nome} ({cerchio}° cerchio)."
+
+
 def mostra_grimorio_e_incantesimi(eroe: dict):
     slots = slot_incantesimi_per_cerchio(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
     if not slots:
@@ -3654,7 +3711,6 @@ def mostra_grimorio_e_incantesimi(eroe: dict):
             print(f"  {nome} ({info['cerchio']}° Cerchio) — {info['desc']}")
     else:
         print("  Nessun incantesimo appreso per i cerchi disponibili.")
-    print("La preparazione richiede uno slot libero.")
 
 
 def memorizza_incantesimo_eroe(db, eroe: dict):
@@ -3674,13 +3730,25 @@ def memorizza_incantesimo_eroe(db, eroe: dict):
     if scelta.isdigit() and 1 <= int(scelta) <= len(inc_disponibili):
         scelto = inc_disponibili[int(scelta) - 1]
         cerchio = INCANTESIMI_DATABASE[scelto]["cerchio"]
-        if not slot_liberi_per_preparazione(eroe, cerchio):
-            print(f"\n{ROSSO}Nessuno slot libero per preparare un incantesimo del {cerchio}° Cerchio.{RESET}")
+        candidati = list(dict.fromkeys(inc for inc in eroe.get("incantesimi_memorizzati", [])
+                                      if INCANTESIMI_DATABASE.get(inc, {}).get("cerchio") == cerchio))
+        precedente = ""
+        if not slot_liberi_per_preparazione(eroe, cerchio) and len(candidati) > 1:
+            for idx, nome in enumerate(candidati, 1):
+                print(f"  [{idx}] {nome}")
+            scelta_precedente = input("Quale incantesimo sostituire? (0 per annullare) > ").strip()
+            if not scelta_precedente.isdigit() or not 1 <= int(scelta_precedente) <= len(candidati):
+                print("Preparazione annullata.")
+                return
+            precedente = candidati[int(scelta_precedente) - 1]
+        try:
+            risultato = prepara_incantesimo(eroe, scelto, precedente)
+        except ValueError as exc:
+            print(f"\n{ROSSO}{exc}{RESET}")
         else:
-            eroe.setdefault("incantesimi_memorizzati", []).append(scelto)
             db.salva_personaggio(eroe)
             suona("magia")
-            print(f"\n{VERDE}Incantesimo '{scelto}' memorizzato con successo per {eroe['nome']}!{RESET}")
+            print(f"\n{VERDE}{risultato}{RESET}")
         time.sleep(1.2)
 
 
@@ -3785,12 +3853,14 @@ def rileva_ambiente_e_luce(testo_dm: str, azione: str = "", st_attuale: Optional
     m_tag = re.search(r"\[\s*ambiente:\s*([^\]]+)\]", testo_dm, re.IGNORECASE)
     if m_tag:
         val = m_tag.group(1).strip().lower()
-        if any(k in val for k in ["taverna", "locanda", "citt", "villaggio", "borgo", "giorno", "aperto", "luce", "sole", "bottega", "osteria"]):
-            return True, m_tag.group(1).strip(), False
         if any(k in val for k in ["dungeon", "cripta", "buio", "sotterrane", "caverna", "grotta", "notte", "catacomb", "rovine buie"]):
             return False, m_tag.group(1).strip(), False
+        if any(k in val for k in ["taverna", "locanda", "citt", "villaggio", "borgo", "giorno", "aperto", "luce", "sole", "bottega", "osteria"]):
+            return True, m_tag.group(1).strip(), False
 
     # 2. Transizioni esplicite verso luoghi illuminati
+    if re.search(r"\b(?:viaggiate|viaggiano|viaggiamo|viaggiando|viaggio|camminate|camminano|marciate|proseguite)\b[^.!?\n]{0,80}\b(?:di giorno|durante il giorno|alla luce del sole|sotto il sole)\b", testo_dm, re.IGNORECASE):
+        return True, "All'aperto (Giorno)", False
     transizioni_luce = [
         r"\b(entrat[eio]|entri|entriamo|tornat[eio]|torniamo|arrivat[eio]|siete|vi\s+trovate)\s+.*?\b(locanda|taverna|villaggio|citt[aà]|borgo|casa|tempio|bottega|osteria|piazza|mercato)\b",
         r"\b(uscit[eio]|uscite|usciamo|tornate|salite)\s+.*?\b(all[\'\s]aperto|fuori|alla\s+luce|in\s+superficie|dal\s+dungeon|dalla\s+cripta)\b"
