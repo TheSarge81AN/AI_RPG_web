@@ -11,6 +11,7 @@ SCENARIO = r"""
 import copy
 import json
 import threading
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 import dnd_web as web
@@ -37,9 +38,12 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		global cookie
 		request = Request(f'http://127.0.0.1:{server.server_port}{path}', json.dumps(payload).encode(),
 						  {'Content-Type': 'application/json', 'Cookie': cookie})
-		with urlopen(request, timeout=5) as response:
-			cookie = response.headers.get('Set-Cookie', '').split(';')[0] or cookie
-			return json.load(response)
+		try:
+			with urlopen(request, timeout=5) as response:
+				cookie = response.headers.get('Set-Cookie', '').split(';')[0] or cookie
+				return json.load(response)
+		except HTTPError as error:
+			return json.load(error)
 	try:
 		post('/api/login', {'username': 'tester', 'password': 'Password-test-123'})
 		classes = {value['classe'].casefold(): key for key, value in web.game.CLASSI_BASE.items()}
@@ -100,6 +104,37 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		).fetchone()['testo']
 		assert '[ESITO DM:' not in latest_message, latest_message
 		assert '| Torce:' not in prompts[-1], prompts[-1]
+		before_multi_action = len(gemini_calls)
+		multi_result = post('/api/action', {
+			'adventure_id': adventure['id'],
+			'action': 'Elara: controllo il corridoio.\nDorian: proteggo l\'ingresso.'
+		})
+		multi_action = gemini_calls[-1][-1]['parts'][0]['text']
+		assert '[Elara] controllo il corridoio.' in multi_action, multi_action
+		assert '[Dorian] proteggo l\'ingresso.' in multi_action, multi_action
+		assert multi_action.count('[Elara]') == 1, multi_action
+		assert 'nello stesso round e nella stessa risposta' in prompts[-1], prompts[-1]
+		assert len(gemini_calls) == before_multi_action + 1
+		invalid_multi = post('/api/action', {
+			'adventure_id': adventure['id'], 'action': 'Elara: avanzo.\nazione senza nome.'
+		})
+		assert 'Ogni riga deve iniziare' in invalid_multi.get('error', ''), invalid_multi
+		assert len(gemini_calls) == before_multi_action + 1
+		adventure_record = web.DB.carica_tutte_avventure()[adventure['id']]
+		adventure_record['stato_dungeon']['torcia_turni'] = 2
+		adventure_record['stato_dungeon']['torcia_attiva'] = True
+		adventure_record['stato_dungeon']['luce_ambientale'] = False
+		web.DB.salva_metadati_avventura(adventure_record)
+		warning_result = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: resto in guardia.'})
+		torch_warning = gemini_calls[-1][-1]['parts'][0]['text']
+		assert 'La torcia sta tremolando e sta per spegnersi (1 turno rimasto)!' in torch_warning, torch_warning
+		assert chr(27) not in torch_warning, repr(torch_warning)
+		assert chr(27) not in json.dumps(warning_result), repr(warning_result)
+		assert 'La torcia sta tremolando e sta per spegnersi (1 turno rimasto)!' in json.dumps(warning_result), warning_result
+		with patch.object(web, 'execute_slash', return_value=(True, '\x1b[93mOutput comando\x1b[0m')):
+			ansi_result = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /test'})
+		assert ansi_result['output'] == 'Output comando', ansi_result
+		assert chr(27) not in json.dumps(ansi_result), repr(ansi_result)
 		for name in ('Dorian', 'Elara'):
 			hero = web.DB.carica_tutti_personaggi()[name]
 			hero['equip'] = [item for item in hero['equip'] if 'torc' not in item.casefold()] + ['6 Torce']

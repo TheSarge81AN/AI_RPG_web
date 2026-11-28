@@ -113,8 +113,20 @@ def api_key_status():
     return {"configured": bool(active_key), "source": source, "masked": masked}
 
 
+def strip_ansi_codes(value):
+    if isinstance(value, str):
+        return re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", value)
+    if isinstance(value, dict):
+        return {strip_ansi_codes(key): strip_ansi_codes(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [strip_ansi_codes(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(strip_ansi_codes(item) for item in value)
+    return value
+
+
 def json_response(handler, status, data, headers=None):
-    payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    payload = json.dumps(strip_ansi_codes(data), ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(payload)))
@@ -212,6 +224,17 @@ def action_actor_override(action, party_names):
         if actor_action:
             return name, actor_action
     return None
+
+
+def parse_party_action_lines(action, party_names):
+    lines = [line.strip() for line in action.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return None
+
+    parsed = [action_actor_override(line, party_names) for line in lines]
+    if any(item is None for item in parsed):
+        return []
+    return parsed
 
 
 def is_unverified_spell_cast(action):
@@ -474,12 +497,27 @@ def perform_action(adventure_id, action, user):
                 return 409, {"error": "Non è possibile identificare il tuo personaggio in questa avventura. Contatta il proprietario della sessione."}
             AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
-        actor_override = action_actor_override(action, party_names)
-        if actor_override:
-            requested_actor, action = actor_override
-            if requested_actor.casefold() not in owned_names:
-                return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
-            character_name = requested_actor
+        party_actions = parse_party_action_lines(action, party_names)
+        if party_actions == []:
+            return 400, {"error": "Ogni riga deve iniziare con il nome di un personaggio del party, seguito dalla sua azione."}
+        multi_actor_actions = party_actions is not None
+        if multi_actor_actions:
+            for requested_actor, actor_action in party_actions:
+                if requested_actor.casefold() not in owned_names:
+                    return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
+                if actor_action.startswith("/"):
+                    return 400, {"error": "I comandi con / vanno inviati separatamente; le azioni dei personaggi possono essere inviate insieme."}
+                actor = next((hero for hero in party if hero["nome"].casefold() == requested_actor.casefold()), None)
+                if actor is None or actor.get("deceduto") or actor["pf_attuali"] <= 0:
+                    return 403, {"error": f"{requested_actor} non è cosciente e non può agire."}
+            action = "\n".join(f"[{name}] {actor_action}" for name, actor_action in party_actions)
+        else:
+            actor_override = action_actor_override(action, party_names)
+            if actor_override:
+                requested_actor, action = actor_override
+                if requested_actor.casefold() not in owned_names:
+                    return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
+                character_name = requested_actor
         if "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE:" in action.upper():
             return 400, {"error": "Il testo di autorizzazione al lancio è riservato al motore; usa /lancia."}
 
@@ -555,7 +593,8 @@ def perform_action(adventure_id, action, user):
 
         st_d = adventure.setdefault("stato_dungeon", {})
         for warning in game.aggiorna_tempo_e_torce(adventure, party):
-            action += "\n" + warning
+            clean_warning = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", warning)
+            action += "\n" + clean_warning
         turn = (len(adventure["storia"]) // 2) + 1
         encounter = game.verifica_incontro_errante(adventure, turn)
         if encounter:
@@ -573,7 +612,8 @@ def perform_action(adventure_id, action, user):
         if adventure.get("buio_totale"):
             action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
 
-        action = f"[{character_name}] {action}"
+        if not multi_actor_actions:
+            action = f"[{character_name}] {action}"
         adventure["storia"].append({"role": "user", "parts": [{"text": action}]})
         with LOCK:
             DB.aggiungi_messaggio(adventure_id, "user", action)
@@ -1452,7 +1492,7 @@ PAGE = r"""<!doctype html>
     <div id="output"></div>
     <div class="composer">
       <div class="composer-row">
-        <textarea id="action" placeholder="Descrivi l'azione (es. Elara: esamino la porta) oppure usa /inventario"></textarea>
+        <textarea id="action" placeholder="Descrivi l'azione (es. Elara: esamino la porta). Per più personaggi, una riga per ciascuno; i comandi / si inviano separatamente."></textarea>
         <button id="commandsBtn" class="secondary" type="button" aria-label="Mostra i comandi disponibili">Comandi</button>
         <button id="sendBtn">Invia</button>
       </div>
