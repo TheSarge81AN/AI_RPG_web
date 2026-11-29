@@ -1,0 +1,153 @@
+"""Sessione Ironsworn: stato serializzabile, comandi testuali e istruzioni per il DM AI."""
+
+from __future__ import annotations
+
+import random
+import shlex
+from typing import Optional
+
+import ironsworn_dati as dati
+import ironsworn_mosse as mosse
+import ironsworn_oracoli as oracoli
+import ironsworn_personaggio as pgmod
+import ironsworn_tracce as tracce
+
+AIUTO = (
+    "Comandi Ironsworn:\n"
+    "/scheda — mostra la scheda\n"
+    "/mosse — elenca le mosse\n"
+    "/mossa <nome> [statistica] [+bonus] [brucia] — tira una mossa con tiro azione\n"
+    "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
+    "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
+    "/voto <rango> <testo> — giura un voto (problematico, pericoloso, formidabile, estremo, epico)\n"
+    "/traccia <tipo> <rango> <nome> — crea una traccia (viaggio, combattimento, legame, altro)\n"
+    "/tracce — elenca le tracce\n"
+    "/segna <traccia> [n] — segna progresso\n"
+    "/completa <traccia> [mossa] — tiro progresso (default: fulfill_your_vow)"
+)
+
+
+def nuovo_stato() -> dict:
+    return {"personaggi": {}, "tracce": [], "registro": []}
+
+
+def aggiungi_personaggio(stato: dict, pg: dict) -> None:
+    if pg["nome"] in stato["personaggi"]:
+        raise ValueError("Esiste già un personaggio con questo nome.")
+    stato["personaggi"][pg["nome"]] = pg
+
+
+def _formatta(r: mosse.RisultatoMossa) -> str:
+    e = r.esito
+    righe = [f"{r.nome}: {' '.join(r.note)}"]
+    if e:
+        dado = f"d6 {e['dado_azione']} → " if e["dado_azione"] is not None else ""
+        righe.append(f"{dado}punteggio {e['punteggio']} vs {e['sfida'][0]} e {e['sfida'][1]}: "
+                     f"{mosse.dadi.NOMI_ESITO[e['esito']]}{' (coincidenza)' if e['coincidenza'] else ''}")
+    if r.bruciabile:
+        righe.append("Puoi bruciare lo slancio per migliorare l'esito (ripeti con 'brucia').")
+    righe.extend(f"• {x}" for x in r.effetti)
+    if r.testo:
+        righe.append(r.testo)
+    return "\n".join(righe)
+
+
+def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
+    brucia, bonus, scelta, nome = False, 0, None, []
+    for a in argomenti:
+        b = a.lower()
+        if b == "brucia":
+            brucia = True
+        elif b[0] in "+-" and b[1:].isdigit():
+            bonus += int(b)
+        elif b in dati.STATISTICHE or b in pgmod.INDICATORI:
+            scelta = b
+        else:
+            nome.append(a)
+    return " ".join(nome), scelta, bonus, brucia
+
+
+def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Random] = None) -> str:
+    """Interpreta un comando /... e restituisce il testo da mostrare. Solleva ValueError su input errato."""
+    rng = rng or random
+    parti = shlex.split(testo.strip())
+    if not parti or not parti[0].startswith("/"):
+        raise ValueError("Non è un comando.")
+    cmd, args = parti[0][1:].lower(), parti[1:]
+    pg = stato["personaggi"].get(attore)
+    if pg is None:
+        raise ValueError(f"Personaggio sconosciuto: {attore}")
+    try:
+        if cmd in ("help", "aiuto"):
+            return AIUTO
+        if cmd == "scheda":
+            return pgmod.riepilogo(pg)
+        if cmd == "mosse":
+            return mosse.elenca_mosse_testo()
+        if cmd == "mossa":
+            nome, scelta, bonus, brucia = _parse_mossa(args)
+            risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, brucia, rng)
+            stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+            return _formatta(risultato)
+        if cmd == "oracolo":
+            if not args:
+                raise ValueError("Indica la tabella, es. /oracolo action")
+            r = oracoli.tira_oracolo(args[0], rng)
+            return f"{r['nome']} (d100 = {r['tiro']}): {r['testo']}"
+        if cmd == "si":
+            r = oracoli.chiedi_oracolo(args[0] if args else "50/50", rng)
+            extra = " — eccezione: qualcosa di inatteso" if r["coincidenza"] else ""
+            return f"d100 = {r['tiro']} (soglia {r['soglia']}): {'SÌ' if r['si'] else 'NO'}{extra}"
+        if cmd == "voto":
+            if len(args) < 2:
+                raise ValueError("Uso: /voto <rango> <testo>")
+            t = tracce.nuova_traccia("voto", " ".join(args[1:]), args[0], attore)
+            stato["tracce"].append(t)
+            risultato = mosse.risolvi_azione(pg, "swear_an_iron_vow", None, 0, False, rng)
+            return f"Voto giurato: {tracce.descrivi(t)}\n" + _formatta(risultato)
+        if cmd == "traccia":
+            if len(args) < 3:
+                raise ValueError("Uso: /traccia <tipo> <rango> <nome>")
+            t = tracce.nuova_traccia(args[0].lower(), " ".join(args[2:]), args[1], attore)
+            stato["tracce"].append(t)
+            return f"Traccia creata: {tracce.descrivi(t)}"
+        if cmd == "tracce":
+            return "\n".join(tracce.descrivi(t) for t in stato["tracce"]) or "Nessuna traccia."
+        if cmd == "segna":
+            if not args:
+                raise ValueError("Uso: /segna <traccia> [n]")
+            t = tracce.trova_traccia(stato["tracce"], args[0])
+            if t is None:
+                raise ValueError("Traccia non trovata o ambigua.")
+            volte = int(args[1]) if len(args) > 1 and args[1].isdigit() else 1
+            tracce.segna_progresso(t, volte)
+            return tracce.descrivi(t)
+        if cmd == "completa":
+            if not args:
+                raise ValueError("Uso: /completa <traccia> [mossa]")
+            t = tracce.trova_traccia(stato["tracce"], args[0])
+            if t is None:
+                raise ValueError("Traccia non trovata o ambigua.")
+            predefinita = {"viaggio": "reach_your_destination", "combattimento": "end_the_fight"}.get(t["tipo"], "fulfill_your_vow")
+            risultato = mosse.risolvi_progresso(pg, t, args[1] if len(args) > 1 else predefinita, rng)
+            stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+            return _formatta(risultato)
+    except KeyError as e:
+        raise ValueError(str(e.args[0])) from e
+    raise ValueError(f"Comando sconosciuto: /{cmd}. Usa /help.")
+
+
+def prompt_dm(stato: dict) -> str:
+    """Istruzioni per il DM AI: la narrazione resta all'IA, i tiri e i numeri al motore."""
+    schede = "\n".join(pgmod.riepilogo(pg) for pg in stato["personaggi"].values()) or "(nessun personaggio)"
+    voci = "\n".join(tracce.descrivi(t) for t in stato["tracce"]) or "(nessuna traccia)"
+    return (
+        "Sei il narratore di una partita di Ironsworn nelle Terre del Ferro (Ironlands), in italiano. "
+        "Applica la fiction first: descrivi la scena, chiedi al giocatore cosa fa e indica quale mossa "
+        "(es. Face Danger, Gather Information, Strike) si attiva. NON tirare dadi e NON inventare esiti "
+        "meccanici: i tiri, lo slancio, gli indicatori (salute, spirito, scorte) e le tracce sono gestiti "
+        "dal motore con i comandi /mossa, /oracolo, /si, /voto, /segna, /completa. "
+        "Dopo un fallimento descrivi un costo drammatico (Pay the Price), dopo un colpo debole un costo "
+        "e dopo un colpo forte un successo pieno.\n\n"
+        f"PERSONAGGI:\n{schede}\n\nTRACCE:\n{voci}\n"
+    )

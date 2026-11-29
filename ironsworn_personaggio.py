@@ -1,0 +1,148 @@
+"""Personaggi Ironsworn: statistiche, indicatori, slancio, impatti, asset e legacy."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import ironsworn_dadi as dadi
+import ironsworn_dati as dati
+
+ARRAY_STATISTICHE = (3, 2, 2, 1, 1)
+NUM_ASSET_INIZIALI = 3
+INDICATORI = ("health", "spirit", "supply")
+NOMI_INDICATORI = {"health": "Salute", "spirit": "Spirito", "supply": "Scorte"}
+NOMI_STAT = {"edge": "Agilità", "heart": "Cuore", "iron": "Ferro", "shadow": "Ombra", "wits": "Astuzia"}
+INDICATORE_MAX = 5
+INDICATORE_BLOCCATO_DA = {"health": "wounded", "spirit": "shaken", "supply": "unprepared"}
+IMPATTI = ("wounded", "shaken", "unprepared", "encumbered", "maimed", "corrupted", "cursed", "tormented")
+LEGACY = ("quests", "bonds", "discoveries")
+ORIGINI = {"ironlander": "Ironlander", "firstborn": "Firstborn (elfo)"}
+XP_PER_ASSET_NUOVO, XP_PER_ABILITA = 3, 2
+
+
+def crea_personaggio(
+    nome: str, statistiche: dict[str, int], asset: list[str], origine: str = "ironlander"
+) -> dict:
+    """Crea un personaggio valido: array 3/2/2/1/1 e tre asset iniziali distinti."""
+    nome = nome.strip()
+    if origine not in ORIGINI:
+        raise ValueError(f"Origine sconosciuta: {origine}. Usa {', '.join(ORIGINI)}.")
+    if not nome or len(nome) > 60:
+        raise ValueError("Il nome deve avere da 1 a 60 caratteri.")
+    if set(statistiche) != set(dati.STATISTICHE):
+        raise ValueError(f"Servono esattamente le statistiche: {', '.join(dati.STATISTICHE)}.")
+    if sorted(statistiche.values(), reverse=True) != sorted(ARRAY_STATISTICHE, reverse=True):
+        raise ValueError("Assegna i valori 3, 2, 2, 1, 1 alle cinque statistiche.")
+    if len(asset) != NUM_ASSET_INIZIALI or len(set(asset)) != NUM_ASSET_INIZIALI:
+        raise ValueError(f"Scegli {NUM_ASSET_INIZIALI} asset distinti.")
+    asset_pg = []
+    for chiave in asset:
+        a = dati.get_asset(chiave)
+        abilita = [bool(ab.get("enabled")) for ab in a["abilities"]]
+        if not abilita[0]:
+            abilita[0] = True
+        asset_pg.append({"id": chiave, "abilita": abilita})
+    pg = {
+        "nome": nome,
+        "origine": origine,
+        "statistiche": dict(statistiche),
+        "indicatori": {m: INDICATORE_MAX for m in INDICATORI},
+        "slancio": dadi.SLANCIO_INIZIALE,
+        "impatti": {i: False for i in IMPATTI},
+        "asset": asset_pg,
+        "legacy": {k: 0 for k in LEGACY},
+        "xp_guadagnata": 0,
+        "xp_spesa": 0,
+        "morto": False,
+        "note": "",
+    }
+    return pg
+
+
+def elenca_percorsi() -> dict[str, str]:
+    """Asset selezionabili in creazione (in Ironsworn non esistono classi: gli asset ne fanno le veci)."""
+    return {chiave: a["name"] for chiave, a in dati.elenca_asset().items()}
+
+
+def numero_impatti(pg: dict) -> int:
+    return sum(1 for attivo in pg["impatti"].values() if attivo)
+
+
+def slancio_max(pg: dict) -> int:
+    return dadi.SLANCIO_MAX - numero_impatti(pg)
+
+
+def slancio_reset(pg: dict) -> int:
+    return max(0, dadi.SLANCIO_INIZIALE - numero_impatti(pg))
+
+
+def imposta_slancio(pg: dict, valore: int) -> int:
+    pg["slancio"] = max(dadi.SLANCIO_MIN, min(slancio_max(pg), valore))
+    return pg["slancio"]
+
+
+def cambia_slancio(pg: dict, delta: int) -> int:
+    return imposta_slancio(pg, pg["slancio"] + delta)
+
+
+def brucia_slancio(pg: dict) -> int:
+    """Restituisce lo slancio bruciato e lo riporta al valore di reset."""
+    bruciato = pg["slancio"]
+    pg["slancio"] = slancio_reset(pg)
+    return bruciato
+
+
+def cambia_indicatore(pg: dict, indicatore: str, delta: int) -> int:
+    """Modifica un indicatore; il recupero è bloccato dall'impatto associato. Ritorna il valore."""
+    if indicatore not in INDICATORI:
+        raise ValueError(f"Indicatore sconosciuto: {indicatore}")
+    if delta > 0 and pg["impatti"].get(INDICATORE_BLOCCATO_DA[indicatore]):
+        return pg["indicatori"][indicatore]
+    pg["indicatori"][indicatore] = max(0, min(INDICATORE_MAX, pg["indicatori"][indicatore] + delta))
+    return pg["indicatori"][indicatore]
+
+
+def imposta_impatto(pg: dict, impatto: str, attivo: bool = True) -> None:
+    if impatto not in IMPATTI:
+        raise ValueError(f"Impatto sconosciuto: {impatto}")
+    pg["impatti"][impatto] = attivo
+    imposta_slancio(pg, pg["slancio"])
+
+
+def guadagna_xp(pg: dict, quantita: int) -> None:
+    pg["xp_guadagnata"] += max(0, quantita)
+
+
+def xp_disponibile(pg: dict) -> int:
+    return pg["xp_guadagnata"] - pg["xp_spesa"]
+
+
+def acquista_asset(pg: dict, chiave: str) -> None:
+    if any(a["id"] == chiave for a in pg["asset"]):
+        raise ValueError("Possiedi già questo asset.")
+    if xp_disponibile(pg) < XP_PER_ASSET_NUOVO:
+        raise ValueError("XP insufficiente.")
+    a = dati.get_asset(chiave)
+    pg["xp_spesa"] += XP_PER_ASSET_NUOVO
+    pg["asset"].append({"id": chiave, "abilita": [bool(ab.get("enabled")) for ab in a["abilities"]]})
+
+
+def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
+    voce = next((a for a in pg["asset"] if a["id"] == chiave), None)
+    if voce is None or not 0 <= indice < len(voce["abilita"]):
+        raise ValueError("Asset o abilità non valida.")
+    if voce["abilita"][indice]:
+        raise ValueError("Abilità già acquisita.")
+    if xp_disponibile(pg) < XP_PER_ABILITA:
+        raise ValueError("XP insufficiente.")
+    pg["xp_spesa"] += XP_PER_ABILITA
+    voce["abilita"][indice] = True
+
+
+def riepilogo(pg: dict) -> str:
+    st = " ".join(f"{NOMI_STAT[s]} {v}" for s, v in pg["statistiche"].items())
+    ind = " ".join(f"{NOMI_INDICATORI[m]} {v}/{INDICATORE_MAX}" for m, v in pg["indicatori"].items())
+    imp = ", ".join(i for i, a in pg["impatti"].items() if a) or "nessuno"
+    asset = ", ".join(dati.get_asset(a["id"])["name"] for a in pg["asset"])
+    return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, reset {slancio_reset(pg)})"
+            f"\nImpatti: {imp}\nAsset: {asset}\nXP {xp_disponibile(pg)} disponibili")

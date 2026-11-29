@@ -1,0 +1,59 @@
+"""Oracoli Ironsworn: tabelle Datasworn e domande sì/no ("Ask the Oracle")."""
+
+from __future__ import annotations
+
+import random
+from typing import Optional
+
+import ironsworn_dati as dati
+
+PROBABILITA = {
+    "quasi_certo": 90, "probabile": 75, "50/50": 50, "improbabile": 25, "poco_probabile": 10,
+}
+ALIAS_PROBABILITA = {
+    "almost_certain": "quasi_certo", "likely": "probabile", "50_50": "50/50", "5050": "50/50",
+    "unlikely": "improbabile", "small_chance": "poco_probabile",
+}
+
+
+def _dado(rng, dado: str) -> int:
+    facce = int(dado.lower().split("d")[1])
+    return rng.randint(1, facce)
+
+
+def trova_oracolo(nome: str) -> tuple[str, dict]:
+    """Trova un oracolo per percorso completo, chiave breve univoca o prefisso."""
+    cerca = nome.strip().lower().replace(" ", "_")
+    oracoli = dati.elenca_oracoli()
+    if cerca in oracoli:
+        return cerca, oracoli[cerca]
+    esatte = [(p, o) for p, o in oracoli.items() if p.split("/")[-1] == cerca]
+    if len(esatte) == 1:
+        return esatte[0]
+    prefisso = [(p, o) for p, o in oracoli.items() if p.startswith(cerca) or p.split("/")[-1].startswith(cerca)]
+    if len(prefisso) == 1:
+        return prefisso[0]
+    raise KeyError(f"Oracolo sconosciuto o ambiguo: {nome}")
+
+
+def tira_oracolo(nome: str, rng: Optional[random.Random] = None) -> dict:
+    """Tira su una tabella: restituisce percorso, tiro e testo del risultato."""
+    rng = rng or random
+    percorso, oracolo = trova_oracolo(nome)
+    tiro = _dado(rng, oracolo["dice"])
+    riga = next((r for r in oracolo["rows"] if r["min"] <= tiro <= r["max"]), None)
+    if riga is None:
+        raise ValueError(f"Nessuna riga per il tiro {tiro} in {percorso}")
+    return {"oracolo": percorso, "nome": oracolo["name"], "tiro": tiro, "testo": dati.pulisci_testo(riga["text"])}
+
+
+def chiedi_oracolo(probabilita: str = "50/50", rng: Optional[random.Random] = None) -> dict:
+    """Domanda sì/no: sì se il d100 è <= alla percentuale; doppie (11, 22...) indicano un'eccezione."""
+    rng = rng or random
+    chiave = ALIAS_PROBABILITA.get(probabilita.strip().lower(), probabilita.strip().lower())
+    if chiave not in PROBABILITA:
+        raise ValueError(f"Probabilità sconosciuta: {probabilita}. Usa {', '.join(PROBABILITA)}")
+    soglia = PROBABILITA[chiave]
+    tiro = rng.randint(1, 100)
+    doppia = tiro < 100 and tiro % 11 == 0
+    return {"probabilita": chiave, "soglia": soglia, "tiro": tiro, "si": tiro <= soglia, "coincidenza": doppia}

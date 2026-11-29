@@ -1,0 +1,123 @@
+import random
+import unittest
+
+import ironsworn_fork as iw
+import ironsworn_dadi as dadi
+import ironsworn_dati as dati
+import ironsworn_mosse as mosse
+import ironsworn_oracoli as oracoli
+import ironsworn_personaggio as pgmod
+import ironsworn_sessione as sessione
+import ironsworn_tracce as tracce
+
+STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
+ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
+
+
+def eroe():
+    return pgmod.crea_personaggio("Aela", STAT, ASSET)
+
+
+class FakeRng:
+    def __init__(self, *valori):
+        self.valori = list(valori)
+
+    def randint(self, a, b):
+        return self.valori.pop(0)
+
+
+class DadiTests(unittest.TestCase):
+    def test_slancio_negativo_annulla_dado(self):
+        esito = dadi.tiro_azione(2, slancio=-3, rng=FakeRng(3, 5, 5))
+        self.assertEqual(esito.punteggio, 2)
+
+    def test_bruciare_slancio(self):
+        esito = dadi.tiro_azione(1, slancio=9, rng=FakeRng(1, 5, 6))
+        self.assertEqual(esito.esito, dadi.FALLIMENTO)
+        self.assertEqual(esito.esito_se_bruci, dadi.COLPO_FORTE)
+        self.assertEqual(esito.brucia(9).esito, dadi.COLPO_FORTE)
+
+
+class PersonaggioTests(unittest.TestCase):
+    def test_creazione_e_validazione(self):
+        pg = eroe()
+        self.assertEqual(pg["slancio"], 2)
+        with self.assertRaises(ValueError):
+            pgmod.crea_personaggio("X", {**STAT, "edge": 2}, ASSET)
+        with self.assertRaises(ValueError):
+            pgmod.crea_personaggio("X", STAT, ASSET[:2])
+        with self.assertRaises(KeyError):
+            pgmod.crea_personaggio("X", STAT, ["path/inesistente", "path/rider", "path/wright"])
+
+    def test_impatti_slancio_e_recupero_bloccato(self):
+        pg = eroe()
+        pgmod.imposta_impatto(pg, "wounded")
+        self.assertEqual((pgmod.slancio_max(pg), pgmod.slancio_reset(pg)), (9, 1))
+        pgmod.cambia_indicatore(pg, "health", -3)
+        self.assertEqual(pgmod.cambia_indicatore(pg, "health", 1), 2)
+        self.assertEqual(pgmod.brucia_slancio(pg), 2)
+        self.assertEqual(pg["slancio"], 1)
+
+    def test_percorsi_disponibili(self):
+        self.assertIn("path/alchemist", pgmod.elenca_percorsi())
+
+
+class MosseTests(unittest.TestCase):
+    def test_face_danger_colpo_forte(self):
+        pg = eroe()
+        r = mosse.risolvi_azione(pg, "face_danger", "edge", rng=FakeRng(6, 2, 3))
+        self.assertEqual(r.esito["esito"], dadi.COLPO_FORTE)
+        self.assertEqual(pg["slancio"], 3)
+
+    def test_miss_non_cambia_slancio_e_bruciare(self):
+        pg = eroe()
+        pg["slancio"] = 9
+        r = mosse.risolvi_azione(pg, "face_danger", "wits", rng=FakeRng(1, 5, 6))
+        self.assertTrue(r.bruciabile)
+        r = mosse.risolvi_azione(pg, "face_danger", "wits", brucia=True, rng=FakeRng(1, 5, 6))
+        self.assertEqual(r.esito["esito"], dadi.COLPO_FORTE)
+        self.assertEqual(pg["slancio"], 3)  # reset 2 + 1 per il colpo forte
+
+    def test_scelta_statistica_non_valida(self):
+        with self.assertRaises(ValueError):
+            mosse.risolvi_azione(eroe(), "gather_information", "iron")
+
+    def test_voto_e_tiro_progresso(self):
+        pg = eroe()
+        t = tracce.nuova_traccia("voto", "Vendetta", "dangerous")
+        for _ in range(5):
+            tracce.segna_progresso(t)
+        self.assertEqual(t["tacche"], 40)
+        r = mosse.risolvi_progresso(pg, t, "fulfill_your_vow", FakeRng(1, 2))
+        self.assertEqual(r.esito["esito"], dadi.COLPO_FORTE)
+        self.assertEqual(pgmod.xp_disponibile(pg), 2)
+
+
+class OracoliTests(unittest.TestCase):
+    def test_tabella_e_si_no(self):
+        r = oracoli.tira_oracolo("action", FakeRng(1))
+        self.assertEqual((r["tiro"], r["testo"]), (1, "Scheme"))
+        self.assertTrue(oracoli.chiedi_oracolo("probabile", FakeRng(75))["si"])
+        self.assertFalse(oracoli.chiedi_oracolo("improbabile", FakeRng(26))["si"])
+        with self.assertRaises(KeyError):
+            oracoli.trova_oracolo("zzz")
+
+
+class SessioneTests(unittest.TestCase):
+    def test_comandi(self):
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, eroe())
+        rng = random.Random(7)
+        self.assertIn("Aela", sessione.esegui_comando(stato, "Aela", "/scheda", rng))
+        self.assertIn("Voto giurato", sessione.esegui_comando(stato, "Aela", "/voto pericoloso Salvare il villaggio", rng))
+        self.assertEqual(len(stato["tracce"]), 1)
+        sessione.esegui_comando(stato, "Aela", "/segna salvare 2", rng)
+        self.assertEqual(stato["tracce"][0]["tacche"], 16)
+        self.assertIn("Colpo", sessione.esegui_comando(stato, "Aela", "/completa salvare", rng))
+        with self.assertRaises(ValueError):
+            sessione.esegui_comando(stato, "Aela", "/boh", rng)
+        self.assertIn("Aela", sessione.prompt_dm(stato))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,19 +4,30 @@ Questo file e il punto d'ingresso del nuovo motore: i moduli successivi
 (personaggi, voti, progressi, oracoli, ambientazione, integrazione web/IA)
 verranno aggiunti accanto a questo file e orchestrati da qui.
 
-Per ora espone il nucleo meccanico: tiro azione, tiro progresso e slancio.
+Moduli: ironsworn_dadi (tiri), ironsworn_dati (Datasworn), ironsworn_personaggio,
+ironsworn_tracce, ironsworn_mosse, ironsworn_oracoli, ironsworn_sessione (comandi e prompt DM).
 """
 
 from __future__ import annotations
 
-import json
 import os
-import random
 import sys
-from dataclasses import dataclass
 from typing import Optional
 
-VERSIONE = "0.1.0"
+import ironsworn_dadi as dadi
+import ironsworn_dati as dati
+import ironsworn_mosse as mosse
+import ironsworn_oracoli as oracoli
+import ironsworn_personaggio as personaggio
+import ironsworn_sessione as sessione
+import ironsworn_tracce as tracce
+from ironsworn_dadi import (  # noqa: F401  (API pubblica del motore)
+    COLPO_DEBOLE, COLPO_FORTE, FALLIMENTO, SLANCIO_INIZIALE, SLANCIO_MAX, SLANCIO_MIN,
+    EsitoAzione, limita_slancio, tiro_azione, tiro_progresso, valuta,
+)
+from ironsworn_dati import DATASWORN_DIR, DATASWORN_REPO, DATASWORN_RULESETS, carica_datasworn  # noqa: F401
+
+VERSIONE = "0.2.0"
 
 MOTORE_DND = "dnd"
 MOTORE_IRONSWORN = "ironsworn"
@@ -28,9 +39,6 @@ CARTELLE_MODULI = {
     MOTORE_DND: "moduli_pdf",
     MOTORE_IRONSWORN: "moduli_ironsworn_pdf",
 }
-DATASWORN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "datasworn", "datasworn")
-DATASWORN_REPO = "https://github.com/rsek/datasworn"
-DATASWORN_RULESETS = ("classic", "delve", "starforged")
 
 # Modello di regole e fonte/copyright mostrati nella barra del titolo.
 INFO_MOTORI = {
@@ -51,69 +59,6 @@ INFO_MOTORI = {
 }
 MOTORI_DISPONIBILI = (MOTORE_DND,)
 
-STATISTICHE = ("ferro", "sangue", "ombra", "spirito", "cuore")
-SLANCIO_MIN, SLANCIO_MAX, SLANCIO_INIZIALE = -6, 10, 2
-
-COLPO_FORTE = "colpo_forte"
-COLPO_DEBOLE = "colpo_debole"
-FALLIMENTO = "fallimento"
-
-
-@dataclass
-class EsitoAzione:
-    """Risultato di un tiro azione o di un tiro progresso."""
-
-    dado_azione: Optional[int]
-    modificatore: int
-    punteggio: int
-    sfida: tuple[int, int]
-    esito: str
-    coincidenza: bool
-
-    @property
-    def descrizione(self) -> str:
-        nomi = {COLPO_FORTE: "Colpo forte", COLPO_DEBOLE: "Colpo debole", FALLIMENTO: "Fallimento"}
-        testo = nomi[self.esito]
-        return f"{testo} (coincidenza)" if self.coincidenza else testo
-
-
-def valuta(punteggio: int, sfida: tuple[int, int]) -> str:
-    """Confronta il punteggio con i due dadi sfida: batterne due e un colpo forte."""
-    battuti = sum(1 for d in sfida if punteggio > d)
-    return (FALLIMENTO, COLPO_DEBOLE, COLPO_FORTE)[battuti]
-
-
-def tira_sfida(rng: random.Random) -> tuple[int, int]:
-    return rng.randint(1, 10), rng.randint(1, 10)
-
-
-def tiro_azione(
-    statistica: int,
-    bonus: int = 0,
-    slancio: int = 0,
-    rng: Optional[random.Random] = None,
-) -> EsitoAzione:
-    """d6 + statistica + bonus (max 10) contro 2d10; lo slancio negativo annulla un 6 dell'azione se uguale al suo valore assoluto."""
-    rng = rng or random
-    dado = rng.randint(1, 6)
-    effettivo = 0 if slancio < 0 and dado == abs(slancio) else dado
-    punteggio = min(10, effettivo + statistica + bonus)
-    sfida = tira_sfida(rng)
-    return EsitoAzione(dado, statistica + bonus, punteggio, sfida, valuta(punteggio, sfida), sfida[0] == sfida[1])
-
-
-def tiro_progresso(
-    segni: int, rng: Optional[random.Random] = None
-) -> EsitoAzione:
-    """Il punteggio e il numero di caselle riempite (segni // 4), senza dado azione."""
-    rng = rng or random
-    punteggio = min(10, segni // 4)
-    sfida = tira_sfida(rng)
-    return EsitoAzione(None, 0, punteggio, sfida, valuta(punteggio, sfida), sfida[0] == sfida[1])
-
-
-def limita_slancio(valore: int) -> int:
-    return max(SLANCIO_MIN, min(SLANCIO_MAX, valore))
 
 
 def motore_valido(motore: str) -> bool:
@@ -122,20 +67,6 @@ def motore_valido(motore: str) -> bool:
 
 def motore_disponibile(motore: str) -> bool:
     return motore in MOTORI_DISPONIBILI
-
-
-def carica_datasworn(ruleset: str = "classic") -> dict:
-    """Carica un ruleset JSON dal repository Datasworn (submodule in vendor/datasworn)."""
-    if ruleset not in DATASWORN_RULESETS:
-        raise ValueError(f"Ruleset Datasworn sconosciuto: {ruleset}")
-    percorso = os.path.join(DATASWORN_DIR, ruleset, f"{ruleset}.json")
-    if not os.path.isfile(percorso):
-        raise FileNotFoundError(
-            "Datasworn non trovato: esegui 'git submodule update --init' per scaricare "
-            f"{DATASWORN_REPO}"
-        )
-    with open(percorso, encoding="utf-8") as f:
-        return json.load(f)
 
 
 def elenca_moduli(motore: str) -> list[str]:
