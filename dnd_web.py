@@ -1979,7 +1979,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 module_text = ""
                 module_path = ""
                 if module_name:
-                    module_path = os.path.join(ironsworn_fork.CARTELLE_MODULI[engine], os.path.basename(module_name))
+                    module_dir = game.MODULI_DIR if engine == ironsworn_fork.MOTORE_DND else ironsworn_fork.CARTELLE_MODULI[engine]
+                    module_path = os.path.join(module_dir, os.path.basename(module_name))
                     if os.path.isfile(module_path):
                         module_pdf = os.path.basename(module_path)
                         module_text, b64 = game.prepara_contenuto_modulo(module_path)
