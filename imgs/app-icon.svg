@@ -1,6 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#9c1c20"/>
-  <path d="M256 64 414 155v202l-158 91-158-91V155z" fill="#b9442d" stroke="#d5ad55" stroke-width="16" stroke-linejoin="round"/>
-  <path d="M256 72v180m0 0 150-87m-150 87 150 87m-150-87-150 87m150-87-150-87m150 87v180" fill="none" stroke="#d5ad55" stroke-width="8" stroke-linejoin="round"/>
-  <text x="256" y="291" fill="#efe6cf" font-family="system-ui, sans-serif" font-size="108" font-weight="800" text-anchor="middle">20</text>
+  <path d="M256 190c-50-30-110-36-170-24v226c60-12 120-6 170 24z" fill="#efe6cf" stroke="#d5ad55" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M256 190c50-30 110-36 170-24v226c-60-12-120-6-170 24z" fill="#e3d6b3" stroke="#d5ad55" stroke-width="12" stroke-linejoin="round"/>
+  <path d="M60 396c64-14 128-8 196 28 68-36 132-42 196-28v28c-64-14-128-8-196 28-68-36-132-42-196-28z" fill="#7d1418" stroke="#d5ad55" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M116 310q60-6 110 14M116 346q60-6 110 14M396 310q-60-6-110 14M396 346q-60-6-110 14" fill="none" stroke="#b9442d" stroke-width="8" stroke-linecap="round" opacity=".6"/>
+  <!-- d6 isometrico con numeri -->
+  <g stroke="#7d1418" stroke-width="6" stroke-linejoin="round">
+    <path d="M256 60 336 104 256 148 176 104z" fill="#efe6cf"/>
+    <path d="M176 104 256 148V240L176 196z" fill="#d5ad55"/>
+    <path d="M336 104 256 148V240L336 196z" fill="#b9442d"/>
+  </g>
+  <g font-family="Georgia, serif" font-weight="800" font-size="44" text-anchor="middle" dominant-baseline="central">
+    <text transform="matrix(1 .55 -1 .55 256 60)" x="40" y="40" fill="#7d1418">6</text>
+    <text transform="matrix(1 .55 0 1 176 104)" x="40" y="46" fill="#7d1418">3</text>
+    <text transform="matrix(1 -.55 0 1 256 148)" x="40" y="46" fill="#efe6cf">2</text>
+  </g>
+  <!-- matita -->
+  <g transform="rotate(-20 340 276)" stroke="#7d1418" stroke-width="5" stroke-linejoin="round">
+    <path d="M274 276 300 263V289z" fill="#efe6cf"/>
+    <rect x="300" y="263" width="70" height="26" fill="#d5ad55"/>
+    <rect x="370" y="263" width="14" height="26" fill="#b0b0b0"/>
+    <rect x="384" y="263" width="22" height="26" rx="6" fill="#e58a8a"/>
+  </g>
+  <!-- gomma -->
+  <g transform="rotate(-12 120 250)" stroke="#7d1418" stroke-width="5" stroke-linejoin="round">
+    <rect x="84" y="226" width="72" height="44" rx="8" fill="#e58a8a"/>
+    <path d="M84 246h72v16a8 8 0 0 1-8 8H92a8 8 0 0 1-8-8z" fill="#4a6fa5"/>
+  </g>
 </svg>
