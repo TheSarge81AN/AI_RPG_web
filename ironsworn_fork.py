@@ -1,0 +1,95 @@
+"""Modulo principale del motore di regole e ambientazione basato su Ironsworn.
+
+Questo file e il punto d'ingresso del nuovo motore: i moduli successivi
+(personaggi, voti, progressi, oracoli, ambientazione, integrazione web/IA)
+verranno aggiunti accanto a questo file e orchestrati da qui.
+
+Per ora espone il nucleo meccanico: tiro azione, tiro progresso e slancio.
+"""
+
+from __future__ import annotations
+
+import random
+import sys
+from dataclasses import dataclass
+from typing import Optional
+
+VERSIONE = "0.1.0"
+
+STATISTICHE = ("ferro", "sangue", "ombra", "spirito", "cuore")
+SLANCIO_MIN, SLANCIO_MAX, SLANCIO_INIZIALE = -6, 10, 2
+
+COLPO_FORTE = "colpo_forte"
+COLPO_DEBOLE = "colpo_debole"
+FALLIMENTO = "fallimento"
+
+
+@dataclass
+class EsitoAzione:
+    """Risultato di un tiro azione o di un tiro progresso."""
+
+    dado_azione: Optional[int]
+    modificatore: int
+    punteggio: int
+    sfida: tuple[int, int]
+    esito: str
+    coincidenza: bool
+
+    @property
+    def descrizione(self) -> str:
+        nomi = {COLPO_FORTE: "Colpo forte", COLPO_DEBOLE: "Colpo debole", FALLIMENTO: "Fallimento"}
+        testo = nomi[self.esito]
+        return f"{testo} (coincidenza)" if self.coincidenza else testo
+
+
+def valuta(punteggio: int, sfida: tuple[int, int]) -> str:
+    """Confronta il punteggio con i due dadi sfida: batterne due e un colpo forte."""
+    battuti = sum(1 for d in sfida if punteggio > d)
+    return (FALLIMENTO, COLPO_DEBOLE, COLPO_FORTE)[battuti]
+
+
+def tira_sfida(rng: random.Random) -> tuple[int, int]:
+    return rng.randint(1, 10), rng.randint(1, 10)
+
+
+def tiro_azione(
+    statistica: int,
+    bonus: int = 0,
+    slancio: int = 0,
+    rng: Optional[random.Random] = None,
+) -> EsitoAzione:
+    """d6 + statistica + bonus (max 10) contro 2d10; lo slancio negativo annulla un 6 dell'azione se uguale al suo valore assoluto."""
+    rng = rng or random
+    dado = rng.randint(1, 6)
+    effettivo = 0 if slancio < 0 and dado == abs(slancio) else dado
+    punteggio = min(10, effettivo + statistica + bonus)
+    sfida = tira_sfida(rng)
+    return EsitoAzione(dado, statistica + bonus, punteggio, sfida, valuta(punteggio, sfida), sfida[0] == sfida[1])
+
+
+def tiro_progresso(
+    segni: int, rng: Optional[random.Random] = None
+) -> EsitoAzione:
+    """Il punteggio e il numero di caselle riempite (segni // 4), senza dado azione."""
+    rng = rng or random
+    punteggio = min(10, segni // 4)
+    sfida = tira_sfida(rng)
+    return EsitoAzione(None, 0, punteggio, sfida, valuta(punteggio, sfida), sfida[0] == sfida[1])
+
+
+def limita_slancio(valore: int) -> int:
+    return max(SLANCIO_MIN, min(SLANCIO_MAX, valore))
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ("-v", "--version"):
+        print(f"ironsworn_fork {VERSIONE}")
+        return 0
+    esito = tiro_azione(statistica=2, slancio=SLANCIO_INIZIALE)
+    print(f"Tiro di prova: {esito.punteggio} vs {esito.sfida} -> {esito.descrizione}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

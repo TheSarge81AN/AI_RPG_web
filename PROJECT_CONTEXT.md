@@ -18,6 +18,10 @@ La priorita operativa per modifiche future e mantenere la coerenza con il codice
 - Tutti i file Python principali compilano con `python -m compileall`.
 - Non sono presenti database SQLite nel repository allo stato iniziale: sono dati generati/runtime e ignorati da Git.
 
+## Ramo Ironsworn
+
+Sul ramo `Ironsworn` si sviluppa un nuovo motore di regole e ambientazione basato su Ironsworn, costruito a moduli. Il modulo principale è `ironsworn_fork.py` (tiro azione, tiro progresso, slancio); i moduli successivi vengono aggiunti accanto e orchestrati da esso. Test: `python -m unittest test_ironsworn_fork`.
+
 ## Avvio
 
 ```bash
