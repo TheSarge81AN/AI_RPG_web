@@ -60,6 +60,7 @@ with patch.object(web.game, 'chiama_gemini', fake_dm), web.ThreadingHTTPServer((
 			state_before = json.load(response)
 		assert next(c for c in state_before['characters'] if c['nome'] == 'Thorin')['livello_disponibile']
 		assert 'level-up-button' in web.PAGE and 'advanceCharacterLevel(button)' in web.PAGE
+		assert 'aria-label="Avanza di livello ${safeName}">&#8593;</button>' in web.PAGE
 		with patch.object(web.game.random, 'randint', return_value=3), patch.object(web.game, 'suona'):
 			result = act('Thorin: /livello')
 			assert 'PASSAGGIO DI LIVELLO' in result['output'], result

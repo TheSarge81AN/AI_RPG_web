@@ -3250,7 +3250,7 @@ function renderActive(allowAutoScroll = true) {
       ? `<div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div>`
       : '';
     const levelButton = c.owned_by_current_user && c.livello_disponibile
-      ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">*</button>` : '';
+      ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">&#8593;</button>` : '';
     return `<div class="hero${ownerClass}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
   }).join('');
   party.querySelectorAll('.level-up-button').forEach(button => {
