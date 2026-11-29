@@ -2184,7 +2184,7 @@ PAGE = r"""<!doctype html>
       background:linear-gradient(110deg,var(--header-start),var(--red)); color:var(--header-text); border-bottom:1px solid var(--gold); box-shadow:0 4px 16px #0002; }
     .app-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
     header h1 { margin:0; font-size:20px; letter-spacing:-.03em; }
-    #engineInfo { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:400; }
+    #engineInfo { flex:0 1 auto; min-width:0; max-width:350px overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:400; }
     .app-version { flex:0 0 auto; color:var(--status); font-size:12px; font-weight:600; }
     header .status { font-size:13px; color:var(--status); }
     .header-actions { display:flex; align-items:center; gap:12px; }
