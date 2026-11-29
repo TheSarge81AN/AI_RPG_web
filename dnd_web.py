@@ -20,7 +20,10 @@ from urllib.parse import quote, urlsplit
 
 import db_backend
 import dnd_fork as game
+import ironsworn_db
+import ironsworn_dati
 import ironsworn_fork
+import ironsworn_personaggio
 import regole_aggiuntive
 import regole_sessione
 import ricompense_web
@@ -84,6 +87,7 @@ WEB_USERNAME = os.environ.get("WEB_USERNAME", "")
 WEB_PASSWORD = os.environ.get("DnD_USER_PASSWORD", "")
 USERS_FILE = os.path.join(DATA_DIR, "utenti_web.json")
 DB = game.DnDDatabase(game.DB_FILE)
+IRONSWORN_DB = ironsworn_db.IronswornDatabase(DB.conn)
 AUTH_STORE = web_auth.WebAuthStore(game.DB_FILE, USERS_FILE, WEB_USERNAME, WEB_PASSWORD)
 LOCK = threading.Lock()
 ADVENTURE_LOCKS_LOCK = threading.Lock()
@@ -192,6 +196,32 @@ EDITABLE_CHARACTER_FIELDS = (
     "costituzione", "carisma", "pf_attuali", "pf_max", "ca", "mo", "pe",
     "deceduto", "equip", "incantesimi_appresi", "incantesimi_memorizzati", "slot_usati",
 )
+
+
+def ironsworn_character_view(pg):
+    return {
+        "nome": pg["nome"],
+        "origine": ironsworn_personaggio.ORIGINI.get(pg.get("origine"), pg.get("origine", "")),
+        "statistiche": pg["statistiche"],
+        "indicatori": pg["indicatori"],
+        "slancio": pg["slancio"],
+        "asset": [ironsworn_dati.get_asset(a["id"])["name"] for a in pg["asset"]],
+    }
+
+
+def ironsworn_options():
+    return {
+        "statistiche": [
+            {"key": key, "nome": ironsworn_personaggio.NOMI_STAT[key]} for key in ironsworn_dati.STATISTICHE
+        ],
+        "valori": list(ironsworn_personaggio.ARRAY_STATISTICHE),
+        "num_asset": ironsworn_personaggio.NUM_ASSET_INIZIALI,
+        "asset": [
+            {"id": key, "nome": asset["name"], "categoria": asset["category"]}
+            for key, asset in ironsworn_dati.elenca_asset().items()
+        ],
+        "origini": [{"key": k, "nome": v} for k, v in ironsworn_personaggio.ORIGINI.items()],
+    }
 
 
 def editable_character_view(hero):
@@ -1263,6 +1293,10 @@ class WebHandler(BaseHTTPRequestHandler):
                 ],
                 "my_characters": [character_view(characters[name]) for name in owned_names if name in characters and not characters[name].get("deceduto") and characters[name]["pf_attuali"] > 0],
                 "cemetery": cemetery,
+                "ironsworn": {
+                    "characters": [ironsworn_character_view(pg) for pg in IRONSWORN_DB.elenca(user["id"])],
+                    "options": ironsworn_options(),
+                },
                 "classes": [
                     {
                         "key": k,
@@ -1539,6 +1573,32 @@ class WebHandler(BaseHTTPRequestHandler):
                             DB.aggiungi_messaggio(adventure_id, "model", f"[Correzione del creatore: {hero['nome']} — campi aggiornati: {fields}.]")
                             current = editable_character_view(updated)
                 json_response(self, 200, {"ok": True, "character": canonical, "values": current})
+                return
+
+            if path == "/api/ironsworn/character":
+                try:
+                    stats = {str(k): int(v) for k, v in dict(data.get("statistiche") or {}).items()}
+                    pg = ironsworn_personaggio.crea_personaggio(
+                        str(data.get("nome", "")), stats,
+                        [str(a) for a in data.get("asset") or []],
+                        str(data.get("origine") or "ironlander"),
+                    )
+                    with LOCK:
+                        IRONSWORN_DB.crea(pg, user["id"])
+                except (ValueError, KeyError, TypeError) as exc:
+                    json_response(self, 400, {"error": str(exc.args[0]) if exc.args else "Dati non validi."})
+                    return
+                json_response(self, 200, {"ok": True, "character": ironsworn_character_view(pg)})
+                return
+
+            if path == "/api/ironsworn/character/delete":
+                name = str(data.get("character", "")).strip()
+                with LOCK:
+                    if IRONSWORN_DB.proprietario(name) != user["id"]:
+                        json_response(self, 403, {"error": "Puoi eliminare solo un tuo personaggio."})
+                        return
+                    IRONSWORN_DB.elimina(name)
+                json_response(self, 200, {"ok": True})
                 return
 
             if path == "/api/character/delete":
@@ -2133,6 +2193,11 @@ PAGE = r"""<!doctype html>
       <div id="characterList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
     </div>
+    <div class="panel">
+      <h2>Personaggi Ironsworn</h2>
+      <div id="ironswornCharacterList"></div>
+      <button class="secondary" style="width:100%;margin-top:8px" id="newIronswornCharBtn">Nuovo personaggio Ironsworn</button>
+    </div>
     <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
   </aside>
   <section class="chat">
@@ -2160,6 +2225,20 @@ PAGE = r"""<!doctype html>
   </div>
   <div id="inventoryContent"></div>
 </section>
+
+<dialog id="ironswornCharacterDialog">
+  <form method="dialog" style="min-width:min(460px,90vw)">
+    <h2>Nuovo personaggio Ironsworn</h2>
+    <label>Nome</label><input id="ironswornCharName" required maxlength="60">
+    <label>Origine</label><select id="ironswornCharOrigin"></select>
+    <fieldset><legend>Statistiche (assegna 3, 2, 2, 1, 1)</legend><div id="ironswornStats"></div></fieldset>
+    <fieldset><legend>Asset iniziali</legend><div id="ironswornAssets"></div></fieldset>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button value="cancel" class="secondary">Annulla</button>
+      <button value="ok" id="createIronswornChar">Crea</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="characterDialog">
   <form method="dialog" style="min-width:min(420px,90vw)">
@@ -2940,6 +3019,67 @@ async function deleteCharacter(name) {
   } catch(e) { alert(e.message); }
 }
 
+async function deleteIronswornCharacter(name) {
+  if (!confirm(`Eliminare definitivamente il personaggio Ironsworn "${name}"?`)) return;
+  try {
+    await api('/api/ironsworn/character/delete', {character:name});
+    await refresh(true);
+  } catch(e) { alert(e.message); }
+}
+
+function renderIronsworn() {
+  const data = state.ironsworn;
+  const list = document.getElementById('ironswornCharacterList');
+  list.innerHTML = data.characters.length ? data.characters.map(c =>
+    `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="ironsworn-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div>` +
+    `<div class="muted">${escapeHtml(c.origine)} · ${escapeHtml(c.asset.join(', '))}</div></div>`
+  ).join('') : '<div class="muted">Nessun personaggio Ironsworn.</div>';
+  list.querySelectorAll('.ironsworn-delete').forEach(button => {
+    button.onclick = () => deleteIronswornCharacter(button.dataset.character);
+  });
+  const options = data.options;
+  const origin = document.getElementById('ironswornCharOrigin');
+  if (!origin.options.length) {
+    origin.innerHTML = options.origini.map(o => `<option value="${escapeHtml(o.key)}">${escapeHtml(o.nome)}</option>`).join('');
+  }
+  const stats = document.getElementById('ironswornStats');
+  if (!stats.children.length) {
+    stats.innerHTML = options.statistiche.map((s, i) =>
+      `<label>${escapeHtml(s.nome)}</label><select data-stat="${escapeHtml(s.key)}">` +
+      [...new Set(options.valori)].sort((a, b) => b - a).map(v => `<option value="${v}">${v}</option>`).join('') + '</select>'
+    ).join('');
+    [...stats.querySelectorAll('select')].forEach((select, i) => { select.value = options.valori[i]; });
+  }
+  const assets = document.getElementById('ironswornAssets');
+  if (!assets.children.length) {
+    const groups = {};
+    options.asset.forEach(a => { (groups[a.categoria] = groups[a.categoria] || []).push(a); });
+    const html = Object.entries(groups).map(([cat, items]) =>
+      `<optgroup label="${escapeHtml(cat)}">` + items.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.nome)}</option>`).join('') + '</optgroup>'
+    ).join('');
+    assets.innerHTML = Array.from({length: options.num_asset}, () => `<select class="ironsworn-asset">${html}</select>`).join('');
+    [...assets.querySelectorAll('select')].forEach((select, i) => { select.selectedIndex = i; });
+  }
+}
+
+document.getElementById('newIronswornCharBtn').onclick = () => document.getElementById('ironswornCharacterDialog').showModal();
+document.getElementById('createIronswornChar').onclick = async (event) => {
+  event.preventDefault();
+  const statistiche = {};
+  document.querySelectorAll('#ironswornStats select').forEach(select => { statistiche[select.dataset.stat] = parseInt(select.value); });
+  try {
+    await api('/api/ironsworn/character', {
+      nome: document.getElementById('ironswornCharName').value,
+      origine: document.getElementById('ironswornCharOrigin').value,
+      statistiche,
+      asset: [...document.querySelectorAll('.ironsworn-asset')].map(select => select.value)
+    });
+    document.getElementById('ironswornCharacterDialog').close();
+    document.getElementById('ironswornCharName').value = '';
+    await refresh(true);
+  } catch(e) { alert(e.message); }
+};
+
 function requestsDiceRoll(text) {
   return /\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}\b(?:dado|dadi|tiro|tiri)\b|\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}(?:\d*d\d+)\b|\b(?:dado|dadi)\b.{0,60}\b(?:tira|lancia|effettua|esegui|fai|fate)\b/i.test(text);
 }
@@ -3091,6 +3231,7 @@ async function refresh(force = false) {
     list.appendChild(wrap);
   });
   renderAdventureList();
+  renderIronsworn();
 
   const chars = document.getElementById('characterList');
   chars.innerHTML = state.my_characters.length ? state.my_characters.map(c =>

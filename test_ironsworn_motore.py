@@ -119,5 +119,27 @@ class SessioneTests(unittest.TestCase):
         self.assertIn("Aela", sessione.prompt_dm(stato))
 
 
+class DatabaseTests(unittest.TestCase):
+    def test_tabella_indipendente(self):
+        import db_backend
+        from ironsworn_db import IronswornDatabase
+        conn = db_backend.connect(":memory:")
+        db = IronswornDatabase(conn)
+        pg = eroe()
+        db.crea(pg, 7)
+        with self.assertRaises(ValueError):
+            db.crea(eroe() | {"nome": "aela"}, 8)
+        pg["slancio"] = 5
+        db.salva(pg)
+        self.assertEqual(db.carica("AELA")["slancio"], 5)
+        self.assertEqual(db.proprietario("aela"), 7)
+        self.assertEqual(len(db.elenca(7)), 1)
+        self.assertEqual(db.elenca(8), [])
+        db.elimina("Aela")
+        self.assertIsNone(db.carica("Aela"))
+        tabelle = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        self.assertNotIn("personaggi", tabelle)
+
+
 if __name__ == "__main__":
     unittest.main()
