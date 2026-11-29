@@ -20,7 +20,7 @@ La priorita operativa per modifiche future e mantenere la coerenza con il codice
 
 ## Ramo Ironsworn
 
-Sul ramo `Ironsworn` si sviluppa un nuovo motore di regole e ambientazione basato su Ironsworn, costruito a moduli. Il modulo principale è `ironsworn_fork.py` (tiro azione, tiro progresso, slancio); i moduli successivi vengono aggiunti accanto e orchestrati da esso. Ironsworn è disponibile solo nell'interfaccia web (`dnd_web.py`, scelta del motore nel dialogo "Nuova avventura"), non nella CLI. Test: `python -m unittest test_ironsworn_fork`.
+Sul ramo `Ironsworn` si sviluppa un nuovo motore di regole e ambientazione basato su Ironsworn, costruito a moduli. Il modulo principale è `ironsworn_fork.py` (tiro azione, tiro progresso, slancio); i moduli successivi vengono aggiunti accanto e orchestrati da esso. Ironsworn è disponibile solo nell'interfaccia web (`dnd_web.py`, scelta del motore nel dialogo "Nuova avventura"), non nella CLI. Le avventure PDF per Ironsworn stanno in `moduli_ironsworn_pdf/` (D&D in `moduli_pdf/`): il dialogo web mostra i moduli della cartella del motore scelto. Test: `python -m unittest test_ironsworn_fork`.
 
 ## Avvio
 

@@ -23,6 +23,19 @@ class IronswornForkTests(unittest.TestCase):
         self.assertEqual(iw.limita_slancio(99), iw.SLANCIO_MAX)
         self.assertEqual(iw.limita_slancio(-99), iw.SLANCIO_MIN)
 
+    def test_elenca_moduli_per_motore(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            cartella = os.path.join(tmp, "mod")
+            os.makedirs(cartella)
+            for nome in ("b.pdf", "a.PDF", "x.txt"):
+                open(os.path.join(cartella, nome), "w").close()
+            iw.CARTELLE_MODULI["prova"] = cartella
+            try:
+                self.assertEqual(iw.elenca_moduli("prova"), ["a.PDF", "b.pdf"])
+            finally:
+                del iw.CARTELLE_MODULI["prova"]
+
 
 if __name__ == "__main__":
     unittest.main()

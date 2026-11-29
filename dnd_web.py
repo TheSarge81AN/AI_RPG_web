@@ -1271,6 +1271,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 ],
                 "races": RAZZE_PERSONAGGIO,
                 "modules": game.elenca_moduli_pdf(),
+                "modules_by_engine": {
+                    engine: ironsworn_fork.elenca_moduli(engine) for engine in ironsworn_fork.MOTORI
+                },
                 "additional_rules": regole_aggiuntive.CatalogoRegoleAggiuntive.per_interfaccia(),
                 "key_set": bool(key),
                 "db": "PostgreSQL remoto" if DATABASE_IS_REMOTE else game.DB_FILE,
@@ -1726,7 +1729,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 module_text = ""
                 module_path = ""
                 if module_name:
-                    module_path = os.path.join(game.MODULI_DIR, os.path.basename(module_name))
+                    module_path = os.path.join(ironsworn_fork.CARTELLE_MODULI[engine], os.path.basename(module_name))
                     if os.path.isfile(module_path):
                         module_pdf = os.path.basename(module_path)
                         module_text, b64 = game.prepara_contenuto_modulo(module_path)
@@ -3001,6 +3004,15 @@ function paginateStory(story, container) {
   return pages.length ? pages : [[]];
 }
 
+function updateModuleOptions() {
+  const moduleSelect = document.getElementById('advModule');
+  const selectedModule = moduleSelect.value;
+  const engineModules = (state.modules_by_engine || {})[document.getElementById('advEngine').value] || state.modules;
+  moduleSelect.innerHTML = '<option value="">Scenario predefinito</option>' +
+    engineModules.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+  if ([...moduleSelect.options].some(option => option.value === selectedModule)) moduleSelect.value = selectedModule;
+}
+
 async function refresh(force = false) {
   if (refreshing || (!force && document.getElementById('gameView').hidden)) return;
   refreshing = true;
@@ -3077,11 +3089,7 @@ async function refresh(force = false) {
   };
   updateClassOptions();
   raceSelect.onchange = updateClassOptions;
-  const moduleSelect = document.getElementById('advModule');
-  const selectedModule = moduleSelect.value;
-  moduleSelect.innerHTML = '<option value="">Scenario predefinito</option>' +
-    state.modules.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
-  if ([...moduleSelect.options].some(option => option.value === selectedModule)) moduleSelect.value = selectedModule;
+  updateModuleOptions();
 
   const additionalRulesOptions = document.getElementById('additionalRulesOptions');
   const selectedRules = new Set([...additionalRulesOptions.querySelectorAll('input:checked')].map(input => input.value));
@@ -3603,6 +3611,7 @@ document.getElementById('createChar').onclick = async (event) => {
   } catch(e) { alert(e.message); }
 };
 
+document.getElementById('advEngine').onchange = updateModuleOptions;
 document.getElementById('newBtn').onclick = () => {
   if (!state.my_characters.length) { alert('Crea prima almeno un personaggio.'); return; }
   document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });

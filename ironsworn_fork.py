@@ -9,6 +9,7 @@ Per ora espone il nucleo meccanico: tiro azione, tiro progresso e slancio.
 
 from __future__ import annotations
 
+import os
 import random
 import sys
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ MOTORE_IRONSWORN = "ironsworn"
 MOTORI = {
     MOTORE_DND: "D&D Scatola Rossa (BECMI)",
     MOTORE_IRONSWORN: "Ironsworn (in sviluppo)",
+}
+CARTELLE_MODULI = {
+    MOTORE_DND: "moduli_pdf",
+    MOTORE_IRONSWORN: "moduli_ironsworn_pdf",
 }
 MOTORI_DISPONIBILI = (MOTORE_DND,)
 
@@ -95,6 +100,16 @@ def motore_valido(motore: str) -> bool:
 
 def motore_disponibile(motore: str) -> bool:
     return motore in MOTORI_DISPONIBILI
+
+
+def elenca_moduli(motore: str) -> list[str]:
+    """PDF presenti nella cartella delle avventure del motore indicato."""
+    cartella = CARTELLE_MODULI[motore]
+    os.makedirs(cartella, exist_ok=True)
+    return sorted(
+        f for f in os.listdir(cartella)
+        if f.lower().endswith(".pdf") and os.path.isfile(os.path.join(cartella, f))
+    )
 
 
 def main(argv: Optional[list[str]] = None) -> int:
