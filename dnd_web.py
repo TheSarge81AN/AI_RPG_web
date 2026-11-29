@@ -2177,6 +2177,29 @@ PAGE = r"""<!doctype html>
   </form>
 </dialog>
 
+<dialog id="creditsDialog" aria-labelledby="creditsTitle">
+  <h2 id="creditsTitle">Riferimenti, fonti e licenze</h2>
+  <div class="rules-content">
+    <h3>Motore D&amp;D Scatola Rossa</h3>
+    <ul>
+      <li>Regole storiche BECMI (Dungeons &amp; Dragons Basic/Expert/Companion/Master/Immortals): marchi e opera dei rispettivi titolari; adattamento non affiliato né approvato.</li>
+      <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG</a> — licenza <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.</li>
+      <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1</a> di Wizards of the Coast LLC — licenza <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd.</li>
+    </ul>
+    <h3>Motore Ironsworn</h3>
+    <ul>
+      <li><a href="https://ironswornrpg.com" target="_blank" rel="noopener noreferrer">Ironsworn</a> di Shawn Tomkin — licenza <a href="https://creativecommons.org/licenses/by/4.0" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (come indicato nei dati Datasworn). Ironsworn è un marchio dei suoi titolari; questo progetto non è affiliato né approvato.</li>
+      <li><a href="https://github.com/rsek/datasworn" target="_blank" rel="noopener noreferrer">Datasworn</a> di rsek: dati strutturati delle regole usati dal motore (submodule <code>vendor/datasworn</code>). Codice e schemi sotto licenza MIT; i contenuti dei libri sono CC BY 4.0 o CC BY-NC 4.0 secondo la fonte, indicata nel campo <code>source</code> dei dati. Uso non commerciale.</li>
+    </ul>
+    <h3>Altro</h3>
+    <ul>
+      <li>Il Dungeon Master AI usa i modelli Google Gemini; le sue risposte sono generate e vanno verificate.</li>
+      <li>Le modifiche sono adattamenti e non trascrizioni dei testi originali.</li>
+    </ul>
+  </div>
+  <button id="creditsClose" type="button" class="secondary">Chiudi</button>
+</dialog>
+
 <dialog id="rewardsDialog" aria-labelledby="rewardsTitle">
   <h2 id="rewardsTitle">Ricompense conquistate</h2>
   <p class="muted">Sono mostrate solo le ricompense registrate e assegnate in questa partita.</p>
@@ -2291,7 +2314,7 @@ PAGE = r"""<!doctype html>
 <section id="rulesView" aria-labelledby="rulesTitle" hidden>
   <header>
     <h1 id="rulesTitle" tabindex="-1">Regole applicate</h1>
-    <div class="header-actions"><div class="palette-control"><label for="rulesPalette">Palette</label><select class="palette-select" id="rulesPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="rulesBack" class="secondary" type="button">Torna al gioco</button><button id="rulesLogoutBtn" class="secondary" type="button">Esci</button></div>
+    <div class="header-actions"><div class="palette-control"><label for="rulesPalette">Palette</label><select class="palette-select" id="rulesPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="creditsBtn" class="secondary" type="button">Riferimenti e licenze</button><button id="rulesBack" class="secondary" type="button">Torna al gioco</button><button id="rulesLogoutBtn" class="secondary" type="button">Esci</button></div>
   </header>
   <main class="rules-main">
     <div class="rules-content">
@@ -2692,6 +2715,8 @@ document.getElementById('adminBtn').onclick = openAdmin;
 document.getElementById('adminLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
 document.getElementById('rulesBtn').onclick = openRules;
 document.getElementById('rulesLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
+document.getElementById('creditsBtn').onclick = () => document.getElementById('creditsDialog').showModal();
+document.getElementById('creditsClose').onclick = () => document.getElementById('creditsDialog').close();
 document.getElementById('rulesBack').onclick = () => {
   document.getElementById('rulesView').hidden = true;
   document.getElementById('gameView').hidden = false;
