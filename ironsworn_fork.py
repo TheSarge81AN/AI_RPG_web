@@ -33,7 +33,7 @@ MOTORE_DND = "dnd"
 MOTORE_IRONSWORN = "ironsworn"
 MOTORI = {
     MOTORE_DND: "D&D Scatola Rossa (BECMI)",
-    MOTORE_IRONSWORN: "Ironsworn (in sviluppo)",
+    MOTORE_IRONSWORN: "Ironsworn",
 }
 CARTELLE_MODULI = {
     MOTORE_DND: "moduli_pdf",
@@ -57,7 +57,7 @@ INFO_MOTORI = {
         ),
     },
 }
-MOTORI_DISPONIBILI = (MOTORE_DND,)
+MOTORI_DISPONIBILI = (MOTORE_DND, MOTORE_IRONSWORN)
 
 
 

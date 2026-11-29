@@ -21,6 +21,7 @@ from urllib.parse import quote, urlsplit
 import db_backend
 import dnd_fork as game
 import ironsworn_db
+import ironsworn_avventura
 import ironsworn_dati
 import ironsworn_fork
 import ironsworn_personaggio
@@ -206,7 +207,17 @@ def ironsworn_character_view(pg):
         "indicatori": pg["indicatori"],
         "slancio": pg["slancio"],
         "asset": [ironsworn_dati.get_asset(a["id"])["name"] for a in pg["asset"]],
+        "riepilogo": ironsworn_personaggio.riepilogo(pg),
     }
+
+
+def adventure_engine(adventure):
+    return adventure.get("stato_dungeon", {}).get("motore", ironsworn_fork.MOTORE_DND)
+
+
+def ironsworn_party(adventure):
+    names = adventure.get("party") or [adventure.get("eroe", "")]
+    return [pg for pg in (IRONSWORN_DB.carica(name) for name in names) if pg]
 
 
 def ironsworn_options():
@@ -311,8 +322,11 @@ def adventure_view(adventure):
         "data": adventure.get("data", ""),
         "modulo_pdf": adventure.get("modulo_pdf", ""),
         "modalita": adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO),
-        "motore_info": ironsworn_fork.INFO_MOTORI[
-            adventure.get("stato_dungeon", {}).get("motore", ironsworn_fork.MOTORE_DND)
+        "motore": adventure_engine(adventure),
+        "motore_info": ironsworn_fork.INFO_MOTORI[adventure_engine(adventure)],
+        "schede_ironsworn": [
+            {**ironsworn_character_view(pg), "owned_by_current_user": False}
+            for pg in (ironsworn_party(adventure) if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN else [])
         ],
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": [
@@ -894,14 +908,157 @@ def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule
     return applica_riposo_narrato(response, adventure, party, consentito=allow_rest and not is_rule_resolution)
 
 
+def ironsworn_narrate(adventure, party, key, text, desc):
+    """Registra il messaggio del giocatore e fa narrare la risposta al DM AI."""
+    adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
+    with LOCK:
+        DB.aggiungi_messaggio(adventure["id"], "user", text)
+    response = game.chiama_gemini(
+        adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party),
+        pdf_path=scanned_module_path(adventure), desc_attesa=desc,
+    )
+    adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+    with LOCK:
+        DB.aggiungi_messaggio(adventure["id"], "model", response)
+        DB.salva_metadati_avventura(adventure)
+
+
+def perform_ironsworn_action(adventure, action, user):
+    adventure_id = adventure["id"]
+    if not AUTH_STORE.is_member(user["id"], adventure_id):
+        return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+    party = ironsworn_party(adventure)
+    names = [pg["nome"] for pg in party]
+    owned = {pg["nome"] for pg in party if IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
+    command = ironsworn_avventura.tipo_comando(action)
+    if command in ironsworn_avventura.COMANDI_DM:
+        question = action.strip()[len(command) + 1:].strip()
+        if not question:
+            return 400, {"error": "Scrivi una domanda dopo /dm o /info."}
+        key = api_key_active()
+        if not key:
+            return 400, {"error": "Chiave Gemini non configurata."}
+        ironsworn_narrate(
+            adventure, party, key,
+            f"[Domanda fuori gioco - {user['username']}] {question}\n(Rispondi direttamente, senza far avanzare la scena.)",
+            "sta rispondendo alla domanda",
+        )
+        return 200, {"ok": True, "adventure": adventure_view(adventure)}
+
+    actor = AUTH_STORE.member_character(user["id"], adventure_id)
+    requested, action = ironsworn_avventura.separa_attore(action, names)
+    if requested:
+        actor = requested
+    actor = next((name for name in names if actor and name.casefold() == actor.casefold()), None)
+    if actor is None or actor not in owned:
+        actor = next((name for name in names if name in owned), None)
+        if actor is None or requested:
+            return 403, {"error": "Puoi agire solo con un tuo personaggio presente nel party."}
+    AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
+
+    command = ironsworn_avventura.tipo_comando(action)
+    narrative = command is None or command in ironsworn_avventura.COMANDI_NARRATIVI
+    key = api_key_active() if narrative else None
+    if narrative and not key:
+        return 400, {"error": "Chiave Gemini non configurata."}
+    if command is None:
+        ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", "sta valutando la scena")
+        return 200, {"ok": True, "adventure": adventure_view(adventure)}
+
+    output = ironsworn_avventura.esegui(adventure, party, actor, action)
+    with LOCK:
+        for pg in party:
+            IRONSWORN_DB.salva(pg)
+        DB.salva_metadati_avventura(adventure)
+    if narrative:
+        ironsworn_narrate(
+            adventure, party, key, f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{output}",
+            "sta narrando l'esito",
+        )
+    return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure)}
+
+
+def create_ironsworn_adventure(user, data):
+    names = []
+    for raw in data.get("party") or []:
+        name = str(raw).strip()
+        if name and name.casefold() not in {n.casefold() for n in names}:
+            names.append(name)
+    if not names:
+        return 400, {"error": "Seleziona almeno un personaggio."}
+    party = []
+    for name in names:
+        pg = IRONSWORN_DB.carica(name)
+        if pg is None or IRONSWORN_DB.proprietario(name) != user["id"]:
+            return 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi Ironsworn."}
+        party.append(pg)
+    key = api_key_active()
+    if not key:
+        return 400, {"error": "Chiave Gemini non configurata."}
+
+    module_name = str(data.get("modulo", "")).strip()
+    module_pdf = module_text = ""
+    if module_name:
+        module_path = os.path.join(ironsworn_fork.CARTELLE_MODULI[ironsworn_fork.MOTORE_IRONSWORN], os.path.basename(module_name))
+        if os.path.isfile(module_path):
+            module_pdf = os.path.basename(module_path)
+            module_text, b64 = game.prepara_contenuto_modulo(module_path)
+            if not module_text and b64:
+                module_pdf = os.path.abspath(module_path)
+            elif not module_text:
+                raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
+    title = str(data.get("titolo", "")).strip()
+    if not title:
+        title = (
+            os.path.splitext(os.path.basename(module_name))[0].replace("_", " ").replace("-", " ")
+            if module_name else ironsworn_avventura.SCENARIO_PREDEFINITO[0]
+        )
+    adventure = {
+        "id": "adv_" + uuid.uuid4().hex[:12],
+        "titolo": title,
+        "eroe": party[0]["nome"],
+        "party": [pg["nome"] for pg in party],
+        "data": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "storia": [],
+        "note": "",
+        "modulo_pdf": module_pdf,
+        "modulo_testo": module_text,
+        "stato_dungeon": {
+            "motore": ironsworn_fork.MOTORE_IRONSWORN,
+            "modalita_gioco": "interattiva",
+            "regole_aggiuntive": [],
+        },
+    }
+    ironsworn_avventura.stato_avventura(adventure)
+    prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
+    adventure["storia"] = []
+    with LOCK:
+        DB.salva_metadati_avventura(adventure)
+        AUTH_STORE.add_member(user["id"], adventure["id"])
+        AUTH_STORE.set_member_character(user["id"], adventure["id"], party[0]["nome"])
+        AUTH_STORE.add_adventure_owner(user["id"], adventure["id"])
+    try:
+        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale")
+    except Exception:
+        with LOCK:
+            DB.elimina_avventura(adventure["id"])
+            AUTH_STORE.remove_adventure(adventure["id"])
+        raise
+    return 200, {"ok": True, "adventure": adventure_view(adventure)}
+
+
 def perform_action(adventure_id, action, user):
     with adventure_lock_for(adventure_id):
         with LOCK:
             adventure = safe_adventures().get(adventure_id)
             if not adventure:
                 return 404, {"error": "Avventura non trovata."}
-            characters = safe_characters()
-            party = get_party(adventure, characters)
+            is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+            if not is_ironsworn:
+                characters = safe_characters()
+                party = get_party(adventure, characters)
+        if is_ironsworn:
+            return perform_ironsworn_action(adventure, action, user)
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
         direct_dm = re.match(r"^/(?:dm|info)(?=\s|$)", action, re.IGNORECASE)
@@ -1426,6 +1583,9 @@ class WebHandler(BaseHTTPRequestHandler):
                         if not adventure:
                             json_response(self, 404, {"error": "Avventura non trovata."})
                             return
+                        if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
+                            json_response(self, 400, {"error": "L'esportazione è disponibile solo per le avventure D&D."})
+                            return
                         party = get_party(adventure, safe_characters())
                     filename, content_type, content = create_web_export(export_kind, adventure, party)
                     self.send_response(200)
@@ -1733,6 +1893,22 @@ class WebHandler(BaseHTTPRequestHandler):
                     if not AUTH_STORE.is_adventure_owner_online(adventure_id):
                         json_response(self, 409, {"error": "Il creatore dell'avventura non è online. Riprova quando sarà collegato."})
                         return
+                    if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN:
+                        pg = IRONSWORN_DB.carica(character_name)
+                        if pg is None or IRONSWORN_DB.proprietario(character_name) != user["id"]:
+                            json_response(self, 403, {"error": "Puoi unirti solo con un tuo personaggio Ironsworn."})
+                            return
+                        if any(name.casefold() == pg["nome"].casefold() for name in adventure.get("party", [])):
+                            json_response(self, 409, {"error": "Questo personaggio è già nel party."})
+                            return
+                        adventure.setdefault("party", []).append(pg["nome"])
+                        adventure["eroe"] = adventure["party"][0]
+                        with LOCK:
+                            DB.salva_metadati_avventura(adventure)
+                        AUTH_STORE.add_member(user["id"], adventure_id)
+                        AUTH_STORE.set_member_character(user["id"], adventure_id, pg["nome"])
+                        json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
+                        return
                     if not AUTH_STORE.owns_character(user["id"], character_name):
                         json_response(self, 403, {"error": "Puoi unirti solo con un tuo personaggio."})
                         return
@@ -1762,6 +1938,10 @@ class WebHandler(BaseHTTPRequestHandler):
                     return
                 if not ironsworn_fork.motore_disponibile(engine):
                     json_response(self, 400, {"error": "Il motore selezionato non è ancora giocabile."})
+                    return
+                if engine == ironsworn_fork.MOTORE_IRONSWORN:
+                    status, result = create_ironsworn_adventure(user, data)
+                    json_response(self, status, result)
                     return
                 title = str(data.get("titolo", "")).strip()
                 selected_rules = regole_aggiuntive.CatalogoRegoleAggiuntive.normalizza_selezione(
@@ -2297,16 +2477,16 @@ PAGE = r"""<!doctype html>
 <dialog id="adventureDialog">
   <form method="dialog" style="min-width:min(520px,90vw)">
     <h2>Nuova avventura</h2>
-    <label>Motore di gioco</label><select id="advEngine"><option value="dnd">D&amp;D Scatola Rossa (BECMI)</option><option value="ironsworn">Ironsworn (in sviluppo)</option></select>
+    <label>Motore di gioco</label><select id="advEngine"><option value="dnd">D&amp;D Scatola Rossa (BECMI)</option><option value="ironsworn">Ironsworn</option></select>
     <label>Titolo</label><input id="advTitle" placeholder="Opzionale">
     <label>Personaggi</label><select id="advParty" multiple size="5"></select>
     <label>Modulo PDF</label><select id="advModule"><option value="">Scenario predefinito</option></select>
-    <label>Modalita</label><select id="advMode"><option value="interattiva">Interattiva - dadi reali</option><option value="classica">Classica - autodadi</option></select>
+    <div id="advDndOnly"><label>Modalita</label><select id="advMode"><option value="interattiva">Interattiva - dadi reali</option><option value="classica">Classica - autodadi</option></select>
     <fieldset id="additionalRules" class="rules-options">
       <legend>Regole aggiuntive opzionali</legend>
       <div id="additionalRulesOptions" aria-describedby="additionalRulesNote"></div>
       <p id="additionalRulesNote" class="muted">Le opzioni indicano quali calcoli deterministici sono disponibili e quali effetti restano al DM AI; non costituiscono un'implementazione completa dei regolamenti. Per i riferimenti SRD e l'attribuzione CC BY 4.0 consulta la pagina Regole applicate.</p>
-    </fieldset>
+    </fieldset></div>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button value="cancel" class="secondary">Annulla</button>
       <button value="ok" id="createAdv">Inizia</button>
@@ -3161,6 +3341,31 @@ function paginateStory(story, container) {
   return pages.length ? pages : [[]];
 }
 
+function charactersForEngine(engine) {
+  return engine === 'ironsworn' ? (state.ironsworn?.characters || []) : state.my_characters;
+}
+
+function characterOptionLabel(engine, c) {
+  return engine === 'ironsworn'
+    ? `${c.nome} - ${c.origine} | ${c.asset.join(', ')}`
+    : `${c.nome} - Classe: ${c.classe} | Razza: ${c.razza || 'Umano'} Liv. ${c.livello}`;
+}
+
+function fillCharacterSelect(select, engine) {
+  const selected = new Set([...select.selectedOptions].map(option => option.value));
+  select.innerHTML = charactersForEngine(engine).map(c =>
+    `<option value="${escapeHtml(c.nome)}">${escapeHtml(characterOptionLabel(engine, c))}</option>`
+  ).join('');
+  [...select.options].forEach(option => { option.selected = selected.has(option.value); });
+  if (!select.multiple && !select.value && select.options.length) select.selectedIndex = 0;
+}
+
+function updatePartyOptions() {
+  const engine = document.getElementById('advEngine').value;
+  fillCharacterSelect(document.getElementById('advParty'), engine);
+  document.getElementById('advDndOnly').hidden = engine === 'ironsworn';
+}
+
 function updateModuleOptions() {
   const moduleSelect = document.getElementById('advModule');
   const selectedModule = moduleSelect.value;
@@ -3200,7 +3405,7 @@ async function refresh(force = false) {
       join.className = 'adv-delete';
       join.textContent = '+';
       join.title = 'Unisciti alla sessione';
-      join.disabled = !state.my_characters.length;
+      join.disabled = !charactersForEngine(a.motore).length;
       join.onclick = () => openJoinDialog(a);
       wrap.appendChild(join);
     } else if (a.can_delete) {
@@ -3272,19 +3477,8 @@ async function refresh(force = false) {
     additionalRulesOptions.appendChild(label);
   });
 
-  const partySelect = document.getElementById('advParty');
-  const selectedParty = new Set([...partySelect.selectedOptions].map(option => option.value));
-  partySelect.innerHTML = state.my_characters.map(c =>
-    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} Liv. ${c.livello}</option>`
-  ).join('');
-  [...partySelect.options].forEach(option => { option.selected = selectedParty.has(option.value); });
-
-  const joinCharacterSelect = document.getElementById('joinCharacter');
-  const selectedJoinCharacter = joinCharacterSelect.value;
-  joinCharacterSelect.innerHTML = state.my_characters.map(c =>
-    `<option value="${escapeHtml(c.nome)}">${escapeHtml(c.nome)} - Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} Liv. ${c.livello}</option>`
-  ).join('');
-  if (state.my_characters.some(c => c.nome === selectedJoinCharacter)) joinCharacterSelect.value = selectedJoinCharacter;
+  updatePartyOptions();
+  fillCharacterSelect(document.getElementById('joinCharacter'), joiningEngine);
   if (!state.adventures.some(a => a.id === activeId && a.joined)) {
     activeId = state.adventures.find(a => a.joined)?.id || null;
   }
@@ -3303,12 +3497,15 @@ function selectAdventure(id) {
 }
 
 let joiningAdventureId = null;
+let joiningEngine = 'dnd';
 function openJoinDialog(adventure) {
-  if (!state.my_characters.length) {
-    alert('Crea prima un personaggio per unirti a una sessione.');
+  if (!charactersForEngine(adventure.motore).length) {
+    alert('Crea prima un personaggio del modello di questa sessione per unirti.');
     return;
   }
   joiningAdventureId = adventure.id;
+  joiningEngine = adventure.motore;
+  fillCharacterSelect(document.getElementById('joinCharacter'), joiningEngine);
   document.getElementById('joinAdventureTitle').textContent = adventure.titolo;
   document.getElementById('joinDialog').showModal();
 }
@@ -3366,8 +3563,9 @@ function renderActive(allowAutoScroll = true) {
     engineInfo.textContent = `Modello: ${adv.motore_info.modello} · Fonte: ${adv.motore_info.fonte}`;
     engineInfo.title = engineInfo.textContent;
   }
-  document.getElementById('editPartyBtn').hidden = !adv?.can_delete;
-  document.getElementById('rewardsBtn').hidden = !adv?.can_delete;
+  const isIronsworn = adv?.motore === 'ironsworn';
+  document.getElementById('editPartyBtn').hidden = !adv?.can_delete || isIronsworn;
+  document.getElementById('rewardsBtn').hidden = !adv?.can_delete || isIronsworn;
   if (!adv) {
     title.textContent = 'Nessuna avventura selezionata';
     const placeholder = '<div class="message">Seleziona una sessione a cui partecipi o unisciti a una sessione disponibile.</div>';
@@ -3422,6 +3620,14 @@ function renderActive(allowAutoScroll = true) {
     if (allowAutoScroll && (adventureChanged || storyChanged && wasOnLatestPage || wasAtBottom)) {
       requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
     }
+  }
+  if (isIronsworn) {
+    party.innerHTML = adv.party.map(name => {
+      const c = adv.schede_ironsworn.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
+      if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda Ironsworn non trovata.</span></div>`;
+      return `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
+    }).join('');
+    return;
   }
   party.innerHTML = adv.party.map(name => {
     const c = state.characters.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
@@ -3786,9 +3992,10 @@ document.getElementById('createChar').onclick = async (event) => {
   } catch(e) { alert(e.message); }
 };
 
-document.getElementById('advEngine').onchange = updateModuleOptions;
+document.getElementById('advEngine').onchange = () => { updateModuleOptions(); updatePartyOptions(); };
 document.getElementById('newBtn').onclick = () => {
-  if (!state.my_characters.length) { alert('Crea prima almeno un personaggio.'); return; }
+  if (!state.my_characters.length && !charactersForEngine('ironsworn').length) { alert('Crea prima almeno un personaggio.'); return; }
+  updatePartyOptions();
   document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });
   document.getElementById('adventureDialog').showModal();
 };
