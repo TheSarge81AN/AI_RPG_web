@@ -2119,9 +2119,9 @@ PAGE = r"""<!doctype html>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Avventure Fantasy">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="icon" type="image/png" sizes="32x32" href="/imgs/favicon-32.png?v=3">
+  <link rel="icon" type="image/png" sizes="32x32" href="/imgs/favicon-32.png?v=4">
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
-  <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=3">
+  <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
   <title>Avventure Fantasy</title>
   <style>
