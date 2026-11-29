@@ -2318,7 +2318,11 @@ PAGE = r"""<!doctype html>
       #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
       main { display:flex; flex-direction:column; height:auto; }
       #adminView main.admin-main { display:block; height:auto; }
-      #cemeteryView main.cemetery-main, #rulesView main.rules-main { height:calc(100vh - 64px); height:calc(100dvh - 64px); }
+      #adminView header, #cemeteryView header, #rulesView header { flex-wrap:wrap; }
+      #adminView header h1, #cemeteryView header h1, #rulesView header h1 { flex:1 1 100%; white-space:normal; }
+      #adminView .header-actions, #cemeteryView .header-actions, #rulesView .header-actions { flex:1 1 100%; flex-wrap:wrap; }
+      #cemeteryView main.cemetery-main, #rulesView main.rules-main { height:calc(100vh - 110px); height:calc(100dvh - 110px); }
+      #creditsDialog { width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:14px; box-sizing:border-box; }
       #sidebar {
         position:fixed; z-index:20; top:64px; bottom:0; left:0;
         width:min(86vw, 320px); border-right:1px solid var(--line);
@@ -2438,29 +2442,6 @@ PAGE = r"""<!doctype html>
       <button value="ok" id="createChar">Crea</button>
     </div>
   </form>
-</dialog>
-
-<dialog id="creditsDialog" aria-labelledby="creditsTitle">
-  <h2 id="creditsTitle">Riferimenti, fonti e licenze</h2>
-  <div class="rules-content">
-    <h3>Motore D&amp;D Scatola Rossa</h3>
-    <ul>
-      <li>Regole storiche BECMI (Dungeons &amp; Dragons Basic/Expert/Companion/Master/Immortals): marchi e opera dei rispettivi titolari; adattamento non affiliato né approvato.</li>
-      <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG</a> — licenza <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.</li>
-      <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1</a> di Wizards of the Coast LLC — licenza <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd.</li>
-    </ul>
-    <h3>Motore Ironsworn</h3>
-    <ul>
-      <li><a href="https://ironswornrpg.com" target="_blank" rel="noopener noreferrer">Ironsworn</a> di Shawn Tomkin — licenza <a href="https://creativecommons.org/licenses/by/4.0" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (come indicato nei dati Datasworn). Ironsworn è un marchio dei suoi titolari; questo progetto non è affiliato né approvato.</li>
-      <li><a href="https://github.com/rsek/datasworn" target="_blank" rel="noopener noreferrer">Datasworn</a> di rsek: dati strutturati delle regole usati dal motore (submodule <code>vendor/datasworn</code>). Codice e schemi sotto licenza MIT; i contenuti dei libri sono CC BY 4.0 o CC BY-NC 4.0 secondo la fonte, indicata nel campo <code>source</code> dei dati. Uso non commerciale.</li>
-    </ul>
-    <h3>Altro</h3>
-    <ul>
-      <li>Il Dungeon Master AI usa i modelli Google Gemini; le sue risposte sono generate e vanno verificate.</li>
-      <li>Le modifiche sono adattamenti e non trascrizioni dei testi originali.</li>
-    </ul>
-  </div>
-  <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
 
 <dialog id="rewardsDialog" aria-labelledby="rewardsTitle">
@@ -2705,6 +2686,29 @@ PAGE = r"""<!doctype html>
     </div>
   </main>
 </section>
+
+<dialog id="creditsDialog" aria-labelledby="creditsTitle">
+  <h2 id="creditsTitle">Riferimenti, fonti e licenze</h2>
+  <div class="rules-content">
+    <h3>Motore D&amp;D Scatola Rossa</h3>
+    <ul>
+      <li>Regole storiche BECMI (Dungeons &amp; Dragons Basic/Expert/Companion/Master/Immortals): marchi e opera dei rispettivi titolari; adattamento non affiliato né approvato.</li>
+      <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG</a> — licenza <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.</li>
+      <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1</a> di Wizards of the Coast LLC — licenza <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd.</li>
+    </ul>
+    <h3>Motore Ironsworn</h3>
+    <ul>
+      <li><a href="https://ironswornrpg.com" target="_blank" rel="noopener noreferrer">Ironsworn</a> di Shawn Tomkin — licenza <a href="https://creativecommons.org/licenses/by/4.0" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (come indicato nei dati Datasworn). Ironsworn è un marchio dei suoi titolari; questo progetto non è affiliato né approvato.</li>
+      <li><a href="https://github.com/rsek/datasworn" target="_blank" rel="noopener noreferrer">Datasworn</a> di rsek: dati strutturati delle regole usati dal motore (submodule <code>vendor/datasworn</code>). Codice e schemi sotto licenza MIT; i contenuti dei libri sono CC BY 4.0 o CC BY-NC 4.0 secondo la fonte, indicata nel campo <code>source</code> dei dati. Uso non commerciale.</li>
+    </ul>
+    <h3>Altro</h3>
+    <ul>
+      <li>Il Dungeon Master AI usa i modelli Google Gemini; le sue risposte sono generate e vanno verificate.</li>
+      <li>Le modifiche sono adattamenti e non trascrizioni dei testi originali.</li>
+    </ul>
+  </div>
+  <button id="creditsClose" type="button" class="secondary">Chiudi</button>
+</dialog>
 <script>
 let state = null;
 let activeId = null;
@@ -2980,10 +2984,11 @@ document.getElementById('rulesBtn').onclick = openRules;
 document.getElementById('rulesLogoutBtn').onclick = () => document.getElementById('logoutBtn').click();
 document.getElementById('creditsBtn').onclick = () => document.getElementById('creditsDialog').showModal();
 document.getElementById('creditsClose').onclick = () => document.getElementById('creditsDialog').close();
-document.getElementById('rulesBack').onclick = () => {
+document.getElementById('rulesBack').onclick = async () => {
   document.getElementById('rulesView').hidden = true;
   document.getElementById('gameView').hidden = false;
   document.getElementById('rulesBtn').focus();
+  await refresh();
 };
 document.getElementById('cemeteryBtn').onclick = () => {
   closeSidebar();
