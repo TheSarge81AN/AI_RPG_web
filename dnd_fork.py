@@ -21,7 +21,6 @@ from datetime import datetime
 from typing import Optional
 
 import db_backend
-import ironsworn_fork
 import motore_regole
 import regole_aggiuntive
 import regole_sessione
@@ -2186,31 +2185,7 @@ def crea_personaggio(db: DnDDatabase, personaggi: dict):
     return personaggi[nome]
 
 
-def scegli_motore_gioco() -> Optional[str]:
-    """Primo passo della nuova partita: sceglie il motore; None = torna al menu."""
-    clear_console()
-    print(f"{CIANO}{GRASSETTO}=== SCELTA DEL MOTORE DI GIOCO ==={RESET}")
-    voci = list(ironsworn_fork.MOTORI.items())
-    while True:
-        for idx, (_, nome) in enumerate(voci, 1):
-            print(f"  {VERDE}{GRASSETTO}[{idx}]{RESET} {nome}")
-        print(f"  {DIM}[0] Torna al Menu Principale{RESET}")
-        scelta = input(f"\n{VERDE}{GRASSETTO}Motore (Invio = 1) > {RESET}").strip() or "1"
-        if scelta == "0":
-            return None
-        if scelta.isdigit() and 1 <= int(scelta) <= len(voci):
-            motore = voci[int(scelta) - 1][0]
-            if ironsworn_fork.motore_disponibile(motore):
-                return motore
-            print(f"{GIALLO}Il motore {ironsworn_fork.MOTORI[motore]} non è ancora giocabile.{RESET}\n")
-            continue
-        print(f"{ROSSO}Scelta non valida.{RESET}\n")
-
-
 def crea_nuova_avventura(db: DnDDatabase, avventure: dict, personaggi: dict):
-    motore = scegli_motore_gioco()
-    if not motore:
-        return None
     clear_console()
     print(f"{CIANO}{GRASSETTO}=== NUOVA AVVENTURA (SINGOLO O PARTY MULTI-GIOCATORE) ==={RESET}")
     print(f"{DIM}Digita 0 in qualsiasi passaggio per tornare al Menu Principale.{RESET}\n")
@@ -2339,7 +2314,6 @@ def crea_nuova_avventura(db: DnDDatabase, avventure: dict, personaggi: dict):
         "modulo_pdf": modulo_pdf,
         "modulo_testo": modulo_testo,
         "stato_dungeon": {
-            "motore": motore,
             "modalita_gioco": modalita_adv,
             "torcia_turni": 6,
             "torcia_attiva": False,
