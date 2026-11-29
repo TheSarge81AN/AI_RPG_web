@@ -28,6 +28,7 @@ import ironsworn_personaggio
 import regole_aggiuntive
 import regole_sessione
 import ricompense_web
+import web_sicurezza
 import web_auth
 
 
