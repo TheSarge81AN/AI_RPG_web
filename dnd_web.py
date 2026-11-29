@@ -2184,10 +2184,12 @@ PAGE = r"""<!doctype html>
       background:linear-gradient(110deg,var(--header-start),var(--red)); color:var(--header-text); border-bottom:1px solid var(--gold); box-shadow:0 4px 16px #0002; }
     .app-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
     header h1 { margin:0; font-size:20px; letter-spacing:-.03em; }
+    .app-title h1 { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #engineInfo { flex:0 1 auto; min-width:0; max-width:350px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:400; }
     .app-version { flex:0 0 auto; color:var(--status); font-size:12px; font-weight:600; }
-    header .status { font-size:13px; color:var(--status); }
-    .header-actions { display:flex; align-items:center; gap:12px; }
+    header .status { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; color:var(--status); }
+    .header-actions { display:flex; align-items:center; gap:12px; min-width:0; }
+    .header-actions button, .header-actions .palette-control { flex:0 0 auto; }
     .palette-control { display:flex; align-items:center; gap:8px; }
     .palette-control label { margin:0; color:var(--status); font-size:12px; white-space:nowrap; }
     .palette-control select { width:auto; min-width:138px; padding:7px 28px 7px 10px; border:1px solid #ffffff55; border-radius:9px; background:var(--paper); color:var(--ink); font-size:13px; }
@@ -2203,6 +2205,7 @@ PAGE = r"""<!doctype html>
     main { flex:1; min-height:0; height:auto; display:grid; grid-template-columns:292px minmax(0, 1fr); }
     aside, section { min-height:0; }
     aside { background:var(--paper); border-right:1px solid var(--line); overflow:auto; padding:16px; }
+    #refreshError { overflow-wrap:anywhere; }
     #sidebarToggle { display:none; }
     #sidebarBackdrop { display:none; }
     .panel { background:var(--panel); border:1px solid var(--panel-border); border-radius:14px; padding:14px; margin-bottom:14px; box-shadow:var(--card-shadow); }
@@ -2230,11 +2233,11 @@ PAGE = r"""<!doctype html>
     .adv { width:100%; text-align:left; margin:4px 0; background:var(--input-bg); color:var(--ink); border-color:var(--subtle-border); }
     .adv.active { background:var(--active-bg); border-color:var(--red); }
     .adv-wrap { display:flex; gap:6px; margin:5px 0; }
-    .adv-wrap .adv { margin:0; flex:1; }
+    .adv-wrap .adv { margin:0; flex:1; min-width:0; overflow-wrap:anywhere; }
     .adv-delete { width:38px; padding:5px; background:var(--button-bg); }
     .chat { background:var(--chat-bg); display:flex; flex-direction:column; }
     #messages { flex:1; overflow:auto; padding:24px clamp(14px,3vw,36px); scroll-behavior:smooth; }
-    .message { max-width:900px; margin:0 auto 14px; white-space:pre-wrap; line-height:1.58; }
+    .message { max-width:900px; margin:0 auto 14px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.58; }
     .message.user { border:1px solid var(--subtle-border); border-left:4px solid var(--green); padding:12px 15px; background:var(--user-message-bg); border-radius:4px 13px 13px 13px; }
     .message.model { border:1px solid var(--panel-heading-border); border-left:4px solid var(--red); padding:12px 15px; background:var(--model-message-bg); border-radius:4px 13px 13px 13px; box-shadow:0 3px 12px #0000000a; }
     .message-dice-link { display:inline-grid; vertical-align:middle; place-items:center; width:36px; height:36px; margin-left:8px; padding:4px; background:var(--button-bg); border:1px solid var(--button-border); border-radius:10px; color:var(--button-text); }
@@ -2249,15 +2252,16 @@ PAGE = r"""<!doctype html>
     .composer button { min-width:92px; }
     #commandsBtn { min-width:84px; }
     #output { min-height:30px; padding:8px 12px 0; color:var(--red); font-size:13px; }
-    .hero { border-bottom:1px dashed var(--line); padding:9px 0; }
+    .hero { border-bottom:1px dashed var(--line); padding:9px 0; overflow-wrap:anywhere; }
     .hero strong { color:var(--red); }
     .hero.other-player strong { color:#000; }
     .party-hero-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+    .party-hero-head > span, .party-hero-head > strong { min-width:0; }
     .level-up-button { padding:0 6px; margin-left:5px; font-size:20px; font-weight:bold; line-height:1.2; color:#7a4a00; background:#ffe5a0; border:1px solid #986000; }
     .hero-actions { display:flex; align-items:center; gap:5px; }
     .inventory-button, .magic-button { position:relative; z-index:32; display:grid; place-items:center; width:32px; height:30px; padding:3px; background:var(--red); border-color:#6f1115; }
     .inventory-button svg, .magic-button svg { display:block; width:21px; height:21px; }
-    .party-title { color:var(--red); font-weight:bold; margin-bottom:6px; }
+    .party-title { color:var(--red); font-weight:bold; margin-bottom:6px; overflow-wrap:anywhere; }
     .command-help-list { list-style:none; margin:0; padding:0; }
     .command-help-list li { display:block; padding:8px 0; border-bottom:1px dashed #d5cba8; font-size:12px; }
     .command-shortcut { display:block; margin-bottom:4px; padding:5px 8px; font-family:monospace; font-size:12px; }
@@ -2271,8 +2275,8 @@ PAGE = r"""<!doctype html>
     #inventoryContent { white-space:pre-wrap; line-height:1.55; }
     .muted { color:var(--muted); font-size:12px; }
     .engine-switch { display:flex; gap:6px; padding:6px; }
-    .engine-switch label { flex:1; margin:0; }
-    .engine-switch input { position:absolute; opacity:0; pointer-events:none; }
+    .engine-switch label { position:relative; flex:1; min-width:0; margin:0; }
+    .engine-switch input { position:absolute; width:1px; height:1px; padding:0; margin:0; opacity:0; pointer-events:none; }
     .engine-switch span { display:block; padding:9px 6px; text-align:center; font-weight:700; border-radius:10px; cursor:pointer; color:var(--red); border:1px solid var(--panel-border); }
     .engine-switch input:checked + span { background:var(--red); color:#fff; }
     .engine-switch input:focus-visible + span { outline:2px solid var(--gold); outline-offset:2px; }
@@ -2360,6 +2364,10 @@ PAGE = r"""<!doctype html>
       #commandsBtn { min-width:68px; }
       #inventoryPanel { max-height:min(70dvh,600px); padding:16px 14px max(16px,env(safe-area-inset-bottom)); }
     }
+    @media (max-width:420px) {
+      #adminBtn { font-size:0; }
+      #adminBtn::before { content:'⚙'; font-size:16px; }
+    }
   </style>
 </head>
 <body>
@@ -2380,7 +2388,7 @@ PAGE = r"""<!doctype html>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
   <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span><span id="engineInfo" class="app-version" hidden></span></div>
-  <div class="header-actions"><span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+  <div class="header-actions"><span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" aria-label="Amministrazione" title="Amministrazione" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
 <div id="inventoryBackdrop"></div>
