@@ -87,9 +87,13 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and 'Brenn' in data['output'], data
 		status, data, _ = request('/api/export', b, {'adventure_id': adv, 'command': '/esporta cronaca'})
 		assert status == 400, data
+		status, data, _ = request('/api/adventure', a, {'motore': 'ironsworn', 'party': ['Aela'], 'modulo': '__oracolo__'})
+		assert status == 200 and data['adventure']['titolo'] == 'Avventura da oracolo', data
+		assert 'RISULTATI ORACOLI' in prompts[-1][0] and 'Regione (d100' in prompts[-1][0], prompts[-1][0]
+		assert not data['adventure']['modulo_pdf']
 		assert set(web.safe_characters()) == dnd_before
 		status, state, _ = request('/api/state', a)
-		assert state['adventures'][0]['motore'] == 'ironsworn'
+		assert any(x['motore'] == 'ironsworn' for x in state['adventures'])
 	finally:
 		server.shutdown()
 		thread.join()

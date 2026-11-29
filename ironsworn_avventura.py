@@ -10,12 +10,24 @@ import random
 import re
 from typing import Optional
 
+import ironsworn_oracoli as oracoli
 import ironsworn_sessione as sessione
 
 CHIAVE_STATO = "ironsworn"
 # Comandi che producono un esito di gioco da narrare; gli altri sono solo consultazione.
 COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "voto", "completa")
 COMANDI_DM = ("dm", "info")
+INIZIO_ORACOLO = "__oracolo__"
+# Tabelle tirate per generare uno spunto d'avventura (Quest Starter) senza modulo.
+ORACOLI_SPUNTO = (
+    ("place/region", "Regione"),
+    ("settlement/trouble", "Guaio dell'insediamento"),
+    ("character/role", "Ruolo del PNG coinvolto"),
+    ("character/goal", "Obiettivo del PNG"),
+    ("action_and_theme/action", "Azione"),
+    ("action_and_theme/theme", "Tema"),
+)
+TITOLO_ORACOLO = "Avventura da oracolo"
 SCENARIO_PREDEFINITO = (
     "Le Terre del Ferro",
     "Un gruppo di Ironlander è giunto ai margini di un villaggio isolato, dove si mormora di una minaccia "
@@ -88,3 +100,23 @@ def prompt_iniziale(personaggi: list[dict], titolo: Optional[str] = None) -> str
     )
     return f"Personaggi: {nomi}. {scenario}"
 
+
+
+def genera_spunto(rng: Optional[random.Random] = None) -> list[str]:
+    """Tira le tabelle dello spunto e restituisce righe `Etichetta (d100 = n): risultato`."""
+    righe = []
+    for tabella, etichetta in ORACOLI_SPUNTO:
+        r = oracoli.tira_oracolo(tabella, rng)
+        righe.append(f"{etichetta} (d100 = {r['tiro']}): {r['testo']}")
+    return righe
+
+
+def prompt_da_oracolo(personaggi: list[dict], righe: list[str]) -> str:
+    nomi = ", ".join(pg["nome"] for pg in personaggi)
+    return (
+        f"Personaggi: {nomi}. Non c'è un modulo: la storia nasce dagli oracoli. "
+        "[RISULTATI ORACOLI - tirati dal motore, non modificarli]\n" + "\n".join(righe) +
+        "\nInterpreta questi risultati in modo coerente per creare un Quest Starter: una situazione iniziale, "
+        "un luogo, una minaccia e un possibile giuramento da proporre ai giocatori (con rango suggerito). "
+        "Poi chiedi cosa fanno."
+    )

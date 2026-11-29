@@ -997,6 +997,9 @@ def create_ironsworn_adventure(user, data):
         return 400, {"error": "Chiave Gemini non configurata."}
 
     module_name = str(data.get("modulo", "")).strip()
+    from_oracle = module_name == ironsworn_avventura.INIZIO_ORACOLO
+    if from_oracle:
+        module_name = ""
     module_pdf = module_text = ""
     if module_name:
         module_path = os.path.join(ironsworn_fork.CARTELLE_MODULI[ironsworn_fork.MOTORE_IRONSWORN], os.path.basename(module_name))
@@ -1011,7 +1014,8 @@ def create_ironsworn_adventure(user, data):
     if not title:
         title = (
             os.path.splitext(os.path.basename(module_name))[0].replace("_", " ").replace("-", " ")
-            if module_name else ironsworn_avventura.SCENARIO_PREDEFINITO[0]
+            if module_name else (ironsworn_avventura.TITOLO_ORACOLO if from_oracle
+                                 else ironsworn_avventura.SCENARIO_PREDEFINITO[0])
         )
     adventure = {
         "id": "adv_" + uuid.uuid4().hex[:12],
@@ -1030,7 +1034,10 @@ def create_ironsworn_adventure(user, data):
         },
     }
     ironsworn_avventura.stato_avventura(adventure)
-    prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
+    if from_oracle:
+        prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
+    else:
+        prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
     adventure["storia"] = []
     with LOCK:
         DB.salva_metadati_avventura(adventure)
@@ -3370,7 +3377,9 @@ function updateModuleOptions() {
   const moduleSelect = document.getElementById('advModule');
   const selectedModule = moduleSelect.value;
   const engineModules = (state.modules_by_engine || {})[document.getElementById('advEngine').value] || state.modules;
-  moduleSelect.innerHTML = '<option value="">Scenario predefinito</option>' +
+  const oracleOption = document.getElementById('advEngine').value === 'ironsworn'
+    ? '<option value="__oracolo__">Inizio da oracolo (spunto casuale)</option>' : '';
+  moduleSelect.innerHTML = '<option value="">Scenario predefinito</option>' + oracleOption +
     engineModules.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
   if ([...moduleSelect.options].some(option => option.value === selectedModule)) moduleSelect.value = selectedModule;
 }
