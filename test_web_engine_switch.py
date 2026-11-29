@@ -1,0 +1,133 @@
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCENARIO = r'''
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import dnd_web as web
+import ironsworn_personaggio as pgmod
+
+owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
+_, hero = web.game.normalizza_personaggio_json('Thorin', {})
+web.DB.salva_personaggio(hero)
+web.AUTH_STORE.claim_character(owner['id'], 'Thorin')
+web.DB.salva_metadati_avventura({'id': 'legacy-ui', 'titolo': 'Avventura BECMI', 'eroe': 'Thorin',
+	'party': ['Thorin'], 'storia': [], 'stato_dungeon': {}})
+web.DB.aggiungi_messaggio('legacy-ui', 'model', 'Cronaca BECMI')
+web.AUTH_STORE.add_adventure_owner(owner['id'], 'legacy-ui')
+web.AUTH_STORE.add_member(owner['id'], 'legacy-ui')
+web.IRONSWORN_DB.crea(pgmod.crea_personaggio('Aela',
+	{'edge': 3, 'heart': 2, 'iron': 2, 'shadow': 1, 'wits': 1},
+	['path/alchemist', 'combat_talent/archer', 'companion/hound']), owner['id'])
+web.DB.salva_metadati_avventura({'id': 'iron-ui', 'titolo': 'Avventura Ironsworn', 'eroe': 'Aela',
+	'party': ['Aela'], 'storia': [], 'stato_dungeon': {'motore': 'ironsworn'}})
+web.DB.aggiungi_messaggio('iron-ui', 'model', 'Cronaca Ironsworn')
+web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
+web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
+
+script = """
+<script>
+window.addEventListener('load', async () => {
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  try {
+	await new Promise(resolve => setTimeout(resolve, 300));
+	const login = await api('/api/login', {username:'owner', password:'Owner-password-123'});
+	await showGame(login.user);
+	check(!document.getElementById('characterList').hidden && document.getElementById('ironswornCharacterList').hidden, 'lista iniziale BECMI');
+	check(document.getElementById('characterList').textContent.includes('Thorin'), 'personaggio BECMI');
+	check(document.getElementById('adventureList').textContent.includes('Avventura BECMI'), 'avventura BECMI');
+	check(!document.getElementById('adventureList').textContent.includes('Avventura Ironsworn'), 'avventura Ironsworn nella lista BECMI');
+	check(document.getElementById('messages').textContent.includes('Cronaca BECMI'), 'cronaca BECMI');
+	check(document.querySelector('.adv.active')?.dataset.id === 'legacy-ui', 'selezione BECMI');
+	document.querySelector('input[name="engineMode"][value="ironsworn"]').click();
+	check(document.getElementById('characterList').hidden && !document.getElementById('ironswornCharacterList').hidden, 'lista Ironsworn');
+	check(document.getElementById('ironswornCharacterList').textContent.includes('Aela'), 'personaggio Ironsworn');
+	check(document.getElementById('adventureList').textContent.includes('Avventura Ironsworn'), 'avventura Ironsworn');
+	check(!document.getElementById('adventureList').textContent.includes('Avventura BECMI'), 'avventura BECMI nella lista Ironsworn');
+	check(!document.getElementById('messages').textContent.includes('Cronaca BECMI') && !document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'cronaca pulita al cambio modalità');
+	check(!document.querySelector('.adv.active'), 'nessuna partita selezionata');
+	await refresh(true);
+	check(!document.querySelector('.adv.active') && !document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'il refresh non seleziona la partita');
+	document.querySelector('.adv[data-id="iron-ui"]').click();
+	check(document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'cronaca Ironsworn selezionata');
+	check(document.querySelector('.adv.active')?.dataset.id === 'iron-ui', 'selezione Ironsworn');
+	document.getElementById('newCharBtn').click();
+	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
+	document.getElementById('characterDialog').close();
+	document.getElementById('newBtn').click();
+	check(document.getElementById('advEngine').value === 'ironsworn', 'avventura nuova Ironsworn');
+	document.getElementById('adventureDialog').close();
+	document.querySelector('input[name="engineMode"][value="dnd"]').click();
+	check(!document.getElementById('messages').textContent.includes('Cronaca Ironsworn') && !document.getElementById('messages').textContent.includes('Cronaca BECMI'), 'cronaca pulita al ritorno');
+	await refresh(true);
+	check(!document.querySelector('.adv.active'), 'nessuna selezione BECMI dopo refresh');
+	document.querySelector('.adv[data-id="legacy-ui"]').click();
+	check(document.getElementById('messages').textContent.includes('Cronaca BECMI'), 'ritorno alla cronaca BECMI');
+	document.getElementById('newCharBtn').click();
+	check(document.getElementById('charEngineLabel').textContent === 'BECMI' && !document.getElementById('dndCharFields').hidden, 'creazione BECMI');
+	document.getElementById('characterDialog').close();
+	document.body.dataset.testResult = 'PASS';
+  } catch (error) {
+	document.body.dataset.testResult = 'FAIL: ' + error.message;
+  }
+});
+</script>
+"""
+web.PAGE = web.PAGE.replace('</body>', script + '</body>')
+with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
+	thread = threading.Thread(target=server.serve_forever, daemon=True)
+	thread.start()
+	try:
+		with tempfile.TemporaryDirectory() as profile:
+			run = subprocess.run([os.environ['TEST_BROWSER'], '--headless', '--disable-gpu', '--no-sandbox',
+				'--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile,
+				'--virtual-time-budget=10000', '--dump-dom', f'http://127.0.0.1:{server.server_port}/'],
+				capture_output=True, text=True, timeout=60)
+			assert run.returncode == 0 and 'data-test-result="PASS"' in run.stdout, run.stdout + run.stderr
+	finally:
+		server.shutdown()
+		thread.join()
+		web.DB.chiudi()
+'''
+
+
+def browser_path():
+	for name in ('chromium', 'chromium-browser', 'google-chrome', 'msedge'):
+		if shutil.which(name):
+			return shutil.which(name)
+	for root in (os.environ.get('PROGRAMFILES', ''), os.environ.get('PROGRAMFILES(X86)', '')):
+		for path in (Path(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+					 Path(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')):
+			if path.is_file():
+				return str(path)
+	return None
+
+
+class TestWebEngineSwitch(unittest.TestCase):
+	def test_browser_switch_and_legacy_saves(self):
+		browser = browser_path()
+		if not browser:
+			self.skipTest('Browser Chromium non disponibile')
+		with tempfile.TemporaryDirectory() as directory:
+			Path(directory, 'utenti_web.json').write_text('{"users": []}', encoding='utf-8')
+			env = os.environ.copy()
+			env.pop('RENDER', None)
+			env.pop('RENDER_SERVICE_ID', None)
+			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
+					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test', TEST_BROWSER=browser)
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+								 env=env, capture_output=True, text=True, timeout=90)
+		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+if __name__ == '__main__':
+	unittest.main()

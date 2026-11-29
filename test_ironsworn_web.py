@@ -26,6 +26,17 @@ alice = web.AUTH_STORE.add_user('alice', 'Alice-password-123')
 bob = web.AUTH_STORE.add_user('bob', 'Bob-password-1234')
 web.IRONSWORN_DB.crea(pgmod.crea_personaggio("Aela", STAT, ASSET), alice['id'])
 web.IRONSWORN_DB.crea(pgmod.crea_personaggio("Brenn", STAT, ASSET), bob['id'])
+for name in ('Thorin', 'Aela'):
+	_, hero = web.game.normalizza_personaggio_json(name, {})
+	web.DB.salva_personaggio(hero)
+	web.AUTH_STORE.claim_character(alice['id'], name)
+web.DB.salva_metadati_avventura({'id': 'legacy', 'titolo': 'Avventura precedente', 'eroe': 'Thorin',
+	'party': ['Thorin'], 'storia': [], 'stato_dungeon': {}})
+web.DB.aggiungi_messaggio('legacy', 'model', 'Cronaca precedente')
+web.AUTH_STORE.add_adventure_owner(alice['id'], 'legacy')
+web.AUTH_STORE.add_member(alice['id'], 'legacy')
+with web.AUTH_STORE._connect() as conn:
+	conn.execute('UPDATE web_character_owners SET character_name = ? WHERE character_name = ?', ('thorin', 'Thorin'))
 dnd_before = set(web.safe_characters())
 
 with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
@@ -47,6 +58,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	try:
 		_, _, a = request('/api/login', data={'username': 'alice', 'password': 'Alice-password-123'})
 		_, _, b = request('/api/login', data={'username': 'bob', 'password': 'Bob-password-1234'})
+		status, state, _ = request('/api/state', a)
+		assert status == 200 and 'Thorin' in [p['nome'] for p in state['my_characters']], state
+		legacy = next(x for x in state['adventures'] if x['id'] == 'legacy')
+		assert legacy['motore'] == 'dnd' and legacy['joined'] and legacy['storia'][0]['text'] == 'Cronaca precedente', legacy
 		status, data, _ = request('/api/adventure', a, {'motore': 'ironsworn', 'party': ['Brenn']})
 		assert status == 403, data
 		status, data, _ = request('/api/adventure', a, {'motore': 'ironsworn', 'party': ['Aela']})
@@ -81,6 +96,14 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 403, data
 		status, data, _ = request('/api/join', b, {'adventure_id': adv, 'character': 'Brenn'})
 		assert status == 200 and data['adventure']['party'] == ['Aela', 'Brenn'], data
+		status, state, _ = request('/api/state', b)
+		assert not any(c['nome'] == 'Aela' for c in state['characters']), state
+		status, _, _ = request('/api/adventure/character-edit', a, {'adventure_id': adv, 'character': 'Aela', 'operation': 'load'})
+		assert status == 400
+		status, data, _ = request('/api/character/delete', a, {'character': 'Aela'})
+		assert status == 200 and web.safe_adventures()[adv]['party'] == ['Aela', 'Brenn'], data
+		assert web.IRONSWORN_DB.carica('Aela') is not None
+		dnd_before.remove('Aela')
 		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': 'Aela: /scheda'})
 		assert status == 403
 		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': '/scheda'})

@@ -1413,7 +1413,8 @@ class WebHandler(BaseHTTPRequestHandler):
             online_adventures = AUTH_STORE.online_adventure_ids()
             visible_character_keys = set(owned_name_keys)
             for adventure in adventures.values():
-                if adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"]):
+                if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                        and adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"])):
                     visible_character_keys.update(
                         name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
                     )
@@ -1440,7 +1441,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 if not view["avventura_morte"]:
                     party_adventures = [
                         adventure["titolo"] for adventure in adventures.values()
-                        if any(name.casefold() == character["nome"].casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+                        if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                        and any(name.casefold() == character["nome"].casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
                     ]
                     view["avventura_morte"] = party_adventures[-1] if party_adventures else "Avventura non registrata"
                 cemetery.append(view)
@@ -1455,7 +1457,8 @@ class WebHandler(BaseHTTPRequestHandler):
                     character_view(character) for name, character in characters.items()
                     if name.casefold() in owned_name_keys
                 ],
-                "my_characters": [character_view(characters[name]) for name in owned_names if name in characters and not characters[name].get("deceduto") and characters[name]["pf_attuali"] > 0],
+                "my_characters": [character_view(character) for name, character in characters.items()
+                                  if name.casefold() in owned_name_keys and not character.get("deceduto") and character["pf_attuali"] > 0],
                 "cemetery": cemetery,
                 "ironsworn": {
                     "characters": [ironsworn_character_view(pg) for pg in IRONSWORN_DB.elenca(user["id"])],
@@ -1694,7 +1697,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     return
                 with LOCK:
                     adventures = safe_adventures()
-                    affected_ids = {aid for aid, item in adventures.items() if any(
+                    affected_ids = {aid for aid, item in adventures.items() if adventure_engine(item) == ironsworn_fork.MOTORE_DND and any(
                         member.casefold() == name.casefold() for member in (item.get("party") or [item.get("eroe", "")])
                     )}
                 affected_ids.add(adventure_id)
@@ -1709,6 +1712,9 @@ class WebHandler(BaseHTTPRequestHandler):
                         adventure = adventures.get(adventure_id)
                         if not adventure:
                             json_response(self, 404, {"error": "Avventura non trovata."})
+                            return
+                        if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
+                            json_response(self, 400, {"error": "La modifica è disponibile solo per le avventure BECMI."})
                             return
                         names = adventure.get("party") or [adventure.get("eroe", "")]
                         canonical = next((item for item in names if item.casefold() == name.casefold()), None)
@@ -1779,7 +1785,8 @@ class WebHandler(BaseHTTPRequestHandler):
                     adventures = safe_adventures()
                     affected_ids = [
                         adventure_id for adventure_id, adventure in adventures.items()
-                        if any(name.casefold() == requested_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+                        if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                        and any(name.casefold() == requested_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
                     ]
                 if not character_name:
                     json_response(self, 404, {"error": "Personaggio non trovato."})
@@ -1791,7 +1798,8 @@ class WebHandler(BaseHTTPRequestHandler):
                         adventures = safe_adventures()
                         current_ids = [
                             adventure_id for adventure_id, adventure in adventures.items()
-                            if any(name.casefold() == character_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+                            if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                            and any(name.casefold() == character_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
                         ]
                         if any(adventure_id not in affected_ids for adventure_id in current_ids):
                             json_response(self, 409, {"error": "Il personaggio è stato assegnato a una nuova avventura. Riprova."})
@@ -2268,7 +2276,6 @@ PAGE = r"""<!doctype html>
     .engine-switch span { display:block; padding:9px 6px; text-align:center; font-weight:700; border-radius:10px; cursor:pointer; color:var(--red); border:1px solid var(--panel-border); }
     .engine-switch input:checked + span { background:var(--red); color:#fff; }
     .engine-switch input:focus-visible + span { outline:2px solid var(--gold); outline-offset:2px; }
-    #dndCharactersPanel[hidden], #ironswornCharactersPanel[hidden] { display:none; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
     #adminView main.admin-main { height:auto; min-height:calc(100vh - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
     #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:none; height:calc(100vh - 64px); height:calc(100dvh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
@@ -2394,15 +2401,11 @@ PAGE = r"""<!doctype html>
       <div id="adventureList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newBtn">Nuova avventura</button>
     </div>
-    <div class="panel" id="dndCharactersPanel">
+    <div class="panel" id="charactersPanel">
       <h2>I miei personaggi</h2>
       <div id="characterList"></div>
+      <div id="ironswornCharacterList" hidden></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
-    </div>
-    <div class="panel" id="ironswornCharactersPanel">
-      <h2>I miei personaggi</h2>
-      <div id="ironswornCharacterList"></div>
-      <button class="secondary" style="width:100%;margin-top:8px" id="newIronswornCharBtn">Nuovo personaggio</button>
     </div>
     <div id="refreshError" class="muted" role="status"></div>
     <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
@@ -2436,10 +2439,7 @@ PAGE = r"""<!doctype html>
 <dialog id="characterDialog">
   <form method="dialog" style="min-width:min(420px,90vw)">
     <h2>Nuovo personaggio</h2>
-    <fieldset><legend>Modello di gioco</legend>
-      <label><input type="radio" name="charEngine" value="dnd" checked> D&amp;D Scatola Rossa (BECMI)</label>
-      <label><input type="radio" name="charEngine" value="ironsworn"> Ironsworn</label>
-    </fieldset>
+    <p class="muted">Modello: <span id="charEngineLabel"></span></p>
     <label>Nome</label><input id="charName" required maxlength="60">
     <div id="dndCharFields">
       <label>Razza</label><select id="charRace"></select>
@@ -2482,7 +2482,8 @@ PAGE = r"""<!doctype html>
 <dialog id="adventureDialog">
   <form method="dialog" style="min-width:min(520px,90vw)">
     <h2>Nuova avventura</h2>
-    <label>Motore di gioco</label><select id="advEngine"><option value="dnd">D&amp;D Scatola Rossa (BECMI)</option><option value="ironsworn">Ironsworn</option></select>
+    <p class="muted">Modello: <span id="advEngineLabel"></span></p>
+    <input id="advEngine" type="hidden" value="dnd">
     <label>Titolo</label><input id="advTitle" placeholder="Opzionale">
     <label>Personaggi</label><select id="advParty" multiple size="5"></select>
     <label>Modulo PDF</label><select id="advModule"><option value="">Scenario predefinito</option></select>
@@ -2728,7 +2729,13 @@ PAGE = r"""<!doctype html>
 <script>
 let state = null;
 let activeId = null;
-let engineMode = localStorage.getItem('dnd_web_engine') === 'ironsworn' ? 'ironsworn' : 'dnd';
+let autoSelectAdventure = true;
+let engineMode = 'dnd';
+try {
+  if (localStorage.getItem('dnd_web_engine') === 'ironsworn') engineMode = 'ironsworn';
+} catch (error) {
+  console.warn('Impossibile leggere la modalità salvata nel browser.', error);
+}
 let activeDiaryAdventureId = null;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
@@ -2954,6 +2961,7 @@ function showLogin(message = '') {
   document.getElementById('loginView').hidden = false;
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
+  autoSelectAdventure = true;
   state = null;
   renderedAdventureId = null;
   renderedStorySnapshot = '';
@@ -3268,15 +3276,12 @@ function renderIronsworn() {
   }
 }
 
-function selectedCharEngine() {
-  return document.querySelector('input[name="charEngine"]:checked').value;
-}
 function updateCharEngineFields() {
-  const ironsworn = selectedCharEngine() === 'ironsworn';
+  const ironsworn = engineMode === 'ironsworn';
+  document.getElementById('charEngineLabel').textContent = ironsworn ? 'Ironsworn' : 'BECMI';
   document.getElementById('dndCharFields').hidden = ironsworn;
   document.getElementById('ironswornCharFields').hidden = !ironsworn;
 }
-document.querySelectorAll('input[name="charEngine"]').forEach(radio => { radio.onchange = updateCharEngineFields; });
 
 function requestsDiceRoll(text) {
   return /\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}\b(?:dado|dadi|tiro|tiri)\b|\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}(?:\d*d\d+)\b|\b(?:dado|dadi)\b.{0,60}\b(?:tira|lancia|effettua|esegui|fai|fate)\b/i.test(text);
@@ -3412,12 +3417,21 @@ async function refresh(force = false) {
   refreshing = true;
   try {
     state = await api('/api/state');
-    document.getElementById('status').textContent =
-      `${state.my_characters.length} personaggi | ${state.adventures.length} sessioni | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'}`;
+    renderState();
+  } catch (e) {
+    document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${e.message}`;
+    throw e;
+  } finally {
+    refreshing = false;
+  }
+}
 
+function renderState() {
+  const modeAdventures = state.adventures.filter(a => a.motore === engineMode);
+  document.getElementById('status').textContent =
+    `${charactersForEngine(engineMode).length} personaggi | ${modeAdventures.length} sessioni | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'}`;
   const list = document.getElementById('adventureList');
   list.innerHTML = '';
-  const modeAdventures = state.adventures.filter(a => a.motore === engineMode);
   if (!modeAdventures.length) {
     list.textContent = 'Nessuna avventura con creatore online.';
     list.className = 'muted';
@@ -3457,7 +3471,6 @@ async function refresh(force = false) {
     }
     list.appendChild(wrap);
   });
-  renderAdventureList();
   renderIronsworn();
 
   const chars = document.getElementById('characterList');
@@ -3514,40 +3527,44 @@ async function refresh(force = false) {
   updatePartyOptions();
   fillCharacterSelect(document.getElementById('joinCharacter'), joiningEngine);
   if (!state.adventures.some(a => a.id === activeId && a.joined && a.motore === engineMode)) {
-    activeId = state.adventures.find(a => a.joined && a.motore === engineMode)?.id || null;
+    activeId = autoSelectAdventure ? state.adventures.find(a => a.joined && a.motore === engineMode)?.id || null : null;
   }
+  renderAdventureList();
   applyEngineMode();
   document.getElementById('refreshError').textContent =
     `Database: ${state.db} · ${state.owned_characters.length} personaggi BECMI · ${state.ironsworn.characters.length} Ironsworn · ${state.adventures.length} sessioni`;
   renderActive();
   renderCemetery();
-  } catch (e) {
-    document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${e.message}`;
-    throw e;
-  } finally {
-    refreshing = false;
-  }
 }
 
 function applyEngineMode() {
   document.querySelectorAll('input[name="engineMode"]').forEach(r => { r.checked = r.value === engineMode; });
-  document.getElementById('dndCharactersPanel').hidden = engineMode !== 'dnd';
-  document.getElementById('ironswornCharactersPanel').hidden = engineMode !== 'ironsworn';
+  document.getElementById('characterList').hidden = engineMode !== 'dnd';
+  document.getElementById('ironswornCharacterList').hidden = engineMode !== 'ironsworn';
+  document.getElementById('cemeteryBtn').hidden = engineMode !== 'dnd';
+}
+
+function saveEngineMode() {
+  try { localStorage.setItem('dnd_web_engine', engineMode); }
+  catch (error) { console.warn('Impossibile salvare la modalità nel browser.', error); }
 }
 
 document.querySelectorAll('input[name="engineMode"]').forEach(radio => {
   radio.onchange = () => {
     engineMode = radio.value;
-    localStorage.setItem('dnd_web_engine', engineMode);
+    saveEngineMode();
     activeId = null;
-    if (state) refresh(true).catch(() => {});
-    else applyEngineMode();
+    autoSelectAdventure = false;
+    document.getElementById('output').textContent = '';
+    applyEngineMode();
+    if (state) renderState();
   };
 });
 applyEngineMode();
 
 function selectAdventure(id) {
   activeId = id;
+  autoSelectAdventure = true;
   renderActive();
   renderAdventureList();
   closeSidebar();
@@ -4021,17 +4038,15 @@ async function saveDiaryNote() {
 }
 
 function openCharacterDialog() {
-  document.querySelector(`input[name="charEngine"][value="${engineMode}"]`).checked = true;
   updateCharEngineFields();
   document.getElementById('characterDialog').showModal();
 }
 document.getElementById('newCharBtn').onclick = openCharacterDialog;
-document.getElementById('newIronswornCharBtn').onclick = openCharacterDialog;
 document.getElementById('createChar').onclick = async (event) => {
   event.preventDefault();
   const dialog = document.getElementById('characterDialog');
   try {
-    if (selectedCharEngine() === 'ironsworn') {
+    if (engineMode === 'ironsworn') {
       const statistiche = {};
       document.querySelectorAll('#ironswornStats select').forEach(select => { statistiche[select.dataset.stat] = parseInt(select.value); });
       await api('/api/ironsworn/character', {
@@ -4055,10 +4070,10 @@ document.getElementById('createChar').onclick = async (event) => {
   } catch(e) { alert(e.message); }
 };
 
-document.getElementById('advEngine').onchange = () => { updateModuleOptions(); updatePartyOptions(); };
 document.getElementById('newBtn').onclick = () => {
   if (!charactersForEngine(engineMode).length) { alert('Crea prima almeno un personaggio.'); return; }
   document.getElementById('advEngine').value = engineMode;
+  document.getElementById('advEngineLabel').textContent = engineMode === 'ironsworn' ? 'Ironsworn' : 'BECMI';
   updateModuleOptions();
   updatePartyOptions();
   document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });
@@ -4081,8 +4096,9 @@ document.getElementById('createAdv').onclick = async (event) => {
       regole_aggiuntive:[...document.querySelectorAll('#additionalRulesOptions input:checked')].map(input => input.value)
     });
     activeId = result.adventure.id;
+    autoSelectAdventure = true;
     engineMode = document.getElementById('advEngine').value;
-    localStorage.setItem('dnd_web_engine', engineMode);
+    saveEngineMode();
     document.getElementById('adventureDialog').close();
     await refresh();
   } catch(e) { alert(e.message); }
