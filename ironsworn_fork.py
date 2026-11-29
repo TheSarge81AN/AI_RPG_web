@@ -9,6 +9,7 @@ Per ora espone il nucleo meccanico: tiro azione, tiro progresso e slancio.
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import sys
@@ -26,6 +27,27 @@ MOTORI = {
 CARTELLE_MODULI = {
     MOTORE_DND: "moduli_pdf",
     MOTORE_IRONSWORN: "moduli_ironsworn_pdf",
+}
+DATASWORN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "datasworn", "datasworn")
+DATASWORN_REPO = "https://github.com/rsek/datasworn"
+DATASWORN_RULESETS = ("classic", "delve", "starforged")
+
+# Modello di regole e fonte/copyright mostrati nella barra del titolo.
+INFO_MOTORI = {
+    MOTORE_DND: {
+        "modello": "BECMI (Scatola Rossa) con adattamenti SRD 5.2.1",
+        "fonte": (
+            "Regole BECMI, Basic Fantasy RPG (CC BY-SA 4.0) e SRD 5.2.1 di Wizards of the Coast LLC "
+            "(CC BY 4.0, https://www.dndbeyond.com/srd)"
+        ),
+    },
+    MOTORE_IRONSWORN: {
+        "modello": "Ironsworn",
+        "fonte": (
+            "Ironsworn di Shawn Tomkin (CC BY 4.0, https://ironswornrpg.com), "
+            f"dati Datasworn di rsek ({DATASWORN_REPO})"
+        ),
+    },
 }
 MOTORI_DISPONIBILI = (MOTORE_DND,)
 
@@ -100,6 +122,20 @@ def motore_valido(motore: str) -> bool:
 
 def motore_disponibile(motore: str) -> bool:
     return motore in MOTORI_DISPONIBILI
+
+
+def carica_datasworn(ruleset: str = "classic") -> dict:
+    """Carica un ruleset JSON dal repository Datasworn (submodule in vendor/datasworn)."""
+    if ruleset not in DATASWORN_RULESETS:
+        raise ValueError(f"Ruleset Datasworn sconosciuto: {ruleset}")
+    percorso = os.path.join(DATASWORN_DIR, ruleset, f"{ruleset}.json")
+    if not os.path.isfile(percorso):
+        raise FileNotFoundError(
+            "Datasworn non trovato: esegui 'git submodule update --init' per scaricare "
+            f"{DATASWORN_REPO}"
+        )
+    with open(percorso, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def elenca_moduli(motore: str) -> list[str]:

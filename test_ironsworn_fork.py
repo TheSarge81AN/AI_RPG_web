@@ -36,6 +36,12 @@ class IronswornForkTests(unittest.TestCase):
             finally:
                 del iw.CARTELLE_MODULI["prova"]
 
+    def test_datasworn_e_info_motori(self):
+        self.assertEqual(iw.carica_datasworn("classic")["_id"], "classic")
+        with self.assertRaises(ValueError):
+            iw.carica_datasworn("inesistente")
+        self.assertEqual(set(iw.INFO_MOTORI), set(iw.MOTORI))
+
 
 if __name__ == "__main__":
     unittest.main()

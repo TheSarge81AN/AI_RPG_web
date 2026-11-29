@@ -281,6 +281,9 @@ def adventure_view(adventure):
         "data": adventure.get("data", ""),
         "modulo_pdf": adventure.get("modulo_pdf", ""),
         "modalita": adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO),
+        "motore_info": ironsworn_fork.INFO_MOTORI[
+            adventure.get("stato_dungeon", {}).get("motore", ironsworn_fork.MOTORE_DND)
+        ],
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": [
             {
@@ -1925,6 +1928,7 @@ PAGE = r"""<!doctype html>
       background:linear-gradient(110deg,var(--header-start),var(--red)); color:var(--header-text); border-bottom:1px solid var(--gold); box-shadow:0 4px 16px #0002; }
     .app-title { display:flex; align-items:baseline; gap:8px; min-width:0; }
     header h1 { margin:0; font-size:20px; letter-spacing:-.03em; }
+    #engineInfo { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:400; }
     .app-version { flex:0 0 auto; color:var(--status); font-size:12px; font-weight:600; }
     header .status { font-size:13px; color:var(--status); }
     .header-actions { display:flex; align-items:center; gap:12px; }
@@ -2106,7 +2110,7 @@ PAGE = r"""<!doctype html>
 <div id="gameView" hidden>
 <header>
   <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
-  <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span></div>
+  <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span><span id="engineInfo" class="app-version" hidden></span></div>
   <div class="header-actions"><span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
 <div id="sidebarBackdrop"></div>
@@ -3202,6 +3206,12 @@ function renderActive(allowAutoScroll = true) {
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
   document.getElementById('diaryBtn').disabled = !adv;
+  const engineInfo = document.getElementById('engineInfo');
+  engineInfo.hidden = !adv;
+  if (adv) {
+    engineInfo.textContent = `Modello: ${adv.motore_info.modello} · Fonte: ${adv.motore_info.fonte}`;
+    engineInfo.title = engineInfo.textContent;
+  }
   document.getElementById('editPartyBtn').hidden = !adv?.can_delete;
   document.getElementById('rewardsBtn').hidden = !adv?.can_delete;
   if (!adv) {
