@@ -24,6 +24,7 @@ import db_backend
 import motore_regole
 import regole_aggiuntive
 import regole_sessione
+import ricompense
 from google import genai
 from google.genai import errors, types
 
@@ -262,6 +263,8 @@ class DnDDatabase:
         self.conn = db_backend.connect(self.db_path, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode = WAL;")
         self._crea_schema()
+        ricompense.crea_schema(self.conn)
+        self.conn.commit()
 
     def _crea_schema(self):
         with self.conn:
@@ -1572,9 +1575,11 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
     blocco_riquadri = "\n".join(riquadri_esempio)
     selezionate = regole_sessione.regole_attive(avventura)
     blocco_regole_aggiuntive = regole_aggiuntive.CatalogoRegoleAggiuntive.istruzioni_per_dm(selezionate)
+    if not (avventura or {}).get("stato_dungeon", {}).get("ricompense_versione"):
+        blocco_regole_aggiuntive += "Per questa partita esistente, 1 MO di bottino recuperato conferisce 1 PE.\n"
     if selezionate:
         blocco_regole_aggiuntive += (
-            "Le risoluzioni sono disponibili con i comandi /regola; il risultato del motore è autorevole. "
+            "Le procedure su richiesta sono disponibili con i comandi /regola; il risultato del motore è autorevole. "
             "Non inventare o ricalcolare un esito deterministico, e non applicare mai regole non selezionate.\n"
         )
 
@@ -1637,7 +1642,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
         f"{blocco_regole_aggiuntive}"
         "3. Risolvi le azioni solo dei personaggi vivi e coscienti; chi è deceduto o a 0 PF non agisce, non attacca e non lancia incantesimi, salvo un ritorno deciso dal DM e registrato nel riquadro o nel marcatore interno. "
         "Se un messaggio contiene più righe attribuite a personaggi (per esempio [NomePG] azione o NomePG: azione), tratta ogni riga come azione distinta del personaggio indicato, da risolvere nello stesso round e nella stessa risposta, senza fermarti tra un'azione e l'altra. "
-        "4. Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! 1 MO recuperata = 1 PE. Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
+        "4. Procedi a Turni da 10 minuti ESCLUSIVAMENTE nei dungeon e sotterranei bui (dove le torce durano 6 turni). In taverne, locande, città, botteghe o all'aperto di giorno c'è luce naturale o delle lanterne: le torce NON servono, NON si consumano e NON devono essere accese! Se il gruppo finisce al buio senza torce in un dungeon buio, applica penalita di -4 al tiro per colpire e alla CA. "
         "5. Quando compaiono mostri o creature, rispetta il tiro [Reazione Mostri 2d6]: con esito incerto, neutrale o amichevole NON attaccano a testa bassa ma valutano il gruppo, parlano o accettano tributi/cibo. Con perdite gravi, valuta il [Morale Mostri 2d6]. "
         "6. Chiudi SEMPRE ogni messaggio con una riga vuota, poi TUTTI i riquadri aggiornati del party (una riga per ogni personaggio) e infine la domanda:\n"
         f"{blocco_riquadri}\nCosa fate?"

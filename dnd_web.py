@@ -22,6 +22,7 @@ import db_backend
 import dnd_fork as game
 import regole_aggiuntive
 import regole_sessione
+import ricompense_web
 import web_auth
 
 
@@ -112,6 +113,15 @@ def api_key_status():
         source = "non configurata"
     masked = f"{active_key[:4]}…{active_key[-4:]}" if len(active_key) > 8 else "****" if active_key else ""
     return {"configured": bool(active_key), "source": source, "masked": masked}
+
+
+def scanned_module_path(adventure):
+    path = adventure.get('modulo_pdf', '')
+    if not adventure.get('modulo_testo') and path and os.path.isabs(path):
+        if not os.path.isfile(path):
+            raise FileNotFoundError("Il modulo PDF scansionato non è più disponibile sul server.")
+        return path
+    return None
 
 
 def strip_ansi_codes(value):
@@ -683,7 +693,7 @@ def execute_slash(adventure, party, action, actor_name=None):
     return False, ""
 
 
-LOOT_MARKER =AMBIENTE_PROMPT = (
+AMBIENTE_PROMPT = (
     "\nILLUMINAZIONE: indica l'ambiente effettivo del party alla fine della scena con "
     "[Ambiente: taverna], [Ambiente: giorno] per esterni illuminati, oppure "
     "[Ambiente: buio] per dungeon, interni bui o esterni notturni. "
@@ -699,28 +709,53 @@ def aggiorna_ambiente_web(adventure, response):
         adventure["buio_totale"] = False
 
 
-LOOT_MARKER = re.compile(r"\[ESITO DM:\s*(?:TESORO|OGGETTO)\b[^\]\r\n]*\]", re.IGNORECASE)
+LOOT_MARKER = re.compile(r"\[ESITO DM:\s*(?:TESORO|OGGETTO|ACQUISTO)\b[^\]\r\n]*\]", re.IGNORECASE)
+PAGAMENTO_ESPRESSO = re.compile(
+    r"\b(?:pag\w*|spend\w*|porg\w*|consegn\w*|vers\w*|don\w*|ced\w*|offr\w*|compr\w*|acquist\w*|estragg\w*|estrae|estra[ir]\w*)\b"
+    r"[^\n.!?]{0,80}?\b(\d{1,9})\s*(?:monete(?:\s+d['’]oro)?|mo)\b", re.IGNORECASE
+)
 LOOT_PROMPT = (
     "\nTESORI E INVENTARIO: quando un totale di monete d'oro viene realmente raccolto come bottino "
-    "comune in questa risposta, emetti esattamente [ESITO DM: TESORO|totale] con il totale intero "
-    "una sola volta. Il motore lo divide tra i membri vivi del party e assegna il resto al capo "
-    "spedizione; assegna anche 1 PE per MO ricevuta. Non aggiungere il totale a ciascun personaggio. "
-    "Quando un oggetto viene effettivamente assegnato a un personaggio, emetti "
-    "[ESITO DM: OGGETTO|NomeEsatto|descrizione], uno per oggetto o gruppo di oggetti, "
-    "ad esempio [ESITO DM: OGGETTO|Elara|Mantello di Elvenkind] o "
-    "[ESITO DM: OGGETTO|Kael|10 Frecce]. Usa il nome e la quantità precisi. "
-    "Non assegnare oggetti semplicemente scoperti, né duplicare oggetti già posseduti o eventi "
-    "già avvenuti; se il destinatario è incerto chiedi ai giocatori. I marcatori vengono rimossi "
+    "comune, usa il protocollo RICOMPENSA DM; non emettere ESITO DM: TESORO. "
+    "Il motore divide il totale tra i partecipanti e assegna il resto al capo spedizione; "
+    "il bonus PE per MO è applicato soltanto se previsto dalla partita. "
+    "Non aggiungere il totale a ciascun personaggio. "
+    "Quando un oggetto viene effettivamente assegnato a un personaggio, usa un evento "
+    "RICOMPENSA DM di tipo oggetto con il nome, la quantità e il destinatario precisi. "
+    "Per un acquisto completato il cui pagamento è esplicitamente richiesto dal giocatore, emetti "
+    "[ESITO DM: ACQUISTO|NomeEsatto|prezzo_in_MO|oggetto]. Non emettere TESORO o OGGETTO "
+    "per le stesse monete o lo stesso oggetto: pagamenti, donazioni e trasferimenti non sono bottino "
+    "e non danno PE. Se importo, destinatario o acquisto sono incerti chiedi conferma. "
+    "Non assegnare oggetti semplicemente scoperti, né duplicare eventi già avvenuti; "
+    "se il destinatario è incerto chiedi ai giocatori. I marcatori vengono rimossi "
     "e il motore riporta i risultati registrati. Per correzioni fuori gioco usa i riquadri.\n"
 )
 
 
-def applica_bottino_dm(response, party, adventure, allow_treasure=True):
+def applica_bottino_dm(response, party, adventure, allow_treasure=True, player_action="", actor_name=""):
     markers = list(LOOT_MARKER.finditer(response))
     treasure = [item for item in markers if re.match(r"\[ESITO DM:\s*TESORO\b", item.group(), re.IGNORECASE)]
-    objects = [item for item in markers if item not in treasure]
+    purchases = [item for item in markers if re.match(r"\[ESITO DM:\s*ACQUISTO\b", item.group(), re.IGNORECASE)]
+    objects = [item for item in markers if item not in treasure and item not in purchases]
+    payment_matches = list(PAGAMENTO_ESPRESSO.finditer(player_action))
     response = LOOT_MARKER.sub("", response).strip()
     report = []
+    if payment_matches or purchases:
+        match = re.fullmatch(r"\[ESITO DM:\s*ACQUISTO\|([^|\]\r\n]{1,60})\|(\d{1,9})\|([^|\]\r\n]{1,200})\]", purchases[0].group(), re.IGNORECASE) if len(purchases) == 1 else None
+        hero = next((h for h in party if h['nome'].casefold() == actor_name.casefold()), None)
+        valid = (allow_treasure and len(payment_matches) == 1 and match and not treasure and not objects
+                 and hero and not hero.get('deceduto') and match.group(1).strip().casefold() == actor_name.casefold()
+                 and int(match.group(2)) == int(payment_matches[0].group(1)) and int(match.group(2)) > 0
+                 and bool(match.group(3).strip()) and hero['mo'] >= int(match.group(2)))
+        if valid:
+            price, item = int(match.group(2)), match.group(3).strip()
+            hero['mo'] -= price
+            hero.setdefault('equip', []).append(item)
+            report.append(f"{hero['nome']}: -{price} MO; aggiunto {item} all'inventario. Nessun PE per il pagamento.")
+        else:
+            report.append("Pagamento non registrato: acquisto non confermato, indicazioni ambigue o fondi insufficienti. Verifica e usa la matita del creatore.")
+        treasure = []
+        objects = []
     if treasure:
         match = re.fullmatch(r"\[ESITO DM:\s*TESORO\|(\d{1,9})\]", treasure[0].group(), re.IGNORECASE)
         recipients = [hero for hero in party if not hero.get("deceduto")]
@@ -731,11 +766,14 @@ def applica_bottino_dm(response, party, adventure, allow_treasure=True):
             leader = next((hero for hero in recipients if hero['nome'].casefold() == str(adventure.get('eroe', '')).casefold()), recipients[0])
             share, remainder = divmod(total, len(recipients))
             entries = []
+            state = adventure.get('stato_dungeon', {})
+            gold_xp = not state.get('ricompense_versione') or 'pe_oro' in regole_sessione.regole_attive(adventure)
             for hero in recipients:
                 awarded = share + (remainder if hero is leader else 0)
                 hero['mo'] += awarded
-                hero['pe'] += awarded
-                entries.append(f"{hero['nome']}: +{awarded} MO e +{awarded} PE")
+                if gold_xp:
+                    hero['pe'] += awarded
+                entries.append(f"{hero['nome']}: +{awarded} MO" + (f" e +{awarded} PE" if gold_xp else ""))
             report.append(f"Tesoro di {total} MO ripartito (resto a {leader['nome']}): " + '; '.join(entries) + '.')
     seen = set()
     for marker in objects:
@@ -755,7 +793,7 @@ def applica_bottino_dm(response, party, adventure, allow_treasure=True):
             continue
         hero.setdefault('equip', []).append(item)
         report.append(f"{hero['nome']}: aggiunto {item} all'inventario.")
-    if markers:
+    if markers or payment_matches:
         for hero in party:
             pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
             response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['mo']}{m.group(2)}{hero['pe']}", response, flags=re.IGNORECASE)
@@ -764,7 +802,7 @@ def applica_bottino_dm(response, party, adventure, allow_treasure=True):
     return response
 
 
-def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution=False, allow_rest=True, direct_dm=False):
+def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution=False, allow_rest=True, direct_dm=False, player_action="", actor_name=""):
     previously_alive = {
         hero["nome"]: not hero.get("deceduto", False) and hero["pf_attuali"] > 0
         for hero in party
@@ -775,14 +813,23 @@ def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule
             rf"\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*(\d+)", response, re.IGNORECASE
         )) for hero in party
     )
-    block_gold = treasure_present or (gold_increase and not direct_dm)
+    payment_present = bool(PAGAMENTO_ESPRESSO.search(player_action)) or any(
+        re.match(r"\[ESITO DM:\s*ACQUISTO\b", marker.group(), re.IGNORECASE) for marker in LOOT_MARKER.finditer(response)
+    )
+    reward_present = bool(ricompense_web.MARKER.search(response))
+    block_gold = treasure_present or payment_present or reward_present or (gold_increase and not direct_dm)
+    unregistered_balances = not direct_dm and not (treasure_present or payment_present or reward_present) and any(
+        any(int(match.group(1)) != hero['mo'] or int(match.group(2)) != hero['pe'] for match in re.finditer(
+            rf"\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*(\d+)\s*\|\s*PE:\s*(\d+)", response, re.IGNORECASE
+        )) for hero in party
+    )
     invalid_pf = []
     if not is_rule_resolution:
         for hero in party:
             match = re.search(rf"\[\s*{re.escape(hero['nome'])}\s*\|\s*PF:\s*(-?\d+)\s*/\s*(\d+)", response, re.IGNORECASE)
             if match and (int(match.group(2)) <= 0 or int(match.group(1)) > int(match.group(2))):
                 invalid_pf.append(hero['nome'])
-        game.aggiorna_party_da_riquadro(party, response, adventure, aggiorna_mo_pe=not block_gold, solo_nominativi=True, avanzamento_automatico=False)
+        game.aggiorna_party_da_riquadro(party, response, adventure, aggiorna_mo_pe=direct_dm and not block_gold, solo_nominativi=True, avanzamento_automatico=False)
     response = game.applica_decisioni_resurrezione_dm(
         response, party, adventure, leggi_riquadri=not is_rule_resolution
     )
@@ -792,12 +839,22 @@ def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule
             hero["avventura_morte"] = adventure["titolo"]
         elif previously_alive[hero["nome"]] and hero.get("deceduto"):
             hero["avventura_morte"] = adventure["titolo"]
-    response = applica_bottino_dm(response, party, adventure, allow_treasure=not is_rule_resolution)
-    if block_gold and not treasure_present:
+    if treasure_present and not payment_present:
+        response = re.sub(r"\[ESITO DM:\s*TESORO\b[^\]\r\n]*\]", "", response, flags=re.IGNORECASE)
+        response += "\n\n[Tesoro non registrato con il vecchio formato: chiedi al DM un evento di ricompensa identificato.]"
+    if not payment_present and re.search(r"\[ESITO DM:\s*OGGETTO\b", response, re.IGNORECASE):
+        response = re.sub(r"\[ESITO DM:\s*OGGETTO\b[^\]\r\n]*\]", "", response, flags=re.IGNORECASE)
+        response += "\n\n[Oggetto non registrato con il vecchio formato: chiedi al DM un evento di ricompensa identificato.]"
+    response = applica_bottino_dm(response, party, adventure, allow_treasure=not is_rule_resolution,
+                                  player_action=player_action, actor_name=actor_name)
+    if not direct_dm or block_gold:
         for hero in party:
             pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
             response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['mo']}{m.group(2)}{hero['pe']}", response, flags=re.IGNORECASE)
+    if block_gold and not treasure_present and not payment_present and not reward_present:
         response += "\n\n[Bottino non registrato: il DM non ha specificato il totale da ripartire. Chiedi chiarimenti o usa la modifica del creatore.]"
+    elif unregistered_balances:
+        response += "\n\n[La variazione di MO o PE nel riquadro non è stata registrata: manca un evento verificabile. Chiedi chiarimenti o usa la modifica del creatore.]"
     if invalid_pf:
         response += "\n\n[PF non registrati per " + ", ".join(invalid_pf) + ": il riquadro del DM contiene valori non validi. Chiedi una correzione o usa la matita del creatore.]"
     return applica_riposo_narrato(response, adventure, party, consentito=allow_rest and not is_rule_resolution)
@@ -823,6 +880,7 @@ def perform_action(adventure_id, action, user):
             key = api_key_active()
             if not key:
                 return 400, {"error": "Chiave Gemini non configurata."}
+            module_attachment = scanned_module_path(adventure)
             message = f"[Domanda al DM - {user['username']}] {question}"
             adventure["storia"].append({"role": "user", "parts": [{"text": message}]})
             with LOCK:
@@ -833,10 +891,14 @@ def perform_action(adventure_id, action, user):
                 + "\nDOMANDA FUORI GIOCO: rispondi direttamente al giocatore e gestisci eventuali correzioni richieste. "
                   "Non attribuire azioni ai personaggi, non far avanzare il tempo, non consumare risorse, "
                   "non narrare riposi o lanci di incantesimi. Riporta eventuali correzioni nei riquadri del party.\n",
+                pdf_path=module_attachment,
                 desc_attesa="sta rispondendo alla domanda",
             )
             death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
             response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False, direct_dm=True)
+            if ricompense_web.MARKER.search(response) or ricompense_web.INCONTRO_MARKER.search(response):
+                response = ricompense_web.INCONTRO_MARKER.sub("", ricompense_web.MARKER.sub("", response)).strip()
+                response += "\n\n[Nessun evento di ricompensa è stato registrato durante la domanda fuori gioco.]"
             adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
             with LOCK:
                 for hero in party:
@@ -902,6 +964,8 @@ def perform_action(adventure_id, action, user):
         key = api_key_active() if is_rule_resolution else None
         if is_rule_resolution and not key:
             return 400, {"error": "Chiave Gemini non configurata."}
+        if is_rule_resolution:
+            scanned_module_path(adventure)
 
         spell_command, spell_output, authorized_spell_action = resolve_web_spell_cast(
             action, party, character_name
@@ -925,6 +989,7 @@ def perform_action(adventure_id, action, user):
                 key = api_key_active()
             if not key:
                 return 400, {"error": "Chiave Gemini non configurata."}
+            scanned_module_path(adventure)
             with LOCK:
                 DB.salva_personaggio(selected_character, permette_zero_pf=death_saves_enabled)
             action = authorized_spell_action
@@ -969,7 +1034,9 @@ def perform_action(adventure_id, action, user):
             key = api_key_active()
         if not key:
             return 400, {"error": "Chiave Gemini non configurata."}
+        module_attachment = scanned_module_path(adventure)
 
+        player_action = action
         st_d = adventure.setdefault("stato_dungeon", {})
         turn = game.conta_turni_storia(adventure) + 1
         encounter = game.verifica_incontro_errante(adventure, turn)
@@ -995,20 +1062,37 @@ def perform_action(adventure_id, action, user):
             DB.aggiungi_messaggio(adventure_id, "user", action)
             DB.salva_metadati_avventura(adventure)
 
+        with LOCK:
+            reward_prompt = ricompense_web.prompt(DB.conn, adventure_id)
         response = game.chiama_gemini(
             adventure["storia"], key,
-            game.costruisci_system_prompt(party, adventure) + REST_PROMPT + LOOT_PROMPT + AMBIENTE_PROMPT,
+            game.costruisci_system_prompt(party, adventure) + REST_PROMPT + LOOT_PROMPT + AMBIENTE_PROMPT + reward_prompt,
+            pdf_path=module_attachment,
             desc_attesa="sta valutando la scena",
         )
         aggiorna_ambiente_web(adventure, response)
-        warnings = game.aggiorna_tempo_e_torce(adventure, party)
-        response = applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution)
-        if warnings:
-            response += "\n\n" + "\n".join(re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", warning) for warning in warnings)
-        adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+        payment_detected = bool(PAGAMENTO_ESPRESSO.search(player_action) or re.search(
+            r"\[ESITO DM:\s*ACQUISTO\b", response, re.IGNORECASE
+        ))
         with LOCK:
+            current = safe_characters()
+            for hero in party:
+                if hero['nome'] in current:
+                    hero['pe'], hero['mo'] = current[hero['nome']]['pe'], current[hero['nome']]['mo']
+                    hero['equip'] = list(current[hero['nome']]['equip'])
+            warnings = game.aggiorna_tempo_e_torce(adventure, party)
+            response = applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution,
+                                          player_action=player_action, actor_name="" if multi_actor_actions else character_name)
             for hero in party:
                 DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
+            state = adventure.get('stato_dungeon', {})
+            bonus_mo = not state.get('ricompense_versione') or 'pe_oro' in regole_sessione.regole_attive(adventure)
+            with DB.conn:
+                response = ricompense_web.applica(DB.conn, adventure, party, response, bonus_mo,
+                                                 consentito=not payment_detected)
+            if warnings:
+                response += "\n\n" + "\n".join(re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", warning) for warning in warnings)
+            adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
             DB.aggiungi_messaggio(adventure_id, "model", response)
             DB.salva_metadati_avventura(adventure)
         result = {"ok": True, "adventure": adventure_view(adventure)}
@@ -1356,6 +1440,40 @@ class WebHandler(BaseHTTPRequestHandler):
                 json_response(self, 200, {"ok": True, "notes": notes})
                 return
 
+            if path == "/api/adventure/rewards":
+                adventure_id = str(data.get("adventure_id", "")).strip()
+                if not adventure_id:
+                    json_response(self, 400, {"error": "Avventura non valida."})
+                    return
+                with adventure_lock_for(adventure_id):
+                    if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+                        json_response(self, 403, {"error": "Solo il creatore può consultare le ricompense dell'avventura."})
+                        return
+                    with LOCK:
+                        if not DB.conn.execute("SELECT 1 FROM avventure WHERE id = ?", (adventure_id,)).fetchone():
+                            json_response(self, 404, {"error": "Avventura non trovata."})
+                            return
+                        rows = DB.conn.execute(
+                            "SELECT evento_id, tipo, descrizione, cr, quantita FROM ricompense_avventura "
+                            "WHERE avventura_id = ? AND stato = 'applicato' ORDER BY evento_id", (adventure_id,)
+                        ).fetchall()
+                        quotes = DB.conn.execute(
+                            "SELECT q.evento_id, q.nome, q.pe, q.mo, q.oggetti FROM quote_ricompense q "
+                            "JOIN ricompense_avventura r ON r.avventura_id = q.avventura_id AND r.evento_id = q.evento_id "
+                            "WHERE q.avventura_id = ? AND r.stato = 'applicato' ORDER BY q.evento_id, q.nome",
+                            (adventure_id,)
+                        ).fetchall()
+                        rewards = [{"id": row["evento_id"], "tipo": row["tipo"], "descrizione": row["descrizione"],
+                                    "gs": row["cr"], "quantita": row["quantita"], "quote": []} for row in rows]
+                        by_id = {reward["id"]: reward for reward in rewards}
+                        for quote in quotes:
+                            by_id[quote["evento_id"]]["quote"].append({
+                                "nome": quote["nome"], "pe": quote["pe"], "mo": quote["mo"],
+                                "oggetti": json.loads(quote["oggetti"]),
+                            })
+                json_response(self, 200, {"ok": True, "rewards": rewards})
+                return
+
             if path == "/api/adventure/character-edit":
                 adventure_id = str(data.get("adventure_id", "")).strip()
                 name = str(data.get("character", "")).strip()
@@ -1598,6 +1716,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 module_name = str(data.get("modulo", "")).strip()
                 module_pdf = ""
                 module_text = ""
+                module_path = ""
                 if module_name:
                     module_path = os.path.join(game.MODULI_DIR, os.path.basename(module_name))
                     if os.path.isfile(module_path):
@@ -1605,6 +1724,8 @@ class WebHandler(BaseHTTPRequestHandler):
                         module_text, b64 = game.prepara_contenuto_modulo(module_path)
                         if not module_text and b64:
                             module_pdf = os.path.abspath(module_path)
+                        elif not module_text:
+                            raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
 
                 if title:
                     adventure_title = title
@@ -1612,6 +1733,21 @@ class WebHandler(BaseHTTPRequestHandler):
                     adventure_title = os.path.splitext(os.path.basename(module_name))[0].replace("_", " ").replace("-", " ")
                 else:
                     adventure_title = game.SCENARI_AVVENTURA["1"][0]
+
+                catalogo = []
+                catalogo_avviso = ""
+                if module_pdf:
+                    catalogo_input = module_text or "Analizza il modulo PDF allegato."
+                    catalogo_risposta = game.chiama_gemini(
+                        [{"role": "user", "parts": [{"text": catalogo_input}]}], key,
+                        ricompense_web.CATALOGO_PROMPT,
+                        pdf_path=module_path if not module_text else None,
+                        desc_attesa="sta indicizzando le ricompense del modulo",
+                    )
+                    try:
+                        catalogo = ricompense_web.interpreta_catalogo(catalogo_risposta)
+                    except ValueError:
+                        catalogo_avviso = "Il catalogo delle ricompense del modulo non è stato riconosciuto; gli eventi futuri richiederanno identificazione dal DM."
 
                 scenario_prompt = game.SCENARI_AVVENTURA["1"][1]
                 adventure_id = "adv_" + uuid.uuid4().hex[:12]
@@ -1628,6 +1764,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     "stato_dungeon": {
                         "modalita_gioco": data.get("modalita", "interattiva"),
                         "regole_aggiuntive": selected_rules,
+                        "ricompense_versione": 1,
                         "torcia_turni": 6,
                         "torcia_attiva": True,
                         "frequenza_incontri": "raro",
@@ -1645,16 +1782,28 @@ class WebHandler(BaseHTTPRequestHandler):
                 response = game.chiama_gemini(
                     adventure["storia"], key,
                     game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT,
+                    pdf_path=scanned_module_path(adventure),
                     desc_attesa="sta generando la scena iniziale",
                 )
                 aggiorna_ambiente_web(adventure, response)
                 death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
                 response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False)
-                adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+                if ricompense_web.MARKER.search(response):
+                    response = ricompense_web.MARKER.sub("", response).strip()
+                    response += "\n\n[Le ricompense della scena iniziale non sono state applicate: verifica con il DM.]"
                 with LOCK:
                     for hero in party:
                         DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
                     DB.salva_metadati_avventura(adventure)
+                    with DB.conn:
+                        _, scartati = ricompense_web.registra_catalogo(DB.conn, adventure_id, catalogo)
+                        response = ricompense_web.applica(DB.conn, adventure, party, response,
+                                                         bonus_mo='pe_oro' in selected_rules)
+                    if scartati:
+                        catalogo_avviso = f"{scartati} voci del catalogo ricompense non sono state riconosciute; sarà necessaria una verifica durante la partita."
+                    if catalogo_avviso:
+                        response += "\n\n[" + catalogo_avviso + "]"
+                    adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
                     DB.aggiungi_messaggio(adventure_id, "user", prompt)
                     DB.aggiungi_messaggio(adventure_id, "model", response)
                     AUTH_STORE.add_member(user["id"], adventure_id)
@@ -1788,9 +1937,13 @@ PAGE = r"""<!doctype html>
     .panel h2 { margin:0 0 12px; color:var(--red); font-size:15px; border-bottom:1px solid var(--panel-heading-border); padding-bottom:8px; letter-spacing:.01em; }
     .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid var(--panel-heading-border); margin-bottom:12px; padding-bottom:8px; }
     .panel-heading h2 { border:0; margin:0; padding:0; }
-    #editPartyBtn { width:32px; height:32px; padding:5px; }
-    #editPartyBtn[hidden] { display:none; }
-    #editPartyBtn svg { width:19px; height:19px; }
+    .party-heading-actions { display:flex; gap:6px; }
+    #editPartyBtn, #rewardsBtn { width:32px; height:32px; padding:5px; }
+    #editPartyBtn[hidden], #rewardsBtn[hidden] { display:none; }
+    #editPartyBtn svg, #rewardsBtn svg { width:19px; height:19px; }
+    #rewardsDialog { width:min(600px,94vw); max-height:90vh; overflow:auto; }
+    .reward-entry { border-top:1px solid var(--line); padding:10px 0; overflow-wrap:anywhere; }
+    .reward-entry ul { margin:6px 0 0; padding-left:20px; }
     #editPartyDialog { width:min(600px,94vw); max-height:90vh; overflow:auto; }
     #editPartyDialog textarea { min-height:70px; resize:vertical; }
     button, select, input, textarea { font:inherit; }
@@ -1949,7 +2102,7 @@ PAGE = r"""<!doctype html>
 <main>
   <aside id="sidebar">
     <div class="panel">
-      <div class="panel-heading"><h2>Partita</h2><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button></div>
+      <div class="panel-heading"><h2>Partita</h2><div class="party-heading-actions"><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button><button id="rewardsBtn" class="secondary" type="button" title="Ricompense conquistate" aria-label="Mostra ricompense conquistate" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7 7 3c1.7.7 2.6.1 5 .1s3.3.6 5-.1l-2 4M8 7h8M9 7C6.5 9.5 4 12.5 4 17c0 3 2 4 8 4s8-1 8-4c0-4.5-2.5-7.5-5-10"/><path d="M12 10v8m2-6.5c-.6-.7-1.3-1-2-1-1 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-1 1.5-2 1.5-.8 0-1.6-.3-2-1"/></svg></button></div></div>
       <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
       <button id="diaryBtn" class="secondary" type="button" style="width:100%;margin:0 0 8px" disabled>Gestisci diario</button>
       <div id="party"></div>
@@ -2008,6 +2161,14 @@ PAGE = r"""<!doctype html>
   </form>
 </dialog>
 
+<dialog id="rewardsDialog" aria-labelledby="rewardsTitle">
+  <h2 id="rewardsTitle">Ricompense conquistate</h2>
+  <p class="muted">Sono mostrate solo le ricompense registrate e assegnate in questa partita.</p>
+  <p id="rewardsMessage" role="status" aria-live="polite"></p>
+  <div id="rewardsList"></div>
+  <button id="rewardsClose" type="button" class="secondary">Chiudi</button>
+</dialog>
+
 <dialog id="editPartyDialog" aria-labelledby="editPartyTitle">
   <form id="editPartyForm">
     <h2 id="editPartyTitle">Modifica personaggi del party</h2>
@@ -2029,7 +2190,7 @@ PAGE = r"""<!doctype html>
     <fieldset id="additionalRules" class="rules-options">
       <legend>Regole aggiuntive opzionali</legend>
       <div id="additionalRulesOptions" aria-describedby="additionalRulesNote"></div>
-      <p id="additionalRulesNote" class="muted">Le opzioni indicano quali calcoli deterministici sono disponibili via /regola e quali effetti restano al DM AI; non costituiscono un'implementazione completa dei regolamenti. Sono adattamenti di meccaniche, non riproduzioni di testi, tabelle, illustrazioni, loghi o altri elementi proprietari. Per i riferimenti SRD e l'attribuzione CC BY 4.0 consulta la pagina Regole applicate.</p>
+      <p id="additionalRulesNote" class="muted">Le opzioni indicano quali calcoli deterministici sono disponibili e quali effetti restano al DM AI; non costituiscono un'implementazione completa dei regolamenti. Per i riferimenti SRD e l'attribuzione CC BY 4.0 consulta la pagina Regole applicate.</p>
     </fieldset>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button value="cancel" class="secondary">Annulla</button>
@@ -2152,7 +2313,7 @@ PAGE = r"""<!doctype html>
             <li>Il pulsante Comandi apre l'elenco dei comandi web e inserisce quello scelto nella casella di testo. Invia un comando per volta: i risultati si aprono nel pannello inferiore.</li>
             <li>Per una domanda o una correzione fuori gioco usa <code>/dm</code> o <code>/info</code> seguito dal messaggio, anche su più righe. La risposta è condivisa nella cronaca e non viene consumato un turno.</li>
             <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; <code>/magia</code> mostra slot, incantesimi preparati e appresi. <code>Nome: /memorizza &lt;incantesimo&gt;</code> prepara o sostituisce l'unico incantesimo preparato dello stesso cerchio; se ce ne sono diversi usa <code>Nome: /memorizza &lt;nuovo&gt; | &lt;preparato&gt;</code>. Gli slot usati richiedono un riposo. Il creatore gestisce gli incantesimi appresi nell'editor del party.</li>
-            <li>Il bottino comune in oro viene diviso dal motore tra i membri vivi del party; il resto va al capo spedizione (il primo eroe dell'avventura, se vivo) e ogni MO assegnata conferisce un PE. Gli oggetti vengono registrati solo quando il DM ne indica il destinatario. Controlla il risultato nella cronaca; se manca, chiedi chiarimenti o usa la matita del creatore.</li>
+            <li>Il bottino comune è diviso tra i partecipanti vivi; il resto va al capo spedizione partecipante. Il bonus di un PE per MO è opzionale nelle nuove partite e resta attivo nelle partite precedenti. Per gli acquisti indica personaggio e importo esplicito: il DM deve confermare l'acquisto strutturato. Controlla il risultato nella cronaca e usa la matita del creatore per correggere eventuali errori.</li>
             <li><code>/lancia &lt;incantesimo&gt;</code> verifica preparazione e slot prima del lancio. <code>/riposo lungo</code> applica una notte al party; <code>/riposo breve</code> gestisce la pausa BECMI. Con riposo 5e usa <code>/regola riposo breve "Nome PG" &lt;dadi vita&gt;</code>.</li>
             <li>Il DM può segnalare un riposo completato; controlla che il risultato del motore compaia nella cronaca. Se manca, usa il comando esplicito. I riposi non vengono applicati retroattivamente.</li>
             <li><code>/torcia</code>, <code>/ambiente</code>, <code>/incontri</code> e <code>/modalita</code> gestiscono illuminazione, esplorazione e modalità; <code>/regola</code> mostra i comandi deterministici disponibili.</li>
@@ -2191,7 +2352,7 @@ PAGE = r"""<!doctype html>
           <ul>
             <li>Classe Armatura discendente e THAC0 calcolato per classe/livello; il codice pre-calcola risultati d'attacco di riferimento contro CA 9, 5, 2, 0 e −5.</li>
             <li>Cinque categorie di Tiri Salvezza: Morte/Veleno, Bacchette, Paralisi, Soffio e Incantesimi, con valori dipendenti da classe e livello.</li>
-            <li>Punti Esperienza e soglie di avanzamento per classe; il codice attribuisce 1 PE per ogni MO recuperata come istruzione al DM. Il dado vita cresce fino al 9° livello, poi si applica un incremento fisso per classe.</li>
+            <li>Soglie di avanzamento BECMI per classe; per i mostri neutralizzati il motore usa il GS e i PE dello SRD 5.2.1, per gli obiettivi il premio deciso dal DM. Il registro impedisce di assegnare due volte lo stesso identificativo, ma il DM può omettere o identificare erroneamente un evento. Verifica la cronaca. Il dado vita cresce fino al 9° livello, poi si applica un incremento fisso per classe.</li>
             <li>Le soglie di livello massimo cambiano per classe; il codice gestisce anche fasce e ranghi Immortali. Senza i tiri contro morte, i personaggi a 0 PF sono considerati deceduti; con l'opzione attiva si usano i comandi deterministici per morte, danni a 0 PF e stabilizzazione.</li>
             <li>Le opzioni 5e forniscono calcoli separati, non un simulatore completo: modificatori e CD vengono forniti dall'utente, il tiro critico ai danni va indicato manualmente e competenze, azioni e flusso dei turni non sono automatizzati.</li>
           </ul>
@@ -2230,10 +2391,10 @@ PAGE = r"""<!doctype html>
           <ul>
             <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG — download ufficiali</a>: gioco old-school vicino a BECMI, pubblicato con contenuti sotto CC BY-SA 4.0. Utile come riferimento per esplorazione, incontri, mostri, tesori e procedure da rendere deterministiche. Per riutilizzare materiale, verificare attribuzione e condizioni ShareAlike.</li>
             <li><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">Testo della licenza CC BY-SA 4.0</a>: attribuire la fonte, indicare le modifiche e distribuire gli adattamenti alle stesse condizioni.</li>
-            <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1 (SRD 5.2.1)</a>: fonte di meccaniche rilasciate sotto CC BY 4.0. Per il materiale SRD utilizzato nel progetto si applica l'attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Il progetto adotta meccaniche, senza copiare testi, tabelle o illustrazioni dei manuali.</li>
+            <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1 (SRD 5.2.1)</a>: fonte di meccaniche e della tabella PE per grado di sfida, rilasciate sotto CC BY 4.0. This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.</li>
             <li>Non vengono riutilizzati contenuti, marchi, loghi o nomi proprietari da fonti non distribuite con una licenza aperta compatibile.</li>
             <li>In creazione avventura puoi attivare sorpresa/iniziativa Basic Fantasy e abilità percentuali del Ladro: adattamenti homebrew con calcoli deterministici su comando, non risoluzioni automatiche a ogni turno.</li>
-            <li>Prossime estensioni sensate: procedure verificabili per trappole e porte segrete; morale e reazione risolti dal codice; ingombro, turni di guardia, tesori e assegnazione PE configurabili.</li>
+            <li>Prossime estensioni sensate: procedure verificabili per trappole e porte segrete; morale e reazione risolti dal codice; ingombro e turni di guardia.</li>
           </ul>
           <p class="muted">Le licenze si applicano ai contenuti e alle versioni indicati dalle rispettive fonti: verificare sempre il testo aggiornato prima di integrare regole, tabelle o testi nel progetto.</p>
         </article>
@@ -3024,6 +3185,7 @@ function renderActive(allowAutoScroll = true) {
   const title = document.getElementById('partyAdventureTitle');
   document.getElementById('diaryBtn').disabled = !adv;
   document.getElementById('editPartyBtn').hidden = !adv?.can_delete;
+  document.getElementById('rewardsBtn').hidden = !adv?.can_delete;
   if (!adv) {
     title.textContent = 'Nessuna avventura selezionata';
     const placeholder = '<div class="message">Seleziona una sessione a cui partecipi o unisciti a una sessione disponibile.</div>';
@@ -3101,6 +3263,53 @@ function renderActive(allowAutoScroll = true) {
     button.onclick = () => showMagic(button.dataset.magicCharacter);
   });
 }
+
+let rewardsLoadSequence = 0;
+
+document.getElementById('rewardsBtn').onclick = async () => {
+  const adventure = state?.adventures.find(item => item.id === activeId && item.joined && item.can_delete);
+  if (!adventure) return;
+  const sequence = ++rewardsLoadSequence;
+  const dialog = document.getElementById('rewardsDialog');
+  const message = document.getElementById('rewardsMessage');
+  const list = document.getElementById('rewardsList');
+  document.getElementById('rewardsTitle').textContent = `Ricompense conquistate — ${adventure.titolo}`;
+  list.replaceChildren();
+  message.textContent = 'Caricamento ricompense...';
+  closeSidebar();
+  dialog.showModal();
+  try {
+    const result = await api('/api/adventure/rewards', {adventure_id:adventure.id}, false);
+    if (sequence !== rewardsLoadSequence || !dialog.open) return;
+    message.textContent = result.rewards.length ? '' : 'Nessuna ricompensa conquistata registrata per questa partita.';
+    const types = {mostro:'Mostro', obiettivo:'Obiettivo', tesoro:'Tesoro', oggetto:'Oggetto'};
+    result.rewards.forEach(reward => {
+      const entry = document.createElement('section');
+      entry.className = 'reward-entry';
+      const heading = document.createElement('strong');
+      const gs = reward.tipo === 'mostro' && reward.gs !== null ? ` — GS ${reward.gs}, quantità ${reward.quantita}` : '';
+      heading.textContent = `${types[reward.tipo] || reward.tipo}: ${reward.descrizione}${gs}`;
+      const quotes = document.createElement('ul');
+      reward.quote.forEach(quote => {
+        const item = document.createElement('li');
+        const objects = quote.oggetti.length ? `; oggetti: ${quote.oggetti.join(', ')}` : '';
+        item.textContent = `${quote.nome}: ${quote.pe} PE, ${quote.mo} MO${objects}`;
+        quotes.appendChild(item);
+      });
+      if (!reward.quote.length) {
+        const item = document.createElement('li');
+        item.textContent = 'Nessuna quota disponibile.';
+        quotes.appendChild(item);
+      }
+      entry.append(heading, quotes);
+      list.appendChild(entry);
+    });
+  } catch(e) {
+    if (sequence === rewardsLoadSequence && dialog.open) message.textContent = e.message;
+  }
+};
+document.getElementById('rewardsClose').onclick = () => document.getElementById('rewardsDialog').close();
+document.getElementById('rewardsDialog').addEventListener('close', () => { rewardsLoadSequence++; });
 
 const EDIT_CHARACTER_FIELDS = [
   ['livello', 'Livello', 'number'], ['allineamento', 'Allineamento', 'alignment'],

@@ -26,9 +26,9 @@ web.AUTH_STORE.add_adventure_owner(owner['id'], 'treasure')
 web.AUTH_STORE.add_member(owner['id'], 'treasure')
 web.AUTH_STORE.set_member_character(owner['id'], 'treasure', 'Thorin')
 response_text = '''Il gruppo recupera 200 monete. Elara prende il mantello.
-[ESITO DM: TESORO|200]
-[ESITO DM: OGGETTO|Elara|Mantello di Elvenkind]
-[ESITO DM: OGGETTO|Kael|10 Frecce]
+[RICOMPENSA DM: convento-studio|tesoro|Tesoro dello studio|200|1|Thorin,Elara,Kael]
+[RICOMPENSA DM: convento-mantello|oggetto|Mantello di Elvenkind|Elara|1|Elara]
+[RICOMPENSA DM: convento-frecce|oggetto|10 Frecce|Kael|1|Kael]
 [Thorin | PF: 4/9 | CA: 3 | MO: 240 | PE: 200]
 [Elara | PF: 4/9 | CA: 3 | MO: 235 | PE: 216]
 [Kael | PF: 4/9 | CA: 3 | MO: 225 | PE: 200]'''
@@ -82,7 +82,27 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		assert web.character_view(party[0])['livello_disponibile']
 		party[1]['pe'] = 1999
 		web.applica_risposta_dm('[Elara | PF: 4/9 | CA: 3 | MO: 104 | PE: 2000]', party, adventure, False)
-		assert party[1]['pe'] == 2000 and party[1]['livello'] == 1 and web.character_view(party[1])['livello_disponibile'], party[1]
+		assert party[1]['pe'] == 1999 and party[1]['livello'] == 1 and not web.character_view(party[1])['livello_disponibile'], party[1]
+		response_text = '''Elara paga il sacerdote e riceve la pozione.
+[ESITO DM: TESORO|50]
+[Elara | PF: 4/9 | CA: 3 | MO: 54 | PE: 82]'''
+		before = web.DB.carica_tutti_personaggi()
+		result = post('/api/action', {'adventure_id': 'treasure', 'action': 'Elara: estrae 50 monete e prende il flaconcino'})
+		after = web.DB.carica_tutti_personaggi()
+		assert [(after[n]['mo'], after[n]['pe']) for n in ('Thorin','Elara','Kael')] == [(before[n]['mo'], before[n]['pe']) for n in ('Thorin','Elara','Kael')]
+		assert 'Pagamento non registrato' in result['adventure']['storia'][-1]['text'], result
+		response_text = '''Elara paga il sacerdote e riceve la pozione.
+[ESITO DM: ACQUISTO|Elara|50|Pozione di guarigione]
+[Elara | PF: 4/9 | CA: 3 | MO: 54 | PE: 82]'''
+		result = post('/api/action', {'adventure_id': 'treasure', 'action': 'Elara: paga 50 monete per la pozione'})
+		after = web.DB.carica_tutti_personaggi()
+		assert after['Elara']['mo'] == before['Elara']['mo'] - 50 and after['Elara']['pe'] == before['Elara']['pe'], after
+		assert 'Pozione di guarigione' in after['Elara']['equip'], after
+		assert 'Nessun PE per il pagamento' in result['adventure']['storia'][-1]['text'], result
+		response_text = '[ESITO DM: ACQUISTO|Elara|5000|Altra pozione]'
+		result = post('/api/action', {'adventure_id': 'treasure', 'action': 'Elara: paga 5000 monete per la pozione'})
+		assert 'Pagamento non registrato' in result['adventure']['storia'][-1]['text']
+		assert web.DB.carica_tutti_personaggi()['Elara']['mo'] == after['Elara']['mo']
 		print('LOOT_RESULT=OK')
 	finally:
 		server.shutdown()

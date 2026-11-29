@@ -137,6 +137,14 @@ class CatalogoRegoleAggiuntive:
             implementazione="Deterministica via /regola; soglia fornita dall'utente",
             motore="abilita_ladro_basic_fantasy",
         ),
+        RegolaAggiuntiva(
+            id="pe_oro",
+            titolo="1 PE per moneta d'oro di bottino",
+            descrizione="Regola aggiuntiva: ogni MO di bottino comune ricevuta conferisce 1 PE; acquisti e trasferimenti sono esclusi.",
+            istruzione_dm="Il motore assegna 1 PE per MO di bottino comune effettivamente ricevuta; non assegnare PE per pagamenti.",
+            compatibilita="Regola aggiuntiva BECMI",
+            implementazione="Deterministica alla registrazione del bottino",
+        ),
     )
 
     @classmethod
