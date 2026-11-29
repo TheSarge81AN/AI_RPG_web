@@ -82,7 +82,8 @@ def prompt(conn, adventure_id):
 		"Quando introduci un incontro nuovo, anche casuale, non ancora nel registro, emetti subito "
 		"[INCONTRO DM: id|descrizione|GS|quantita], con GS come sopra oppure ? se ignoto. "
 		"Questo registra soltanto l'incontro: riusa lo stesso id nel premio dopo la neutralizzazione. "
-		"Se un incontro nuovo si risolve immediatamente emetti entrambi i marcatori con lo stesso id. "
+		"Non emettere il premio nello stesso turno della comparsa o della registrazione dell'incontro. "
+		"Emetti il premio soltanto in un turno successivo, dopo la neutralizzazione dell'intero gruppo. "
 		"Non assegnare mai premi per eventi soltanto previsti, falliti o già registrati nella cronaca. "
 		"Non usare marcatori per pagamenti o trasferimenti. Se GS o evento sono incerti, segnala la "
 		"necessità di verifica senza assegnare PE. Registro riservato (non divulgarlo): "
@@ -97,6 +98,7 @@ def applica(conn, adventure, party, response, bonus_mo, consentito=True):
 	if not matches and not encounters:
 		return response
 	reports = []
+	incontri_registrati_ora = set()
 	for marker in encounters:
 		parts = [part.strip() for part in marker.group(1).split('|')]
 		if len(parts) != 4:
@@ -120,6 +122,7 @@ def applica(conn, adventure, party, response, bonus_mo, consentito=True):
 			if result['tipo'] != 'mostro' or result['quantita'] != int(count) or (result['cr'] is not None and result['cr'] != event['cr']):
 				reports.append("Incontro non registrato: identificativo già utilizzato per un altro evento.")
 		else:
+			incontri_registrati_ora.add(eid)
 			reports.append("Incontro registrato; nessun PE assegnato prima della neutralizzazione.")
 	by_name = {h['nome'].casefold(): h for h in party if not h.get('deceduto')}
 	for match in matches:
@@ -129,6 +132,9 @@ def applica(conn, adventure, party, response, bonus_mo, consentito=True):
 			continue
 		eid, kind, description, value, count, names = fields
 		kind = kind.casefold()
+		if kind == 'mostro' and eid in incontri_registrati_ora:
+			reports.append("Premio non registrato: l'incontro è stato registrato in questo turno; attendi la neutralizzazione.")
+			continue
 		keys = [name.strip().casefold() for name in names.split(',')]
 		if (not consentito or not ID_EVENTO.fullmatch(eid) or not description or len(description) > 200
 				or kind not in ('mostro', 'obiettivo', 'tesoro', 'oggetto') or not count.isascii() or not count.isdigit()

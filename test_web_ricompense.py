@@ -76,9 +76,11 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		response_text = 'Un mostro cade.\n[RICOMPENSA DM: non-registrato|mostro|Mostro|1/4|1|Thorin,Elara,Kael]'
 		story = action('Thorin: attacca.')
 		assert values() == [(0,10),(0,10),(0,10)] and 'incontro non' in story, story
-		response_text = 'Due goblin compaiono.\n[INCONTRO DM: goblin-corridoio|Due goblin|1/4|2]'
+		response_text = 'Due goblin compaiono.\n[INCONTRO DM: goblin-corridoio|Due goblin|1/4|2]\n[RICOMPENSA DM: goblin-corridoio|mostro|Due goblin|1/4|2|Thorin,Elara,Kael]'
 		story = action('Thorin: avanza.')
-		assert values() == [(0,10),(0,10),(0,10)] and 'INCONTRO DM:' not in story, story
+		assert values() == [(0,10),(0,10),(0,10)], values()
+		assert 'INCONTRO DM:' not in story and 'RICOMPENSA DM:' not in story, story
+		assert 'Premio non registrato' in story and '+34 PE' not in story, story
 		row = web.DB.conn.execute("SELECT stato FROM ricompense_avventura WHERE avventura_id = ? AND evento_id = ?", ('rewards','goblin-corridoio')).fetchone()
 		assert row['stato'] == 'previsto', row
 		status, result, _ = request('/api/adventure/rewards', {'adventure_id':'rewards'}, cookie)
