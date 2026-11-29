@@ -2579,7 +2579,7 @@ PAGE = r"""<!doctype html>
   </header>
   <main class="rules-main">
     <div class="rules-content">
-      <p class="rules-lead">Questa guida riassume le funzionalità web, le regole e le automazioni del gioco. È un gioco di ruolo fantasy con meccaniche BECMI e opzioni ispirate allo SRD 5.2.1; non è affiliato né approvato dai titolari delle fonti. Le procedure sono adattamenti, non trascrizioni, e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
+      <p class="rules-lead">Questa guida riassume le funzionalità web, le regole e le automazioni del gioco. È un gioco di ruolo fantasy con meccaniche BECMI, opzioni ispirate allo SRD 5.2.1, e Ironsworn; non è affiliato né approvato dai titolari delle fonti. Le procedure sono adattamenti, non trascrizioni, e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
       <h2>Sommario delle funzionalità</h2>
       <div class="rules-grid">
         <article class="panel rules-card">
