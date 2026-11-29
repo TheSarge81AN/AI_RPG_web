@@ -20,6 +20,7 @@ from urllib.parse import quote, urlsplit
 
 import db_backend
 import dnd_fork as game
+import ironsworn_fork
 import regole_aggiuntive
 import regole_sessione
 import ricompense_web
@@ -1689,6 +1690,13 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/adventure":
+                engine = str(data.get("motore") or ironsworn_fork.MOTORE_DND)
+                if not ironsworn_fork.motore_valido(engine):
+                    json_response(self, 400, {"error": "Motore di gioco sconosciuto."})
+                    return
+                if not ironsworn_fork.motore_disponibile(engine):
+                    json_response(self, 400, {"error": "Il motore selezionato non è ancora giocabile."})
+                    return
                 title = str(data.get("titolo", "")).strip()
                 selected_rules = regole_aggiuntive.CatalogoRegoleAggiuntive.normalizza_selezione(
                     data.get("regole_aggiuntive", [])
@@ -1762,6 +1770,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     "modulo_pdf": module_pdf,
                     "modulo_testo": module_text,
                     "stato_dungeon": {
+                        "motore": engine,
                         "modalita_gioco": data.get("modalita", "interattiva"),
                         "regole_aggiuntive": selected_rules,
                         "ricompense_versione": 1,
@@ -2183,6 +2192,7 @@ PAGE = r"""<!doctype html>
 <dialog id="adventureDialog">
   <form method="dialog" style="min-width:min(520px,90vw)">
     <h2>Nuova avventura</h2>
+    <label>Motore di gioco</label><select id="advEngine"><option value="dnd">D&amp;D Scatola Rossa (BECMI)</option><option value="ironsworn">Ironsworn (in sviluppo)</option></select>
     <label>Titolo</label><input id="advTitle" placeholder="Opzionale">
     <label>Personaggi</label><select id="advParty" multiple size="5"></select>
     <label>Modulo PDF</label><select id="advModule"><option value="">Scenario predefinito</option></select>
@@ -3609,6 +3619,7 @@ document.getElementById('createAdv').onclick = async (event) => {
     const result = await api('/api/adventure',{
       titolo:document.getElementById('advTitle').value,
       party,
+      motore:document.getElementById('advEngine').value,
       modulo:document.getElementById('advModule').value,
       modalita:document.getElementById('advMode').value,
       regole_aggiuntive:[...document.querySelectorAll('#additionalRulesOptions input:checked')].map(input => input.value)

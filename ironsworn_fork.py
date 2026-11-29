@@ -16,6 +16,14 @@ from typing import Optional
 
 VERSIONE = "0.1.0"
 
+MOTORE_DND = "dnd"
+MOTORE_IRONSWORN = "ironsworn"
+MOTORI = {
+    MOTORE_DND: "D&D Scatola Rossa (BECMI)",
+    MOTORE_IRONSWORN: "Ironsworn (in sviluppo)",
+}
+MOTORI_DISPONIBILI = (MOTORE_DND,)
+
 STATISTICHE = ("ferro", "sangue", "ombra", "spirito", "cuore")
 SLANCIO_MIN, SLANCIO_MAX, SLANCIO_INIZIALE = -6, 10, 2
 
@@ -79,6 +87,14 @@ def tiro_progresso(
 
 def limita_slancio(valore: int) -> int:
     return max(SLANCIO_MIN, min(SLANCIO_MAX, valore))
+
+
+def motore_valido(motore: str) -> bool:
+    return motore in MOTORI
+
+
+def motore_disponibile(motore: str) -> bool:
+    return motore in MOTORI_DISPONIBILI
 
 
 def main(argv: Optional[list[str]] = None) -> int:
