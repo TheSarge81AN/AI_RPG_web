@@ -148,7 +148,7 @@ def json_response(handler, status, data, headers=None):
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(payload)))
     handler.send_header("Cache-Control", "no-store")
-    for name, value in (headers or {}).items():
+    for name, value in {**web_sicurezza.intestazioni_sicurezza(), **(headers or {})}.items():
         handler.send_header(name, value)
     handler.end_headers()
     handler.wfile.write(payload)
@@ -161,6 +161,7 @@ def adventure_lock_for(adventure_id):
 
 def body_json(handler):
     size = int(handler.headers.get("Content-Length", "0"))
+    web_sicurezza.valida_dimensione_body(size)
     if not size:
         return {}
     return json.loads(handler.rfile.read(size).decode("utf-8"))
@@ -325,7 +326,7 @@ def adventure_view(adventure):
         "motore": adventure_engine(adventure),
         "motore_info": ironsworn_fork.INFO_MOTORI[adventure_engine(adventure)],
         "schede_ironsworn": [
-            {**ironsworn_character_view(pg), "owned_by_current_user": False}
+            {**ironsworn_character_view(pg), "owned_by_current_user": IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
             for pg in (ironsworn_party(adventure) if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN else [])
         ],
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
@@ -931,6 +932,7 @@ def perform_ironsworn_action(adventure, action, user):
     names = [pg["nome"] for pg in party]
     owned = {pg["nome"] for pg in party if IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
     command = ironsworn_avventura.tipo_comando(action)
+    action = web_sicurezza.pulisci_azione_utente(action)
     if command in ironsworn_avventura.COMANDI_DM:
         question = action.strip()[len(command) + 1:].strip()
         if not question:
@@ -971,10 +973,14 @@ def perform_ironsworn_action(adventure, action, user):
             IRONSWORN_DB.salva(pg)
         DB.salva_metadati_avventura(adventure)
     if narrative:
-        ironsworn_narrate(
-            adventure, party, key, f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{output}",
-            "sta narrando l'esito",
-        )
+        try:
+            ironsworn_narrate(
+                adventure, party, key,
+                f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}",
+                "sta narrando l'esito",
+            )
+        except Exception:
+            pass
     return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure)}
 
 
