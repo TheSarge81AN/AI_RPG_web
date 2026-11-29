@@ -2265,7 +2265,11 @@ PAGE = r"""<!doctype html>
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
     #adminView main.admin-main { height:auto; min-height:calc(100vh - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
     #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:none; height:calc(100vh - 64px); height:calc(100dvh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
-    .rules-content { max-width:1100px; margin:0 auto; }
+    #cemeteryView:not([hidden]), #rulesView:not([hidden]) { display:flex; flex-direction:column; height:100vh; height:100dvh; }
+    #cemeteryView > header, #rulesView > header { flex:none; }
+    #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:1 1 auto; min-height:0; height:auto; }
+    .rules-content { max-width:1100px; margin:0 auto; min-width:0; overflow-wrap:anywhere; }
+    .rules-main > .rules-content > h2 { color:var(--gold); }
     .rules-lead { margin:0 0 16px; padding:16px; color:var(--label); background:var(--panel); border:1px solid var(--panel-border); border-left:4px solid var(--gold); border-radius:12px; line-height:1.6; }
     .rules-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-items:start; gap:14px; }
     .rules-card { margin:0; line-height:1.55; }
@@ -2321,7 +2325,6 @@ PAGE = r"""<!doctype html>
       #adminView header, #cemeteryView header, #rulesView header { flex-wrap:wrap; }
       #adminView header h1, #cemeteryView header h1, #rulesView header h1 { flex:1 1 100%; white-space:normal; }
       #adminView .header-actions, #cemeteryView .header-actions, #rulesView .header-actions { flex:1 1 100%; flex-wrap:wrap; }
-      #cemeteryView main.cemetery-main, #rulesView main.rules-main { height:calc(100vh - 110px); height:calc(100dvh - 110px); }
       #creditsDialog { width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:14px; box-sizing:border-box; }
       #sidebar {
         position:fixed; z-index:20; top:64px; bottom:0; left:0;
