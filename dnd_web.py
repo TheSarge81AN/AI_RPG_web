@@ -2196,7 +2196,6 @@ PAGE = r"""<!doctype html>
     <div class="panel">
       <h2>Personaggi Ironsworn</h2>
       <div id="ironswornCharacterList"></div>
-      <button class="secondary" style="width:100%;margin-top:8px" id="newIronswornCharBtn">Nuovo personaggio Ironsworn</button>
     </div>
     <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
   </aside>
@@ -2226,29 +2225,26 @@ PAGE = r"""<!doctype html>
   <div id="inventoryContent"></div>
 </section>
 
-<dialog id="ironswornCharacterDialog">
-  <form method="dialog" style="min-width:min(460px,90vw)">
-    <h2>Nuovo personaggio Ironsworn</h2>
-    <label>Nome</label><input id="ironswornCharName" required maxlength="60">
-    <label>Origine</label><select id="ironswornCharOrigin"></select>
-    <fieldset><legend>Statistiche (assegna 3, 2, 2, 1, 1)</legend><div id="ironswornStats"></div></fieldset>
-    <fieldset><legend>Asset iniziali</legend><div id="ironswornAssets"></div></fieldset>
-    <div style="display:flex;gap:8px;margin-top:14px">
-      <button value="cancel" class="secondary">Annulla</button>
-      <button value="ok" id="createIronswornChar">Crea</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="characterDialog">
   <form method="dialog" style="min-width:min(420px,90vw)">
     <h2>Nuovo personaggio</h2>
-    <label>Nome</label><input id="charName" required>
-    <label>Razza</label><select id="charRace"></select>
-    <label>Classe</label><select id="charClass"></select>
-    <p class="muted">Elfo, Nano e Halfling sono classi legate alla rispettiva razza; per Umani sono disponibili le altre classi.</p>
-    <label>Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
-    <label>Livello</label><input id="charLevel" type="number" min="1" value="1">
+    <fieldset><legend>Modello di gioco</legend>
+      <label><input type="radio" name="charEngine" value="dnd" checked> D&amp;D Scatola Rossa (BECMI)</label>
+      <label><input type="radio" name="charEngine" value="ironsworn"> Ironsworn</label>
+    </fieldset>
+    <label>Nome</label><input id="charName" required maxlength="60">
+    <div id="dndCharFields">
+      <label>Razza</label><select id="charRace"></select>
+      <label>Classe</label><select id="charClass"></select>
+      <p class="muted">Elfo, Nano e Halfling sono classi legate alla rispettiva razza; per Umani sono disponibili le altre classi.</p>
+      <label>Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
+      <label>Livello</label><input id="charLevel" type="number" min="1" value="1">
+    </div>
+    <div id="ironswornCharFields" hidden>
+      <label>Origine</label><select id="ironswornCharOrigin"></select>
+      <fieldset><legend>Statistiche (assegna 3, 2, 2, 1, 1)</legend><div id="ironswornStats"></div></fieldset>
+      <fieldset><legend>Asset iniziali</legend><div id="ironswornAssets"></div></fieldset>
+    </div>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button value="cancel" class="secondary">Annulla</button>
       <button value="ok" id="createChar">Crea</button>
@@ -3062,23 +3058,15 @@ function renderIronsworn() {
   }
 }
 
-document.getElementById('newIronswornCharBtn').onclick = () => document.getElementById('ironswornCharacterDialog').showModal();
-document.getElementById('createIronswornChar').onclick = async (event) => {
-  event.preventDefault();
-  const statistiche = {};
-  document.querySelectorAll('#ironswornStats select').forEach(select => { statistiche[select.dataset.stat] = parseInt(select.value); });
-  try {
-    await api('/api/ironsworn/character', {
-      nome: document.getElementById('ironswornCharName').value,
-      origine: document.getElementById('ironswornCharOrigin').value,
-      statistiche,
-      asset: [...document.querySelectorAll('.ironsworn-asset')].map(select => select.value)
-    });
-    document.getElementById('ironswornCharacterDialog').close();
-    document.getElementById('ironswornCharName').value = '';
-    await refresh(true);
-  } catch(e) { alert(e.message); }
-};
+function selectedCharEngine() {
+  return document.querySelector('input[name="charEngine"]:checked').value;
+}
+function updateCharEngineFields() {
+  const ironsworn = selectedCharEngine() === 'ironsworn';
+  document.getElementById('dndCharFields').hidden = ironsworn;
+  document.getElementById('ironswornCharFields').hidden = !ironsworn;
+}
+document.querySelectorAll('input[name="charEngine"]').forEach(radio => { radio.onchange = updateCharEngineFields; });
 
 function requestsDiceRoll(text) {
   return /\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}\b(?:dado|dadi|tiro|tiri)\b|\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}(?:\d*d\d+)\b|\b(?:dado|dadi)\b.{0,60}\b(?:tira|lancia|effettua|esegui|fai|fate)\b/i.test(text);
@@ -3774,16 +3762,27 @@ document.getElementById('createChar').onclick = async (event) => {
   event.preventDefault();
   const dialog = document.getElementById('characterDialog');
   try {
-    await api('/api/character',{
-      nome:document.getElementById('charName').value,
-      classe:document.getElementById('charClass').value,
-      razza:document.getElementById('charRace').value,
-      allineamento:document.getElementById('charAlignment').value,
-      livello:parseInt(document.getElementById('charLevel').value || '1')
-    });
+    if (selectedCharEngine() === 'ironsworn') {
+      const statistiche = {};
+      document.querySelectorAll('#ironswornStats select').forEach(select => { statistiche[select.dataset.stat] = parseInt(select.value); });
+      await api('/api/ironsworn/character', {
+        nome: document.getElementById('charName').value,
+        origine: document.getElementById('ironswornCharOrigin').value,
+        statistiche,
+        asset: [...document.querySelectorAll('.ironsworn-asset')].map(select => select.value)
+      });
+    } else {
+      await api('/api/character',{
+        nome:document.getElementById('charName').value,
+        classe:document.getElementById('charClass').value,
+        razza:document.getElementById('charRace').value,
+        allineamento:document.getElementById('charAlignment').value,
+        livello:parseInt(document.getElementById('charLevel').value || '1')
+      });
+    }
     dialog.close();
     document.getElementById('charName').value = '';
-    await refresh();
+    await refresh(true);
   } catch(e) { alert(e.message); }
 };
 
