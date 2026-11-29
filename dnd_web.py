@@ -2262,6 +2262,13 @@ PAGE = r"""<!doctype html>
     #inventoryClose { width:36px; padding:4px; font-size:20px; line-height:1; }
     #inventoryContent { white-space:pre-wrap; line-height:1.55; }
     .muted { color:var(--muted); font-size:12px; }
+    .engine-switch { display:flex; gap:6px; padding:6px; }
+    .engine-switch label { flex:1; margin:0; }
+    .engine-switch input { position:absolute; opacity:0; pointer-events:none; }
+    .engine-switch span { display:block; padding:9px 6px; text-align:center; font-weight:700; border-radius:10px; cursor:pointer; color:var(--red); border:1px solid var(--panel-border); }
+    .engine-switch input:checked + span { background:var(--red); color:#fff; }
+    .engine-switch input:focus-visible + span { outline:2px solid var(--gold); outline-offset:2px; }
+    #dndCharactersPanel[hidden], #ironswornCharactersPanel[hidden] { display:none; }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
     #adminView main.admin-main { height:auto; min-height:calc(100vh - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
     #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:none; height:calc(100vh - 64px); height:calc(100dvh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
@@ -2372,6 +2379,10 @@ PAGE = r"""<!doctype html>
 <div id="inventoryBackdrop"></div>
 <main>
   <aside id="sidebar">
+    <div class="panel engine-switch" role="radiogroup" aria-label="Modalità di gioco">
+      <label><input type="radio" name="engineMode" value="dnd"><span>BECMI</span></label>
+      <label><input type="radio" name="engineMode" value="ironsworn"><span>Ironsworn</span></label>
+    </div>
     <div class="panel">
       <div class="panel-heading"><h2>Partita</h2><div class="party-heading-actions"><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button><button id="rewardsBtn" class="secondary" type="button" title="Ricompense conquistate" aria-label="Mostra ricompense conquistate" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7 7 3c1.7.7 2.6.1 5 .1s3.3.6 5-.1l-2 4M8 7h8M9 7C6.5 9.5 4 12.5 4 17c0 3 2 4 8 4s8-1 8-4c0-4.5-2.5-7.5-5-10"/><path d="M12 10v8m2-6.5c-.6-.7-1.3-1-2-1-1 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-1 1.5-2 1.5-.8 0-1.6-.3-2-1"/></svg></button></div></div>
       <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
@@ -2383,15 +2394,17 @@ PAGE = r"""<!doctype html>
       <div id="adventureList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newBtn">Nuova avventura</button>
     </div>
-    <div class="panel">
+    <div class="panel" id="dndCharactersPanel">
       <h2>I miei personaggi</h2>
       <div id="characterList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
     </div>
-    <div class="panel">
-      <h2>Personaggi Ironsworn</h2>
+    <div class="panel" id="ironswornCharactersPanel">
+      <h2>I miei personaggi</h2>
       <div id="ironswornCharacterList"></div>
+      <button class="secondary" style="width:100%;margin-top:8px" id="newIronswornCharBtn">Nuovo personaggio</button>
     </div>
+    <div id="refreshError" class="muted" role="status"></div>
     <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
   </aside>
   <section class="chat">
@@ -2715,6 +2728,7 @@ PAGE = r"""<!doctype html>
 <script>
 let state = null;
 let activeId = null;
+let engineMode = localStorage.getItem('dnd_web_engine') === 'ironsworn' ? 'ironsworn' : 'dnd';
 let activeDiaryAdventureId = null;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
@@ -3403,16 +3417,18 @@ async function refresh(force = false) {
 
   const list = document.getElementById('adventureList');
   list.innerHTML = '';
-  if (!state.adventures.length) {
+  const modeAdventures = state.adventures.filter(a => a.motore === engineMode);
+  if (!modeAdventures.length) {
     list.textContent = 'Nessuna avventura con creatore online.';
     list.className = 'muted';
   } else {
     list.className = '';
   }
-  state.adventures.forEach(a => {
+  modeAdventures.forEach(a => {
     const wrap = document.createElement('div');
     wrap.className = 'adv-wrap';
     const b = document.createElement('button');
+    b.dataset.id = a.id;
     b.className = 'adv' + (a.id === activeId ? ' active' : '');
     b.textContent = a.titolo;
     b.title = a.joined ? `Partecipanti: ${a.members.join(', ') || 'nessuno'}` : 'Sessione attiva: seleziona per unirti';
@@ -3497,15 +3513,38 @@ async function refresh(force = false) {
 
   updatePartyOptions();
   fillCharacterSelect(document.getElementById('joinCharacter'), joiningEngine);
-  if (!state.adventures.some(a => a.id === activeId && a.joined)) {
-    activeId = state.adventures.find(a => a.joined)?.id || null;
+  if (!state.adventures.some(a => a.id === activeId && a.joined && a.motore === engineMode)) {
+    activeId = state.adventures.find(a => a.joined && a.motore === engineMode)?.id || null;
   }
+  applyEngineMode();
+  document.getElementById('refreshError').textContent =
+    `Database: ${state.db} · ${state.owned_characters.length} personaggi BECMI · ${state.ironsworn.characters.length} Ironsworn · ${state.adventures.length} sessioni`;
   renderActive();
   renderCemetery();
+  } catch (e) {
+    document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${e.message}`;
+    throw e;
   } finally {
     refreshing = false;
   }
 }
+
+function applyEngineMode() {
+  document.querySelectorAll('input[name="engineMode"]').forEach(r => { r.checked = r.value === engineMode; });
+  document.getElementById('dndCharactersPanel').hidden = engineMode !== 'dnd';
+  document.getElementById('ironswornCharactersPanel').hidden = engineMode !== 'ironsworn';
+}
+
+document.querySelectorAll('input[name="engineMode"]').forEach(radio => {
+  radio.onchange = () => {
+    engineMode = radio.value;
+    localStorage.setItem('dnd_web_engine', engineMode);
+    activeId = null;
+    if (state) refresh(true).catch(() => {});
+    else applyEngineMode();
+  };
+});
+applyEngineMode();
 
 function selectAdventure(id) {
   activeId = id;
@@ -3548,8 +3587,8 @@ document.getElementById('joinSubmit').onclick = async event => {
 };
 
 function renderAdventureList() {
-  document.querySelectorAll('.adv').forEach((b,i) => {
-    b.classList.toggle('active', state.adventures[i]?.id === activeId);
+  document.querySelectorAll('.adv').forEach(b => {
+    b.classList.toggle('active', b.dataset.id === activeId);
   });
 }
 
@@ -3981,7 +4020,13 @@ async function saveDiaryNote() {
   }
 }
 
-document.getElementById('newCharBtn').onclick = () => document.getElementById('characterDialog').showModal();
+function openCharacterDialog() {
+  document.querySelector(`input[name="charEngine"][value="${engineMode}"]`).checked = true;
+  updateCharEngineFields();
+  document.getElementById('characterDialog').showModal();
+}
+document.getElementById('newCharBtn').onclick = openCharacterDialog;
+document.getElementById('newIronswornCharBtn').onclick = openCharacterDialog;
 document.getElementById('createChar').onclick = async (event) => {
   event.preventDefault();
   const dialog = document.getElementById('characterDialog');
@@ -4012,7 +4057,9 @@ document.getElementById('createChar').onclick = async (event) => {
 
 document.getElementById('advEngine').onchange = () => { updateModuleOptions(); updatePartyOptions(); };
 document.getElementById('newBtn').onclick = () => {
-  if (!state.my_characters.length && !charactersForEngine('ironsworn').length) { alert('Crea prima almeno un personaggio.'); return; }
+  if (!charactersForEngine(engineMode).length) { alert('Crea prima almeno un personaggio.'); return; }
+  document.getElementById('advEngine').value = engineMode;
+  updateModuleOptions();
   updatePartyOptions();
   document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });
   document.getElementById('adventureDialog').showModal();
@@ -4034,6 +4081,8 @@ document.getElementById('createAdv').onclick = async (event) => {
       regole_aggiuntive:[...document.querySelectorAll('#additionalRulesOptions input:checked')].map(input => input.value)
     });
     activeId = result.adventure.id;
+    engineMode = document.getElementById('advEngine').value;
+    localStorage.setItem('dnd_web_engine', engineMode);
     document.getElementById('adventureDialog').close();
     await refresh();
   } catch(e) { alert(e.message); }
