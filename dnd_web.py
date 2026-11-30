@@ -1777,6 +1777,90 @@ class WebHandler(BaseHTTPRequestHandler):
                     if IRONSWORN_DB.proprietario(name) != user["id"]:
                         json_response(self, 403, {"error": "Puoi eliminare solo un tuo personaggio."})
                         return
+
+                    avventure = safe_adventures()
+                    chiave = name.strip().casefold()
+                    avventure_solo_pg = [
+                        adventure_id
+                        for adventure_id, avventura in avventure.items()
+                        if adventure_engine(avventura) == ironsworn_fork.MOTORE_IRONSWORN
+                        and [
+                            membro.strip().casefold()
+                            for membro in (avventura.get("party") or [])
+                        ] == [chiave]
+                    ]
+                    avventure_becmi = [
+                        adventure_id
+                        for adventure_id, avventura in avventure.items()
+                        if adventure_engine(avventura) == ironsworn_fork.MOTORE_DND
+                        and any(
+                            membro.strip().casefold() == chiave
+                            for membro in (avventura.get("party") or [avventura.get("eroe", "")])
+                        )
+                    ]
+                    avventure_becmi_solo_pg = [
+                        adventure_id
+                        for adventure_id in avventure_becmi
+                        if [
+                            membro.strip().casefold()
+                            for membro in (
+                                avventure[adventure_id].get("party")
+                                or [avventure[adventure_id].get("eroe", "")]
+                            )
+                        ] == [chiave]
+                    ]
+
+                    if avventure_solo_pg or avventure_becmi_solo_pg:
+                        json_response(
+                            self,
+                            409,
+                            {
+                                "error": (
+                                    "Non puoi eliminare l'ultimo personaggio di un'avventura. "
+                                    "Elimina prima l'avventura."
+                                )
+                            },
+                        )
+                        return
+
+                    with ExitStack() as locks:
+                        for adventure_id in sorted(set(avventure_becmi)):
+                            locks.enter_context(adventure_lock_for(adventure_id))
+                        IRONSWORN_DB.elimina(name)
+                json_response(self, 200, {"ok": True})
+                return
+            
+                name = str(data.get("character", "")).strip()
+                with LOCK:
+                    if IRONSWORN_DB.proprietario(name) != user["id"]:
+                        json_response(self, 403, {"error": "Puoi eliminare solo un tuo personaggio."})
+                        return
+
+                    avventure = safe_adventures()
+                    chiave = name.strip().casefold()
+                    avventure_solo_pg = [
+                        adventure_id
+                        for adventure_id, avventura in avventure.items()
+                        if adventure_engine(avventura) == ironsworn_fork.MOTORE_IRONSWORN
+                        and [
+                            membro.strip().casefold()
+                            for membro in (avventura.get("party") or [])
+                        ] == [chiave]
+                    ]
+
+                    if avventure_solo_pg:
+                        json_response(
+                            self,
+                            409,
+                            {
+                                "error": (
+                                    "Non puoi eliminare l'ultimo personaggio di un'avventura. "
+                                    "Elimina prima l'avventura."
+                                )
+                            },
+                        )
+                        return
+
                     IRONSWORN_DB.elimina(name)
                 json_response(self, 200, {"ok": True})
                 return
@@ -1790,12 +1874,35 @@ class WebHandler(BaseHTTPRequestHandler):
                     characters = safe_characters()
                     character_name = next((name for name in characters if name.casefold() == requested_name.casefold()), None)
                     adventures = safe_adventures()
+                    chiave = requested_name.strip().casefold()
                     affected_ids = [
                         adventure_id for adventure_id, adventure in adventures.items()
                         if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
                         and any(name.casefold() == requested_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
                     ]
+                    avventura_ironsworn_solo = any(
+                        adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+                        and [membro.strip().casefold() for membro in (adventure.get("party") or [])] == [chiave]
+                        for adventure in adventures.values()
+                    )
+
+                if avventura_ironsworn_solo:
+                    json_response(
+                        self,
+                        409,
+                        {
+                            "error": (
+                                "Non puoi eliminare l'ultimo personaggio di un'avventura. "
+                                "Elimina prima l'avventura."
+                            )
+                        },
+                    )
+                    return
+
                 if not character_name:
+                    if IRONSWORN_DB.carica(requested_name) is not None:
+                        json_response(self, 200, {"ok": True, "character": requested_name})
+                        return
                     json_response(self, 404, {"error": "Personaggio non trovato."})
                     return
                 with ExitStack() as locks:

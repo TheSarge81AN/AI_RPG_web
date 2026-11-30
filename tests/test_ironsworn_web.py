@@ -94,6 +94,9 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 
 		status, data, _ = request('/api/join', b, {'adventure_id': adv, 'character': 'Aela'})
 		assert status == 403, data
+		status, data, _ = request('/api/character/delete', a, {'character': 'Aela'})
+		assert status == 409, data
+		assert web.IRONSWORN_DB.carica('Aela') is not None
 		status, data, _ = request('/api/join', b, {'adventure_id': adv, 'character': 'Brenn'})
 		assert status == 200 and data['adventure']['party'] == ['Aela', 'Brenn'], data
 		status, state, _ = request('/api/state', b)

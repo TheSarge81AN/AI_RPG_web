@@ -1,8 +1,4 @@
-"""Avventura Ironsworn multigiocatore: stato nella sessione, comandi e prompt per il DM AI.
-
-I personaggi vivono nella tabella `personaggi_ironsworn`; nell'avventura (`stato_dungeon["ironsworn"]`)
-restano solo tracce e registro dei tiri, condivisi dal gruppo.
-"""
+"""Avventura Ironsworn multigiocatore: stato nella sessione, comandi e prompt per il DM AI."""
 
 from __future__ import annotations
 
@@ -14,11 +10,9 @@ import ironsworn_oracoli as oracoli
 import ironsworn_sessione as sessione
 
 CHIAVE_STATO = "ironsworn"
-# Comandi che producono un esito di gioco da narrare; gli altri sono solo consultazione.
 COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "voto", "completa")
 COMANDI_DM = ("dm", "info")
 INIZIO_ORACOLO = "__oracolo__"
-# Tabelle tirate per generare uno spunto d'avventura (Quest Starter) senza modulo.
 ORACOLI_SPUNTO = (
     ("place/region", "Regione"),
     ("settlement/trouble", "Guaio dell'insediamento"),
@@ -40,6 +34,7 @@ def stato_avventura(adventure: dict) -> dict:
     stato = adventure.setdefault("stato_dungeon", {}).setdefault(CHIAVE_STATO, {})
     stato.setdefault("tracce", [])
     stato.setdefault("registro", [])
+    stato.setdefault("tiro_in_sospeso", {})
     return stato
 
 
@@ -49,6 +44,7 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
         "personaggi": {pg["nome"]: pg for pg in personaggi},
         "tracce": stato["tracce"],
         "registro": stato["registro"],
+        "tiro_in_sospeso": stato["tiro_in_sospeso"],
     }
 
 
@@ -57,9 +53,7 @@ def tipo_comando(testo: str) -> Optional[str]:
     corrispondenza = re.match(r"^/(\w+)", testo.strip())
     return corrispondenza.group(1).lower() if corrispondenza else None
 
-
 def separa_attore(testo: str, nomi: list[str]) -> tuple[Optional[str], str]:
-    """Riconosce il prefisso `Nome: azione` per agire con un altro personaggio del party."""
     for nome in nomi:
         prefisso = re.match(rf"^{re.escape(nome)}\s*:\s*(.+)$", testo.strip(), re.IGNORECASE | re.DOTALL)
         if prefisso:
@@ -69,7 +63,6 @@ def separa_attore(testo: str, nomi: list[str]) -> tuple[Optional[str], str]:
 
 def esegui(adventure: dict, personaggi: list[dict], attore: str, testo: str,
            rng: Optional[random.Random] = None) -> str:
-    """Esegue un comando modificando in place personaggi e stato avventura. ValueError su input errato."""
     return sessione.esegui_comando(_stato_sessione(adventure, personaggi), attore, testo, rng or random)
 
 
@@ -101,9 +94,7 @@ def prompt_iniziale(personaggi: list[dict], titolo: Optional[str] = None) -> str
     return f"Personaggi: {nomi}. {scenario}"
 
 
-
 def genera_spunto(rng: Optional[random.Random] = None) -> list[str]:
-    """Tira le tabelle dello spunto e restituisce righe `Etichetta (d100 = n): risultato`."""
     righe = []
     for tabella, etichetta in ORACOLI_SPUNTO:
         r = oracoli.tira_oracolo(tabella, rng)
