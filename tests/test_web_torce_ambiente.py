@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+APP_JS_PATH = Path(__file__).resolve().parents[1] / "javascript" / "app.js"
+APP_JS = APP_JS_PATH.read_text(encoding="utf-8")
 
 SCENARIO = r'''
 import json
@@ -12,6 +14,9 @@ import threading
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 import dnd_web as web
+
+with open('javascript/app.js', encoding='utf-8') as app_js_file:
+    APP_JS = app_js_file.read()
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
 _, hero = web.game.normalizza_personaggio_json('Thorin', {})
@@ -59,8 +64,9 @@ with patch.object(web.game, 'chiama_gemini', fake_dm), web.ThreadingHTTPServer((
 		with urlopen(request, timeout=5) as response:
 			state_before = json.load(response)
 		assert next(c for c in state_before['characters'] if c['nome'] == 'Thorin')['livello_disponibile']
-		assert 'level-up-button' in web.PAGE and 'advanceCharacterLevel(button)' in web.PAGE
-		assert 'aria-label="Avanza di livello ${safeName}">&#8593;</button>' in web.PAGE
+		assert 'level-up-button' in APP_JS
+		assert 'advanceCharacterLevel' in APP_JS
+		assert 'aria-label="Avanza di livello ${safeName}">&#8593;</button>' in APP_JS
 		with patch.object(web.game.random, 'randint', return_value=3), patch.object(web.game, 'suona'):
 			result = act('Thorin: /livello')
 			assert 'PASSAGGIO DI LIVELLO' in result['output'], result

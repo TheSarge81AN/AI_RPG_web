@@ -16,7 +16,6 @@ import threading
 import dnd_web as web
 
 script = """
-<script>
 window.addEventListener('load', async () => {
   if (window !== window.top) return;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -85,9 +84,12 @@ window.addEventListener('load', async () => {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;
   }
 });
-</script>
-"""
-web.PAGE = web.PAGE.replace('</body>', script + '</body>')
+""".strip()
+web.PAGE = web.PAGE.replace(' defer></script>', '></script>')
+web.PAGE = web.PAGE.replace(
+    '</body>',
+    '<script>\n' + script + '\n</script>\n</body>'
+)
 with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	thread = threading.Thread(target=server.serve_forever, daemon=True)
 	thread.start()

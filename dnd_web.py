@@ -1348,6 +1348,7 @@ class WebHandler(BaseHTTPRequestHandler):
         static_files = {
             "/app.webmanifest": ("app.webmanifest", "application/manifest+json"),
             "/service-worker.js": ("service-worker.js", "application/javascript; charset=utf-8"),
+            "/javascript/app.js": (os.path.join("javascript", "app.js"), "application/javascript; charset=utf-8"),
             "/imgs/app-icon-192.png": (os.path.join("imgs", "app-icon-192.png"), "image/png"),
             "/imgs/app-icon-512.png": (os.path.join("imgs", "app-icon-512.png"), "image/png"),
             "/imgs/apple-touch-icon.png": (os.path.join("imgs", "apple-touch-icon.png"), "image/png"),

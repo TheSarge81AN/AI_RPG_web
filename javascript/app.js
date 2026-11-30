@@ -866,7 +866,7 @@ function applyEngineMode() {
   document.querySelectorAll('input[name="engineMode"]').forEach(r => { r.checked = r.value === engineMode; });
   document.getElementById('characterList').hidden = engineMode !== 'dnd';
   document.getElementById('ironswornCharacterList').hidden = engineMode !== 'ironsworn';
-  document.getElementById('cemeteryBtn').hidden = engineMode !== 'dnd';
+  document.getElementById('cemeteryBtn').hidden = false;
 }
 
 function saveEngineMode() {

@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 SCENARIO = r'''
 import json
 import os
@@ -35,7 +34,6 @@ web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
 
 script = """
-<script>
 window.addEventListener('load', async () => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   try {
@@ -80,9 +78,12 @@ window.addEventListener('load', async () => {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;
   }
 });
-</script>
-"""
-web.PAGE = web.PAGE.replace('</body>', script + '</body>')
+""".strip()
+web.PAGE = web.PAGE.replace(' defer></script>', '></script>')
+web.PAGE = web.PAGE.replace(
+    '</body>',
+    '<script>\n' + script + '\n</script>\n</body>'
+)
 with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	thread = threading.Thread(target=server.serve_forever, daemon=True)
 	thread.start()
@@ -92,7 +93,22 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 				'--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile,
 				'--virtual-time-budget=10000', '--dump-dom', f'http://127.0.0.1:{server.server_port}/'],
 				capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace",)
-			assert run.returncode == 0 and 'data-test-result="PASS"' in run.stdout, run.stdout + run.stderr
+			if run.returncode != 0 or 'data-test-result="PASS"' not in run.stdout:
+				import re
+
+				result = re.search(r'data-test-result="([^"]+)"', run.stdout)
+				error = re.search(r'data-test-error="([^"]+)"', run.stdout)
+
+				diagnostic = (
+					f"returncode={run.returncode}\n"
+					f"STDOUT:\n{run.stdout[-4000:]}\n"
+					f"STDERR:\n{run.stderr[-2000:]}"
+				)
+
+				raise AssertionError(
+					f"{error.group(1) if error else (result.group(1) if result else 'nessun risultato')}\n"
+					f"{diagnostic}"
+				)
 	finally:
 		server.shutdown()
 		thread.join()
