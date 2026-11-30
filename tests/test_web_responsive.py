@@ -94,9 +94,11 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	try:
 		with tempfile.TemporaryDirectory() as profile:
 			run = subprocess.run([os.environ['TEST_BROWSER'], '--headless', '--disable-gpu', '--no-sandbox',
-				'--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile,
-				'--window-size=' + os.environ['TEST_WINDOW'], '--virtual-time-budget=10000', '--dump-dom',
-				f'http://127.0.0.1:{server.server_port}/'], capture_output=True, text=True, timeout=60)
+				'--no-first-run', '--disable-background-networking', '--disable-dev-shm-usage',
+				'--user-data-dir=' + profile,
+				'--window-size=' + os.environ['TEST_WINDOW'], '--virtual-time-budget=20000', '--dump-dom',
+				f'http://127.0.0.1:{server.server_port}/'], capture_output=True, text=True,
+				encoding='utf-8', errors='replace', timeout=60)
 			if run.returncode != 0 or 'data-test-result="PASS"' not in run.stdout:
 				import re
 				result = re.search(r'data-test-result="([^"]*)"', run.stdout)
@@ -121,8 +123,16 @@ class TestWebResponsive(unittest.TestCase):
 				env.pop('RENDER_SERVICE_ID', None)
 				env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 						   DnD_USER_PASSWORD='Owner-password-123', TEST_BROWSER=browser, TEST_WINDOW=size)
-				run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
-									 env=env, capture_output=True, text=True, timeout=90)
+				run = subprocess.run(
+					[sys.executable, "-B", "-c", SCENARIO],
+					cwd=Path(__file__).resolve().parents[1],
+					env=env,
+					capture_output=True,
+					text=True,
+					encoding="utf-8",
+					errors="replace",
+					timeout=90,
+				)
 				self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 

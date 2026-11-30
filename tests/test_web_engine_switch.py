@@ -91,7 +91,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			run = subprocess.run([os.environ['TEST_BROWSER'], '--headless', '--disable-gpu', '--no-sandbox',
 				'--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile,
 				'--virtual-time-budget=10000', '--dump-dom', f'http://127.0.0.1:{server.server_port}/'],
-				capture_output=True, text=True, timeout=60)
+				capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace",)
 			assert run.returncode == 0 and 'data-test-result="PASS"' in run.stdout, run.stdout + run.stderr
 	finally:
 		server.shutdown()
@@ -124,8 +124,16 @@ class TestWebEngineSwitch(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test', TEST_BROWSER=browser)
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
-								 env=env, capture_output=True, text=True, timeout=90)
+			run = subprocess.run(
+				[sys.executable, "-B", "-c", SCENARIO],
+				cwd=Path(__file__).resolve().parents[1],
+				env=env,
+				capture_output=True,
+				text=True,
+				encoding="utf-8",
+				errors="replace",
+				timeout=90,
+			)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
