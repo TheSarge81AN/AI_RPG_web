@@ -1777,6 +1777,29 @@ class WebHandler(BaseHTTPRequestHandler):
                     if IRONSWORN_DB.proprietario(name) != user["id"]:
                         json_response(self, 403, {"error": "Puoi eliminare solo un tuo personaggio."})
                         return
+                    avventure = safe_adventures()
+                    chiave = name.strip().casefold()
+                    avventure_solo_pg = [
+                        adventure_id
+                        for adventure_id, avventura in avventure.items()
+                        if adventure_engine(avventura) == ironsworn_fork.MOTORE_IRONSWORN
+                        and [
+                            membro.strip().casefold()
+                            for membro in (avventura.get("party") or [])
+                        ] == [chiave]
+                    ]
+                    if avventure_solo_pg:
+                        json_response(
+                            self,
+                            409,
+                            {
+                                "error": (
+                                    "Non puoi eliminare l'ultimo personaggio di un'avventura. "
+                                    "Elimina prima l'avventura."
+                                )
+                            },
+                        )
+                        return
                     IRONSWORN_DB.elimina(name)
                 json_response(self, 200, {"ok": True})
                 return
