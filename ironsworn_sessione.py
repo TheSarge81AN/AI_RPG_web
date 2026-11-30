@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import shlex
+import uuid
 from typing import Optional
 
 import ironsworn_dati as dati
@@ -28,7 +29,12 @@ AIUTO = (
 
 
 def nuovo_stato() -> dict:
-    return {"personaggi": {}, "tracce": [], "registro": []}
+    return {
+        "personaggi": {},
+        "tracce": [],
+        "registro": [],
+        "tiro_in_sospeso": {},
+    }
 
 
 def aggiungi_personaggio(stato: dict, pg: dict) -> None:
@@ -42,8 +48,10 @@ def _formatta(r: mosse.RisultatoMossa) -> str:
     righe = [f"{r.nome}: {' '.join(r.note)}"]
     if e:
         dado = f"d6 {e['dado_azione']} → " if e["dado_azione"] is not None else ""
-        righe.append(f"{dado}punteggio {e['punteggio']} vs {e['sfida'][0]} e {e['sfida'][1]}: "
-                     f"{mosse.dadi.NOMI_ESITO[e['esito']]}{' (coincidenza)' if e['coincidenza'] else ''}")
+        righe.append(
+            f"{dado}punteggio {e['punteggio']} vs {e['sfida'][0]} e {e['sfida'][1]}: "
+            f"{mosse.dadi.NOMI_ESITO[e['esito']]}{' (coincidenza)' if e['coincidenza'] else ''}"
+        )
     if r.bruciabile:
         righe.append("Puoi bruciare lo slancio per migliorare l'esito (ripeti con 'brucia').")
     righe.extend(f"• {x}" for x in r.effetti)
@@ -86,8 +94,24 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             return mosse.elenca_mosse_testo()
         if cmd == "mossa":
             nome, scelta, bonus, brucia = _parse_mossa(args)
+            pending = stato.get("tiro_in_sospeso", {}).get(attore)
+
+            if brucia and pending:
+                risultato = mosse.applica_bruciatura(pg, pending)
+                stato.setdefault("tiro_in_sospeso", {}).pop(attore, None)
+                stato["registro"].append(
+                    {"attore": attore, **risultato.per_registrazione()}
+                )
+                return _formatta(risultato)
+
             risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, brucia, rng)
-            stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+
+            if risultato.bruciabile:
+                stato.setdefault("tiro_in_sospeso", {})[attore] = risultato.per_registrazione()
+
+            stato["registro"].append(
+                {"attore": attore, **risultato.per_registrazione()}
+            )
             return _formatta(risultato)
         if cmd == "oracolo":
             if not args:
@@ -101,9 +125,34 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
         if cmd == "voto":
             if len(args) < 2:
                 raise ValueError("Uso: /voto <rango> <testo>")
-            t = tracce.nuova_traccia("voto", " ".join(args[1:]), args[0], attore)
+
+            rango = args[0]
+            testo = " ".join(args[1:])
+            chiave = f"{attore.casefold()}|{rango.casefold()}|{testo.strip().casefold()}"
+
+            esistente = next(
+                (t for t in stato["tracce"] if t.get("chiave_voto") == chiave),
+                None,
+            )
+
+            if esistente is not None:
+                return (
+                    "Voto già giurato; nessuna traccia duplicata è stata creata.\n"
+                    f"{tracce.descrivi(esistente)}"
+                )
+
+            t = tracce.nuova_traccia("voto", testo, rango, attore)
+            t["chiave_voto"] = chiave
             stato["tracce"].append(t)
-            risultato = mosse.risolvi_azione(pg, "swear_an_iron_vow", None, 0, False, rng)
+
+            risultato = mosse.risolvi_azione(
+                pg,
+                "swear_an_iron_vow",
+                None,
+                0,
+                False,
+                rng,
+            )
             return f"Voto giurato: {tracce.descrivi(t)}\n" + _formatta(risultato)
         if cmd == "traccia":
             if len(args) < 3:
@@ -125,12 +174,36 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
         if cmd == "completa":
             if not args:
                 raise ValueError("Uso: /completa <traccia> [mossa]")
+
             t = tracce.trova_traccia(stato["tracce"], args[0])
             if t is None:
                 raise ValueError("Traccia non trovata o ambigua.")
-            predefinita = {"viaggio": "reach_your_destination", "combattimento": "end_the_fight"}.get(t["tipo"], "fulfill_your_vow")
-            risultato = mosse.risolvi_progresso(pg, t, args[1] if len(args) > 1 else predefinita, rng)
-            stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+
+            if t.get("completata"):
+                return (
+                    "Questa traccia è già stata completata; "
+                    "nessuna nuova ricompensa è stata registrata.\n"
+                    f"{tracce.descrivi(t)}"
+                )
+
+            predefinita = {
+                "viaggio": "reach_your_destination",
+                "combattimento": "end_the_fight",
+            }.get(t["tipo"], "fulfill_your_vow")
+
+            risultato = mosse.risolvi_progresso(
+                pg,
+                t,
+                args[1] if len(args) > 1 else predefinita,
+                rng,
+            )
+
+            t["completata"] = True
+            t["evento_completamento"] = uuid.uuid4().hex
+            t["esito_completamento"] = risultato.per_registrazione()
+            stato["registro"].append(
+                {"attore": attore, **risultato.per_registrazione()}
+            )
             return _formatta(risultato)
     except KeyError as e:
         raise ValueError(str(e.args[0])) from e
