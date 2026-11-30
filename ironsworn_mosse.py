@@ -1,4 +1,4 @@
-"""Risoluzione deterministica delle mosse Ironsworn (Datasworn "classic")."""
+"""Risoluzione deterministica delle mosse Ironsworn (Datasworn \"classic\")."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ import ironsworn_tracce as tracce
 
 SLANCIO = "momentum"
 
-# Effetti applicati automaticamente solo quando il testo della mossa non lascia scelte.
 EFFETTI_AUTOMATICI: dict[str, dict[str, list[tuple[str, int]]]] = {
     "adventure/face_danger": {dadi.COLPO_FORTE: [(SLANCIO, 1)]},
     "adventure/secure_an_advantage": {dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
@@ -23,7 +22,7 @@ EFFETTI_AUTOMATICI: dict[str, dict[str, list[tuple[str, int]]]] = {
     "suffer/endure_harm": {dadi.FALLIMENTO: [(SLANCIO, -1)]},
     "suffer/endure_stress": {dadi.FALLIMENTO: [(SLANCIO, -1)]},
 }
-XP_VOTO = {  # (colpo forte, colpo debole) per rango
+XP_VOTO = {
     "troublesome": (1, 0), "dangerous": (2, 1), "formidable": (3, 2), "extreme": (4, 3), "epic": (5, 4),
 }
 
@@ -94,6 +93,31 @@ def risolvi_azione(
     )
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
+    return risultato
+
+
+def applica_bruciatura(pg: dict, registrazione: dict) -> RisultatoMossa:
+    """Applica la bruciatura dello slancio a un tiro azione già effettuato, senza nuovo dado."""
+    esito_registrato = registrazione.get("esito") or {}
+    if not esito_registrato.get("bruciabile", False):
+        raise ValueError("Non c'è un tiro bruciabile in sospeso per questo personaggio.")
+
+    slancio = pg["slancio"]
+    nuovo = dadi.tiro_azione_da_valori(
+        esito_registrato["punteggio"],
+        esito_registrato["sfida"],
+        slancio,
+    )
+    pgmod.brucia_slancio(pg)
+
+    risultato = RisultatoMossa(registrazione["mossa"], registrazione["nome"])
+    risultato.esito = nuovo.per_registrazione()
+    risultato.effetti.append(f"Slancio bruciato → {pg['slancio']}")
+    risultato.testo = dati.pulisci_testo(
+        (dati.trova_mossa(registrazione["mossa"])[1].get("outcomes") or {})
+        .get(dadi.CHIAVE_DATASWORN[nuovo.esito], {})
+        .get("text", "")
+    )
     return risultato
 
 

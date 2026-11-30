@@ -72,11 +72,7 @@ def tiro_azione(
     slancio: int = 0,
     rng: Optional[random.Random] = None,
 ) -> EsitoAzione:
-    """d6 + statistica + bonus (max 10) contro 2d10.
-
-    Con slancio negativo un d6 pari al suo valore assoluto vale 0. Se lo slancio positivo
-    migliorerebbe l'esito, `esito_se_bruci` indica il risultato ottenibile bruciandolo.
-    """
+    """d6 + statistica + bonus (max 10) contro 2d10."""
     rng = rng or random
     dado = rng.randint(1, 6)
     effettivo = 0 if slancio < 0 and dado == abs(slancio) else dado
@@ -87,6 +83,27 @@ def tiro_azione(
     esito_se_bruci = migliore if migliore and migliore != esito else None
     return EsitoAzione(dado, statistica + bonus, punteggio, sfida, esito, sfida[0] == sfida[1],
                        esito_se_bruci=esito_se_bruci)
+
+
+def tiro_azione_da_valori(
+    punteggio: int,
+    sfida: tuple[int, int],
+    slancio: int,
+) -> EsitoAzione:
+    """Ricalcola l'esito di un tiro azione già effettuato, senza tirare un nuovo dado."""
+    sfida = tuple(sfida)
+    esito = valuta(punteggio, sfida)
+    migliore = valuta(slancio, sfida) if slancio > punteggio else None
+    esito_se_bruci = migliore if migliore and migliore != esito else None
+    return EsitoAzione(
+        None,
+        0,
+        punteggio,
+        sfida,
+        esito,
+        sfida[0] == sfida[1],
+        esito_se_bruci=esito_se_bruci,
+    )
 
 
 def tiro_progresso(segni: int, rng: Optional[random.Random] = None) -> EsitoAzione:
