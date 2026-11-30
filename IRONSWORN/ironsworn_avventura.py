@@ -6,9 +6,9 @@ import random
 import re
 from typing import Optional
 
-import ironsworn_bestiario as bestiario
-import ironsworn_oracoli as oracoli
-import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_bestiario as bestiario
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_sessione as sessione
 
 CHIAVE_STATO = "ironsworn"
 COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "voto", "completa")

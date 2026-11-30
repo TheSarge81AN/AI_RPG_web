@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from typing import Optional
 
-import ironsworn_dati as dati
+from IRONSWORN import ironsworn_dati as dati
 
 PROBABILITA = {
     "quasi_certo": 90, "probabile": 75, "50/50": 50, "improbabile": 25, "poco_probabile": 10,

@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import regole_sessione
-from motore_regole import (
+from BECMI import regole_sessione
+from BECMI.motore_regole import (
     EsitoTiro,
     StatoTiriSalvezzaMorte,
     abilita_ladro_basic_fantasy,
@@ -264,7 +264,7 @@ class TestMotoreRegole(unittest.TestCase):
         hero = {"nome": "Eroe", "pf_attuali": 0}
         esito = EsitoTiro("prova_abilita_5e", [12], 0, 12, True, "12 contro CD 10.")
 
-        with patch("regole_sessione.motore_regole.prova_abilita_5e", return_value=esito):
+        with patch("BECMI.regole_sessione.motore_regole.prova_abilita_5e", return_value=esito):
             result = regole_sessione.esegui_comando(
                 adventure, [hero], '/regola stabilizza "Eroe" 2', lambda _: {"dado_vita": 8}
             )

@@ -1,14 +1,14 @@
 ﻿import random
 import unittest
 
-import ironsworn_fork as iw
-import ironsworn_dadi as dadi
-import ironsworn_dati as dati
-import ironsworn_mosse as mosse
-import ironsworn_oracoli as oracoli
-import ironsworn_personaggio as pgmod
-import ironsworn_sessione as sessione
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_fork as iw
+from IRONSWORN import ironsworn_dadi as dadi
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_mosse as mosse
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_tracce as tracce
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
@@ -122,7 +122,7 @@ class SessioneTests(unittest.TestCase):
 class DatabaseTests(unittest.TestCase):
     def test_tabella_indipendente(self):
         import db_backend
-        from ironsworn_db import IronswornDatabase
+        from IRONSWORN.ironsworn_db import IronswornDatabase
         conn = db_backend.connect(":memory:")
         db = IronswornDatabase(conn)
         pg = eroe()

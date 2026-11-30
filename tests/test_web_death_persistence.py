@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dnd_fork as game
-import regole_sessione
+from BECMI import regole_sessione
 
 
 class TestDeathPersistence(unittest.TestCase):

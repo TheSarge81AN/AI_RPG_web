@@ -115,7 +115,7 @@ L'applicazione delle quote è transazionale e aggiorna direttamente le schede; e
 
 Il repository include `render.yaml` per creare un Web Service Render con disco persistente (piano Starter a pagamento). Puoi usarlo come Blueprint oppure impostare manualmente:
 
-- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py motore_regole.py regole_aggiuntive.py regole_sessione.py web_auth.py db_backend.py`
+- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py web_auth.py db_backend.py BECMI IRONSWORN`
 - **Start Command:** `python dnd_web.py`
 - **Health Check Path:** `/health`
 - **Environment:** `DB_LOCATION`, `WEB_USERNAME`, `DnD_USER_PASSWORD`, `GEMINI_API_KEY`

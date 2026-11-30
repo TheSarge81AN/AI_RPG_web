@@ -2,11 +2,11 @@ import random
 import unittest
 from unittest import mock
 
-import ironsworn_avventura as avventura
-import ironsworn_bestiario as bestiario
-import ironsworn_dati as dati
-import ironsworn_personaggio as pgmod
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_avventura as avventura
+from IRONSWORN import ironsworn_bestiario as bestiario
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_tracce as tracce
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]

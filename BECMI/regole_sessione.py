@@ -6,8 +6,8 @@ import shlex
 from dataclasses import asdict
 from typing import Any, Callable
 
-import motore_regole
-import regole_aggiuntive
+from BECMI import motore_regole
+from BECMI import regole_aggiuntive
 
 
 def regole_attive(avventura: Any) -> list[str]:

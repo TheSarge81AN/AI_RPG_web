@@ -3,7 +3,7 @@
 import json
 import re
 
-import ricompense
+from BECMI import ricompense
 
 
 MARKER = re.compile(r"\[RICOMPENSA DM:\s*([^\]\r\n]*)\]", re.IGNORECASE)

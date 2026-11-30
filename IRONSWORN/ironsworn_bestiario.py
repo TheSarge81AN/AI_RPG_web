@@ -5,8 +5,8 @@ from __future__ import annotations
 import random
 from typing import Optional, Union
 
-import ironsworn_dati as dati
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_tracce as tracce
 
 RANGHI_NUMERO = {"troublesome": 1, "dangerous": 2, "formidable": 3, "extreme": 4, "epic": 5}
 NUMERO_RANGHI = {numero: chiave for chiave, numero in RANGHI_NUMERO.items()}

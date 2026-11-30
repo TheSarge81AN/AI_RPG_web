@@ -1,7 +1,7 @@
 ﻿import random
 import unittest
 
-import ironsworn_fork as iw
+from IRONSWORN import ironsworn_fork as iw
 
 
 class IronswornForkTests(unittest.TestCase):

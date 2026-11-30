@@ -6,10 +6,10 @@ import random
 from dataclasses import dataclass, field
 from typing import Optional
 
-import ironsworn_dadi as dadi
-import ironsworn_dati as dati
-import ironsworn_personaggio as pgmod
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_dadi as dadi
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_tracce as tracce
 
 SLANCIO = "momentum"
 

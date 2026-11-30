@@ -7,11 +7,11 @@ import shlex
 import uuid
 from typing import Optional
 
-import ironsworn_dati as dati
-import ironsworn_mosse as mosse
-import ironsworn_oracoli as oracoli
-import ironsworn_personaggio as pgmod
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_mosse as mosse
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_tracce as tracce
 
 AIUTO = (
     "Comandi Ironsworn:\n"

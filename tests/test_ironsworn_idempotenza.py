@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import random
 import unittest
-import ironsworn_avventura as avventura
-import ironsworn_dadi as dadi
-import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_avventura as avventura
+from IRONSWORN import ironsworn_dadi as dadi
+from IRONSWORN import ironsworn_sessione as sessione
 
 def personaggio(nome: str) -> dict:
     return {

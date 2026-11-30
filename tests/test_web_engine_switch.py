@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import threading
 import dnd_web as web
-import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_personaggio as pgmod
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
 _, hero = web.game.normalizza_personaggio_json('Thorin', {})

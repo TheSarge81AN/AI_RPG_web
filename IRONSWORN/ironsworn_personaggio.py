@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-import ironsworn_dadi as dadi
-import ironsworn_dati as dati
+from IRONSWORN import ironsworn_dadi as dadi
+from IRONSWORN import ironsworn_dati as dati
 
 ARRAY_STATISTICHE = (3, 2, 2, 1, 1)
 NUM_ASSET_INIZIALI = 3

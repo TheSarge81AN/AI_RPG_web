@@ -20,14 +20,14 @@ from urllib.parse import quote, urlsplit
 
 import db_backend
 import dnd_fork as game
-import ironsworn_db
-import ironsworn_avventura
-import ironsworn_dati
-import ironsworn_fork
-import ironsworn_personaggio
-import regole_aggiuntive
-import regole_sessione
-import ricompense_web
+from IRONSWORN import ironsworn_db
+from IRONSWORN import ironsworn_avventura
+from IRONSWORN import ironsworn_dati
+from IRONSWORN import ironsworn_fork
+from IRONSWORN import ironsworn_personaggio
+from BECMI import regole_aggiuntive
+from BECMI import regole_sessione
+from BECMI import ricompense_web
 import web_sicurezza
 import web_auth
 
