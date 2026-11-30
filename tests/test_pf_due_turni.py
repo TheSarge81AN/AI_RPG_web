@@ -1,4 +1,4 @@
-import copy
+﻿import copy
 import json
 import os
 import subprocess
@@ -75,7 +75,7 @@ class TestPersistenzaPF(unittest.TestCase):
                        GEMINI_API_KEY='fake-for-test', WEB_USERNAME='tester',
                        DnD_USER_PASSWORD='Password-test-123')
             run = subprocess.run([sys.executable, '-B', '-c', SCENARIO],
-                                 cwd=Path(__file__).resolve().parent, env=env,
+                                 cwd=Path(__file__).resolve().parents[1], env=env,
                                  capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         line = next(x for x in run.stdout.splitlines() if 'PF_RESULT=' in x)
@@ -86,3 +86,4 @@ class TestPersistenzaPF(unittest.TestCase):
         self.assertEqual(result['rest'], expected)
         self.assertEqual(result['next'], [1, 8],
                          'Il riquadro del DM deve prevalere nel turno narrativo successivo')
+

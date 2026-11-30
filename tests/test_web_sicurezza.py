@@ -1,4 +1,4 @@
-import unittest
+﻿import unittest
 
 import web_sicurezza
 
@@ -35,3 +35,4 @@ class TestWebSicurezza(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

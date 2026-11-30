@@ -1,4 +1,4 @@
-import os
+﻿import os
 import subprocess
 import sys
 import tempfile
@@ -32,7 +32,7 @@ def fake_dm(history, key, prompt, **kwargs):
     calls.append((copy.deepcopy(history), prompt))
     if web.DB.carica_tutti_personaggi()['Thorin']['deceduto']:
         return 'Rispondo alla domanda.'
-    return 'Thorin sa usare l’arco. Correggo le monete.\n[Thorin | PF: 3/9 | CA: 3 | MO: 66 | PE: 0]'
+    return 'Thorin sa usare lâ€™arco. Correggo le monete.\n[Thorin | PF: 3/9 | CA: 3 | MO: 66 | PE: 0]'
 
 with patch.object(web.game, 'chiama_gemini', fake_dm), patch.object(web.game, 'suona'), \
 	 patch.object(web.game, 'aggiorna_tempo_e_torce', side_effect=AssertionError('tempo avanzato')), \
@@ -58,7 +58,7 @@ with patch.object(web.game, 'chiama_gemini', fake_dm), patch.object(web.game, 's
 		_, _, other = request('/api/login', data={'username': 'player', 'password': 'Player-password-123'})
 		def action(cookie, message):
 			return request('/api/action', cookie, {'adventure_id': 'test-dm', 'action': message})
-		question = 'Quale personaggio è capace di usare l’arco?\ncorreggi l’importo di monete, non sono 200 a testa, ma 66 a testa'
+		question = 'Quale personaggio Ã¨ capace di usare lâ€™arco?\ncorreggi lâ€™importo di monete, non sono 200 a testa, ma 66 a testa'
 		status, result, _ = action(cookie, '/DM\n' + question)
 		assert status == 200 and result['ok'], result
 		sent, prompt = calls[-1]
@@ -111,7 +111,7 @@ class TestWebDmQuestion(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test')
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
 								 env=env, capture_output=True, text=True, timeout=30)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 		self.assertIn('DM_RESULT=OK', run.stdout, run.stdout + run.stderr)
@@ -119,3 +119,4 @@ class TestWebDmQuestion(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

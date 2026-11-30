@@ -1,4 +1,4 @@
-import os
+﻿import os
 import subprocess
 import sys
 import tempfile
@@ -125,7 +125,7 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		assert status == 200 and result['rewards'] == [] and 'SEGRETO' not in json.dumps(result), result
 		status, _, _ = request('/api/adventure/rewards', {'adventure_id':created['id']}, player_cookie)
 		assert status == 403
-		response_text = 'Il nemico è sconfitto.\n[RICOMPENSA DM: sala-1|mostro|Nemico|1/4|1|Thorin,Elara,Kael]'
+		response_text = 'Il nemico Ã¨ sconfitto.\n[RICOMPENSA DM: sala-1|mostro|Nemico|1/4|1|Thorin,Elara,Kael]'
 		result = post('/api/action', {'adventure_id':created['id'], 'action':'Thorin: attacca.'})
 		assert values() == [(52,13),(49,11),(49,11)], (values(), result)
 		status, rewards_result, _ = request('/api/adventure/rewards', {'adventure_id':created['id']}, cookie)
@@ -145,7 +145,7 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		object_reward = next(r for r in result['rewards'] if r['id'] == 'sala-3')
 		assert status == 200 and object_reward['quote'][0]['oggetti'] == ['Mantello magico'], result
 		assert len(result['rewards']) == 3, result
-		response_text = 'La missione è compiuta.\n[RICOMPENSA DM: missione-extra|obiettivo|Villaggio salvato|10|1|Thorin,Elara,Kael]'
+		response_text = 'La missione Ã¨ compiuta.\n[RICOMPENSA DM: missione-extra|obiettivo|Villaggio salvato|10|1|Thorin,Elara,Kael]'
 		for _ in range(2):
 			post('/api/action', {'adventure_id':created['id'], 'action':'Thorin: concludo la missione.'})
 		assert values() == [(59,16),(53,12),(53,12)], values()
@@ -176,10 +176,11 @@ class TestWebRicompense(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test')
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
 								 env=env, capture_output=True, text=True, timeout=30)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == '__main__':
 	unittest.main()
+

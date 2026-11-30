@@ -1,4 +1,4 @@
-import io
+﻿import io
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -66,3 +66,4 @@ class TestGrimorioCatalogo(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

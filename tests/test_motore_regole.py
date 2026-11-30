@@ -1,4 +1,4 @@
-"""Test deterministici per motore_regole.py.
+﻿"""Test deterministici per motore_regole.py.
 
 Esecuzione:
 
@@ -273,7 +273,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertTrue(adventure["stato_dungeon"]["stato_regole_deterministiche"]["tiri_salvezza_morte"]["Eroe"]["stabile"])
 
     def test_dm_prompt_includes_hidden_module_text_as_private_reference(self):
-        module_path = Path(__file__).with_name("dnd-fork.py")
+        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
         spec = importlib.util.spec_from_file_location("dnd_cli_module_prompt_test", module_path)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
@@ -302,7 +302,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertNotIn(secret, map_request)
 
     def test_cli_torch_consumption_changes_one_character_once(self):
-        module_path = Path(__file__).with_name("dnd-fork.py")
+        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
         spec = importlib.util.spec_from_file_location("dnd_cli_torch_test", module_path)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
@@ -341,7 +341,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertFalse(empty_adventure["stato_dungeon"]["torcia_attiva"])
 
     def test_cast_spell_consumes_slot_without_repreparing_it(self):
-        module_path = Path(__file__).with_name("dnd-fork.py")
+        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
         spec = importlib.util.spec_from_file_location("dnd_cli_cast_test", module_path)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
@@ -367,7 +367,7 @@ class TestMotoreRegole(unittest.TestCase):
             database.chiudi()
 
     def test_cli_rejects_unverified_spellcasting_text(self):
-        module_path = Path(__file__).with_name("dnd-fork.py")
+        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
         spec = importlib.util.spec_from_file_location("dnd_cli_unverified_cast_test", module_path)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
@@ -376,7 +376,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertFalse(cli.is_unverified_spell_cast("Elara cerca un incantesimo nel libro"))
 
     def test_cli_death_state_survives_database_reload(self):
-        module_path = Path(__file__).with_name("dnd-fork.py")
+        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
         spec = importlib.util.spec_from_file_location("dnd_cli_rules_test", module_path)
         cli = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cli)
@@ -401,3 +401,4 @@ class TestMotoreRegole(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

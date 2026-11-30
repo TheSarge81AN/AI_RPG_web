@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import sqlite3
 import subprocess
@@ -111,10 +111,11 @@ class TestWebPresence(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test')
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
 								 env=env, capture_output=True, text=True, timeout=30)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == '__main__':
 	unittest.main()
+

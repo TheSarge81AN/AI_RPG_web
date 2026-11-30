@@ -1,4 +1,4 @@
-import os
+﻿import os
 import subprocess
 import sys
 import tempfile
@@ -25,7 +25,7 @@ web.AUTH_STORE.add_member(owner['id'], 'torch-test')
 web.AUTH_STORE.set_member_character(owner['id'], 'torch-test', 'Thorin')
 responses = iter(['Entrate nella locanda. [Ambiente: taverna]\n[Thorin | PF: 99/4 | CA: 3 | MO: 15 | PE: 2000]', 'Viaggiate di giorno verso il villaggio. [Ambiente: giorno]',
 				  'Entrate nel sotterraneo. [Ambiente: buio]', 'Procedete nella cripta. [Ambiente: buio]',
-				  'Siete all’aperto di giorno. [Ambiente: giorno]'])
+				  'Siete allâ€™aperto di giorno. [Ambiente: giorno]'])
 calls = []
 def fake_dm(history, *args, **kwargs):
 	calls.append(history[-1]['parts'][0]['text'])
@@ -105,7 +105,7 @@ class TestWebTorceAmbiente(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test')
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
 								 env=env, capture_output=True, text=True, timeout=30)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 		self.assertIn('TORCH_RESULT=OK', run.stdout)
@@ -113,3 +113,4 @@ class TestWebTorceAmbiente(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

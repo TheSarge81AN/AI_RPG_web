@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import subprocess
 import sys
@@ -21,7 +21,7 @@ system_prompts = []
 def fake_gemini(history, *args, **kwargs):
 	gemini_calls.append(copy.deepcopy(history))
 	system_prompts.append(args[1])
-	return 'Il personaggio esegue l’azione autorizzata.'
+	return 'Il personaggio esegue lâ€™azione autorizzata.'
 
 with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 	thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -100,7 +100,7 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 			'adventure_id': adventure['id'], 'action': 'Elara: /lancia Dardo Incantato'
 		})
 		assert repeated.get('slash') is True and 'nessuno slot disponibile' in repeated.get('output', '').casefold(), repeated
-		assert len(gemini_calls) == initial_calls + 1, 'Il secondo lancio senza slot è arrivato al DM'
+		assert len(gemini_calls) == initial_calls + 1, 'Il secondo lancio senza slot Ã¨ arrivato al DM'
 		elara['incantesimi_memorizzati'] = []
 		web.DB.salva_personaggio(elara)
 		used = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
@@ -156,7 +156,7 @@ class TestWebMagicAuthority(unittest.TestCase):
 			)
 			run = subprocess.run(
 				[sys.executable, '-B', '-c', SCENARIO],
-				cwd=Path(__file__).resolve().parent,
+				cwd=Path(__file__).resolve().parents[1],
 				env=env,
 				capture_output=True,
 				text=True,
@@ -175,3 +175,4 @@ class TestWebMagicAuthority(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

@@ -1,4 +1,4 @@
-import threading
+﻿import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -493,3 +493,4 @@ class TestConcorrenza(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

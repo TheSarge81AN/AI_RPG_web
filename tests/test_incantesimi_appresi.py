@@ -1,4 +1,4 @@
-import os
+﻿import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -52,3 +52,4 @@ class TestIncantesimiAppresi(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

@@ -1,4 +1,4 @@
-import random
+﻿import random
 import unittest
 
 import ironsworn_fork as iw
@@ -45,3 +45,4 @@ class IronswornForkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

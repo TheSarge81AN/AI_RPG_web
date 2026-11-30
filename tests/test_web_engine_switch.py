@@ -1,4 +1,4 @@
-import os
+﻿import os
 import shutil
 import subprocess
 import sys
@@ -53,7 +53,7 @@ window.addEventListener('load', async () => {
 	check(document.getElementById('ironswornCharacterList').textContent.includes('Aela'), 'personaggio Ironsworn');
 	check(document.getElementById('adventureList').textContent.includes('Avventura Ironsworn'), 'avventura Ironsworn');
 	check(!document.getElementById('adventureList').textContent.includes('Avventura BECMI'), 'avventura BECMI nella lista Ironsworn');
-	check(!document.getElementById('messages').textContent.includes('Cronaca BECMI') && !document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'cronaca pulita al cambio modalità');
+	check(!document.getElementById('messages').textContent.includes('Cronaca BECMI') && !document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'cronaca pulita al cambio modalitÃ ');
 	check(!document.querySelector('.adv.active'), 'nessuna partita selezionata');
 	await refresh(true);
 	check(!document.querySelector('.adv.active') && !document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'il refresh non seleziona la partita');
@@ -124,10 +124,11 @@ class TestWebEngineSwitch(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
 					   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test', TEST_BROWSER=browser)
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
 								 env=env, capture_output=True, text=True, timeout=90)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == '__main__':
 	unittest.main()
+

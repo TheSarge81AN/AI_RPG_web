@@ -1,4 +1,4 @@
-import os
+﻿import os
 import subprocess
 import sys
 import tempfile
@@ -103,7 +103,7 @@ class TestWebRest(unittest.TestCase):
 			env.pop('RENDER_SERVICE_ID', None)
 			env.update(DND_DATA_DIR=directory, DB_LOCATION='local', GEMINI_API_KEY='fake-for-test',
 					   WEB_USERNAME='tester', DnD_USER_PASSWORD='Password-test-123')
-			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parent,
+			run = subprocess.run([sys.executable, '-B', '-c', SCENARIO], cwd=Path(__file__).resolve().parents[1],
 								 env=env, capture_output=True, text=True, timeout=30)
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 		self.assertIn('REST_RESULT=OK', run.stdout, run.stdout + run.stderr)
@@ -111,3 +111,4 @@ class TestWebRest(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

@@ -1,4 +1,4 @@
-import io
+﻿import io
 import os
 import tempfile
 import unittest
@@ -81,3 +81,4 @@ class TestProgressioneLivello(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+

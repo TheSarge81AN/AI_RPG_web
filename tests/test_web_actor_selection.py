@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import subprocess
 import sys
@@ -215,7 +215,7 @@ class TestWebActorSelection(unittest.TestCase):
 			)
 			run = subprocess.run(
 				[sys.executable, '-B', '-c', SCENARIO],
-				cwd=Path(__file__).resolve().parent,
+				cwd=Path(__file__).resolve().parents[1],
 				env=env,
 				capture_output=True,
 				text=True,
@@ -229,3 +229,4 @@ class TestWebActorSelection(unittest.TestCase):
 
 if __name__ == '__main__':
 	unittest.main()
+
