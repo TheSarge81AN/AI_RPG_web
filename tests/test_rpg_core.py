@@ -116,11 +116,10 @@ def test_help_non_duplica_i_comandi():
         righe = [riga for riga in aiuto.splitlines() if riga.startswith(f"- `{canonico}`")]
         assert len(righe) == 1
 
-def test_help_compatto():
-    aiuto = elenco_comandi()
-    assert aiuto.count("/inventario") == 1
     assert "/zaino" in aiuto
     assert "/equip" in aiuto
+    assert "/scheda" in aiuto
+    assert "/pg" in aiuto
 
 
 @pytest.fixture
@@ -164,6 +163,20 @@ def test_risolvi_personaggio_case_insensitive(personaggi):
     assert errore == ""
     assert pg["nome"] == "Emanuele"
 
+
+def test_risolvi_personaggio_attivo_quando_nome_assente(personaggi):
+    pg, errore = risolvi_personaggio("", personaggi, "Valen")
+
+    assert errore == ""
+    assert pg["nome"] == "Valen"
+
+
+def test_risolvi_personaggio_senza_attivo(personaggi):
+    pg, errore = risolvi_personaggio("", personaggi)
+
+    assert pg is None
+    assert "Nessun personaggio attivo" in errore
+    assert "/personaggi" in errore
 
 def test_risolvi_personaggio_attivo_quando_nome_assente(personaggi):
     pg, errore = risolvi_personaggio("", personaggi, "Valen")
@@ -280,6 +293,34 @@ def test_avventura_senza_titolo_ma_con_spazi():
     assert "titolo" in errore.lower()
 
 
+def test_avventura_senza_titolo():
+    valida, errore = valida_nuova_avventura("", "Un inizio.", [])
+
+    assert not valida
+    assert "titolo" in errore.lower()
+
+
+def test_avventura_senza_titolo_ma_con_spazi():
+    valida, errore = valida_nuova_avventura("   ", "Un inizio.", [])
+
+    assert not valida
+    assert "titolo" in errore.lower()
+
+
+def test_avventura_valida_con_lista_avventure_vuota():
+    valida, errore = valida_nuova_avventura(
+        "Nuova avventura",
+        "Un inizio.",
+        [],
+    )
+
+    assert valida
+    assert errore == ""
+
+
+def risposta_ai_valida():
+    return {
+        "narrazione": "La porta si apre su un corridoio buio.",
 def test_avventura_valida_con_lista_avventure_vuota():
     valida, errore = valida_nuova_avventura(
         "Nuova avventura",
@@ -347,6 +388,13 @@ def test_risposta_ai_senza_stato_usa_oggetto_vuoto():
 def test_risposta_ai_senza_campo_obbligatorio(campo):
     risposta = risposta_ai_valida()
     risposta.pop(campo)
+    assert valida["aggiornamenti_stato"] == {}
+
+
+@pytest.mark.parametrize("campo", ["narrazione", "azione_richiesta"])
+def test_risposta_ai_senza_campo_obbligatorio(campo):
+    risposta = risposta_ai_valida()
+    risposta.pop(campo)
 
     valida, errore = valida_risposta_ai(risposta)
 
@@ -357,8 +405,27 @@ def test_risposta_ai_senza_campo_obbligatorio(campo):
 def test_risposta_ai_non_dict():
     valida, errore = valida_risposta_ai("testo libero")
 
+    valida, errore = valida_risposta_ai(risposta)
     assert valida is None
     assert "JSON" in errore
+
+    assert valida is None
+    assert campo in errore
+
+
+def test_risposta_ai_non_dict():
+    valida, errore = valida_risposta_ai("testo libero")
+
+    assert valida is None
+    assert "JSON" in errore
+
+
+def test_risposta_ai_none():
+    valida, errore = valida_risposta_ai(None)
+
+    assert valida is None
+    assert "JSON" in errore
+
 
 
 def test_risposta_ai_none():
