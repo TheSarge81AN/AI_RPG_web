@@ -314,7 +314,7 @@ def validate_character_edit(hero, changes, adventure):
     return result
 
 
-def adventure_view(adventure):
+def adventure_view(adventure, user):
     party = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
     storia = adventure.get("storia", [])
     return {
@@ -946,7 +946,7 @@ def perform_ironsworn_action(adventure, action, user):
             f"[Domanda fuori gioco - {user['username']}] {question}\n(Rispondi direttamente, senza far avanzare la scena.)",
             "sta rispondendo alla domanda",
         )
-        return 200, {"ok": True, "adventure": adventure_view(adventure)}
+        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     actor = AUTH_STORE.member_character(user["id"], adventure_id)
     requested, action = ironsworn_avventura.separa_attore(action, names)
@@ -966,7 +966,7 @@ def perform_ironsworn_action(adventure, action, user):
         return 400, {"error": "Chiave Gemini non configurata."}
     if command is None:
         ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", "sta valutando la scena")
-        return 200, {"ok": True, "adventure": adventure_view(adventure)}
+        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     output = ironsworn_avventura.esegui(adventure, party, actor, action)
     with LOCK:
@@ -982,7 +982,7 @@ def perform_ironsworn_action(adventure, action, user):
             )
         except Exception:
             pass
-    return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure)}
+    return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure, user)}
 
 
 def create_ironsworn_adventure(user, data):
@@ -1058,7 +1058,7 @@ def create_ironsworn_adventure(user, data):
             DB.elimina_avventura(adventure["id"])
             AUTH_STORE.remove_adventure(adventure["id"])
         raise
-    return 200, {"ok": True, "adventure": adventure_view(adventure)}
+    return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
 
 def perform_action(adventure_id, action, user):
@@ -1110,7 +1110,7 @@ def perform_action(adventure_id, action, user):
                     DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
                 DB.aggiungi_messaggio(adventure_id, "model", response)
                 DB.salva_metadati_avventura(adventure)
-            return 200, {"ok": True, "adventure": adventure_view(adventure)}
+            return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
         party_names = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
         character_name = AUTH_STORE.member_character(user["id"], adventure_id)
         owned_names = {name.casefold() for name in AUTH_STORE.character_names(user["id"])}
@@ -1180,14 +1180,14 @@ def perform_action(adventure_id, action, user):
                 "ok": True,
                 "output": spell_output,
                 "slash": True,
-                "adventure": adventure_view(adventure),
+                "adventure": adventure_view(adventure, user),
             }
         if not spell_command and is_unverified_spell_cast(action):
             return 200, {
                 "ok": True,
                 "output": f"Lancio non eseguito: usa {character_name}: /lancia <incantesimo> per verificare preparazione e slot.",
                 "slash": True,
-                "adventure": adventure_view(adventure),
+                "adventure": adventure_view(adventure, user),
             }
         if authorized_spell_action:
             if key is None:
@@ -1231,7 +1231,7 @@ def perform_action(adventure_id, action, user):
                 with LOCK:
                     DB.aggiungi_messaggio(adventure_id, "user", request_text)
                     DB.aggiungi_messaggio(adventure_id, "model", rest_text)
-            return 200, {"ok": True, "output": clean_output, "slash": True, "adventure": adventure_view(adventure)}
+            return 200, {"ok": True, "output": clean_output, "slash": True, "adventure": adventure_view(adventure, user)}
         if is_rule_resolution:
             rule_result = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output).strip()
 
@@ -1300,7 +1300,7 @@ def perform_action(adventure_id, action, user):
             adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
             DB.aggiungi_messaggio(adventure_id, "model", response)
             DB.salva_metadati_avventura(adventure)
-        result = {"ok": True, "adventure": adventure_view(adventure)}
+        result = {"ok": True, "adventure": adventure_view(adventure, user)}
         if rule_result:
             result["rule_result"] = rule_result
         return 200, result
@@ -1435,7 +1435,7 @@ class WebHandler(BaseHTTPRequestHandler):
             for adventure in adventures.values():
                 if adventure["id"] not in online_adventures:
                     continue
-                view = adventure_view(adventure)
+                view = adventure_view(adventure, user)
                 view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
                 view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
                 view["members"] = AUTH_STORE.member_names(adventure["id"])
@@ -1929,7 +1929,7 @@ class WebHandler(BaseHTTPRequestHandler):
                             DB.salva_metadati_avventura(adventure)
                         AUTH_STORE.add_member(user["id"], adventure_id)
                         AUTH_STORE.set_member_character(user["id"], adventure_id, pg["nome"])
-                        json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
+                        json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure, user)})
                         return
                     if not AUTH_STORE.owns_character(user["id"], character_name):
                         json_response(self, 403, {"error": "Puoi unirti solo con un tuo personaggio."})
@@ -1950,7 +1950,7 @@ class WebHandler(BaseHTTPRequestHandler):
                         DB.salva_metadati_avventura(adventure)
                     AUTH_STORE.add_member(user["id"], adventure_id)
                     AUTH_STORE.set_member_character(user["id"], adventure_id, character)
-                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
+                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure, user)})
                 return
 
             if path == "/api/adventure":
@@ -2087,7 +2087,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     AUTH_STORE.add_member(user["id"], adventure_id)
                     AUTH_STORE.set_member_character(user["id"], adventure_id, party_names[0])
                     AUTH_STORE.add_adventure_owner(user["id"], adventure_id)
-                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure)})
+                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure, user)})
                 return
 
             if path == "/api/action":
