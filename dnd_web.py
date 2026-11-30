@@ -1777,6 +1777,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     if IRONSWORN_DB.proprietario(name) != user["id"]:
                         json_response(self, 403, {"error": "Puoi eliminare solo un tuo personaggio."})
                         return
+
                     avventure = safe_adventures()
                     chiave = name.strip().casefold()
                     avventure_solo_pg = [
@@ -1788,6 +1789,7 @@ class WebHandler(BaseHTTPRequestHandler):
                             for membro in (avventura.get("party") or [])
                         ] == [chiave]
                     ]
+
                     if avventure_solo_pg:
                         json_response(
                             self,
@@ -1800,6 +1802,7 @@ class WebHandler(BaseHTTPRequestHandler):
                             },
                         )
                         return
+
                     IRONSWORN_DB.elimina(name)
                 json_response(self, 200, {"ok": True})
                 return
