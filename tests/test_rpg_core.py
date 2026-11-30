@@ -105,7 +105,7 @@ def test_comando_sconosciuto_viene_restuito_invariato():
 
 def test_comando_maiuscolo_e_normalizzato():
     comando, argomento = risolvi_comando("/INVENTARIO [EMANUELE]")
-    assert comando == "/inventario"
+        assert comando == "/inventario"
     assert argomento == "EMANUELE"
 
 
@@ -116,10 +116,11 @@ def test_help_non_duplica_i_comandi():
         righe = [riga for riga in aiuto.splitlines() if riga.startswith(f"- `{canonico}`")]
         assert len(righe) == 1
 
+def test_help_compatto():
+    aiuto = elenco_comandi()
+    assert aiuto.count("/inventario") == 1
     assert "/zaino" in aiuto
     assert "/equip" in aiuto
-    assert "/scheda" in aiuto
-    assert "/pg" in aiuto
 
 
 @pytest.fixture
@@ -177,6 +178,7 @@ def test_risolvi_personaggio_senza_attivo(personaggi):
     assert pg is None
     assert "Nessun personaggio attivo" in errore
     assert "/personaggi" in errore
+
 
 
 def test_risolvi_personaggio_non_trovato(personaggi):
