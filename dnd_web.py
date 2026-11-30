@@ -2538,8 +2538,8 @@ PAGE = r"""<!doctype html>
       <div id="ironswornCharacterList" hidden></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
     </div>
-    <div id="refreshError" class="muted" role="status"></div>
     <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
+    <div id="refreshError" class="muted" role="status"></div>
   </aside>
   <section class="chat">
     <div id="messages"></div>

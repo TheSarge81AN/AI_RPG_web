@@ -856,8 +856,7 @@ function renderState() {
   }
   renderAdventureList();
   applyEngineMode();
-  document.getElementById('refreshError').textContent =
-    `Database: ${state.db} · ${state.owned_characters.length} personaggi BECMI · ${state.ironsworn.characters.length} Ironsworn · ${state.adventures.length} sessioni`;
+  document.getElementById('refreshError').textContent = '';
   renderActive();
   renderCemetery();
 }
