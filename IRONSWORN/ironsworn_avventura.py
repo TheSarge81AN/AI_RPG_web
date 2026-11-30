@@ -71,7 +71,7 @@ def separa_attore(testo: str, nomi: list[str]) -> tuple[Optional[str], str]:
 
 def esegui(adventure: dict, personaggi: list[dict], attore: str, testo: str,
            rng: Optional[random.Random] = None) -> str:
-    return sessione.esegui_comando(_stato_sessione(adventure, personaggi), attore, testo, rng or random)
+    return sessione.esegui_comando(_stato_sessione(adventure, personaggi), attore, testo, rng or random.Random())
 
 
 def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
