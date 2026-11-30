@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import random
 import unittest
-
 import ironsworn_avventura as avventura
 import ironsworn_dadi as dadi
 import ironsworn_sessione as sessione
-
 
 def personaggio(nome: str) -> dict:
     return {
@@ -16,9 +14,10 @@ def personaggio(nome: str) -> dict:
         "statistiche": {"edge": 2, "heart": 2, "iron": 2, "shadow": 2, "wits": 2},
         "indicatori": {"health": 5, "spirit": 5, "supply": 5},
         "slancio": 2,
-        "pe": 0,
+        "impatti": {},
+        "xp_guadagnata": 0,
+        "xp_spesa": 0,
     }
-
 
 class TestIdempotenzaIronsworn(unittest.TestCase):
     def setUp(self):
@@ -46,11 +45,21 @@ class TestIdempotenzaIronsworn(unittest.TestCase):
         traccia = self.stato["tracce"][0]
         traccia["tacche"] = 40
 
-        primo = sessione.esegui_comando(self.stato, "Aela", "/completa Recuperare la reliquia", self.rng)
+        primo = sessione.esegui_comando(
+            self.stato,
+            "Aela",
+            '/completa "Recuperare la reliquia"',
+            self.rng,
+        )
         registro_dopo_primo = len(self.stato["registro"])
         evento = traccia.get("evento_completamento")
 
-        secondo = sessione.esegui_comando(self.stato, "Aela", "/completa Recuperare la reliquia", self.rng)
+        secondo = sessione.esegui_comando(
+            self.stato,
+            "Aela",
+            '/completa "Recuperare la reliquia"',
+            self.rng,
+        )
 
         self.assertIn("già stata completata", secondo)
         self.assertNotIn("già stata completata", primo)
@@ -63,14 +72,13 @@ class TestIdempotenzaIronsworn(unittest.TestCase):
             sessione.esegui_comando(self.stato, "Aela", "/mossa brucia", self.rng)
 
     def test_tiro_azione_da_valori_non_tira_dado(self):
-        esito = dadi.tiro_azione_da_valori(7, (5, 9), 8)
+        esito = dadi.tiro_azione_da_valori(7, (5, 9), 10)
 
         self.assertEqual(esito.punteggio, 7)
         self.assertEqual(esito.sfida, (5, 9))
         self.assertEqual(esito.esito, dadi.COLPO_DEBOLE)
         self.assertTrue(esito.bruciabile)
         self.assertIsNone(esito.dado_azione)
-
 
 if __name__ == "__main__":
     unittest.main()

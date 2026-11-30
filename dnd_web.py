@@ -1816,12 +1816,35 @@ class WebHandler(BaseHTTPRequestHandler):
                     characters = safe_characters()
                     character_name = next((name for name in characters if name.casefold() == requested_name.casefold()), None)
                     adventures = safe_adventures()
+                    chiave = requested_name.strip().casefold()
                     affected_ids = [
                         adventure_id for adventure_id, adventure in adventures.items()
                         if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
                         and any(name.casefold() == requested_name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
                     ]
+                    avventura_ironsworn_solo = any(
+                        adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+                        and [membro.strip().casefold() for membro in (adventure.get("party") or [])] == [chiave]
+                        for adventure in adventures.values()
+                    )
+
+                if avventura_ironsworn_solo:
+                    json_response(
+                        self,
+                        409,
+                        {
+                            "error": (
+                                "Non puoi eliminare l'ultimo personaggio di un'avventura. "
+                                "Elimina prima l'avventura."
+                            )
+                        },
+                    )
+                    return
+
                 if not character_name:
+                    if IRONSWORN_DB.carica(requested_name) is not None:
+                        json_response(self, 200, {"ok": True, "character": requested_name})
+                        return
                     json_response(self, 404, {"error": "Personaggio non trovato."})
                     return
                 with ExitStack() as locks:

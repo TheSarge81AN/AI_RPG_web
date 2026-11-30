@@ -49,9 +49,9 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
 
 
 def tipo_comando(testo: str) -> Optional[str]:
-    corrispondenza = re.match(r"^(\w+)", testo.strip())
+    """Nome del comando (senza `/`) oppure None se il testo non è un comando."""
+    corrispondenza = re.match(r"^/(\w+)", testo.strip())
     return corrispondenza.group(1).lower() if corrispondenza else None
-
 
 def separa_attore(testo: str, nomi: list[str]) -> tuple[Optional[str], str]:
     for nome in nomi:
