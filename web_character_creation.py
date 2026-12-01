@@ -70,8 +70,12 @@ def crea_personaggio_web(payload: dict[str, Any] | None) -> dict[str, Any]:
             "personaggio": None,
         }
 
+    stato = character_state.stato_personaggio(personaggio)
+    for caratteristica in character_state.CARATTERISTICHE:
+        stato[caratteristica] = int(personaggio.get(caratteristica, 0))
+
     return {
         "creato": True,
         "errori": [],
-        "personaggio": character_state.stato_personaggio(personaggio),
+        "personaggio": stato,
     }
