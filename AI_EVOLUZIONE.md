@@ -10,9 +10,42 @@ meccaniche BECMI non giustificate dallo stato della scena.
 - `ai_gate.py`: autorizzazione delle meccaniche BECMI e stato della scena.
 - `rpg_core.py`: contratti condivisi per comandi, personaggi, avventure e risposte DM AI.
 - `character_state.py`: contratto condiviso per stato, inventario e slot incantesimi.
+- `session_engine.py`: ciclo a turni, azioni del giocatore e integrazione con la risposta AI.
 
 I moduli sono pensati per essere importati da `dnd_web.py` e, in futuro,
 da `dnd_fork.py`, senza modificare direttamente i due entry point.
+
+## Ciclo di gioco
+
+1. Il motore espone le azioni disponibili al giocatore.
+2. Il giocatore dichiara un'azione.
+3. `session_engine.applica_azione()` valida l'azione e aggiorna il turno.
+4. Il DM AI riceve solo le meccaniche autorizzate dallo stato di scena.
+5. La risposta AI viene validata con `rpg_core.valida_risposta_ai()`.
+6. Le meccaniche richieste vengono filtrate con `ai_gate.filtra_meccaniche()`.
+7. Solo i campi di stato autorizzati possono essere aggiornati.
+8. Il controllo torna sempre al giocatore.
+
+## Azioni
+
+Azioni sempre disponibili:
+
+- `attendi`
+- `esamina`
+- `parla`
+- `inventario`
+- `stato`
+- `aiuto`
+
+Azioni condizionali:
+
+| Azione | Condizione |
+|---|---|
+| `avanza` | Esplorazione attiva |
+| `attacca` | Combattimento attivo |
+| `difendi` | Combattimento attivo |
+| `lancia_incantesimo` | Il personaggio ha incantesimi memorizzati |
+| `usa_oggetto` | Il personaggio ha oggetti nell'inventario |
 
 ## Stato di scena
 
@@ -36,27 +69,6 @@ da `dnd_fork.py`, senza modificare direttamente i due entry point.
 | Attacco/danno | Il combattimento è attivo |
 | Incantesimo | È stato selezionato un incantesimo valido |
 
-## Stato personaggio
-
-`character_state.py` standardizza:
-
-- validazione di nome, classe, livello, PF e caratteristiche;
-- inventario con normalizzazione e controllo duplicati;
-- rimozione sicura degli oggetti;
-- slot incantesimi per livello;
-- riepilogo pronto per UI, comandi `/stato` e schede personaggio.
-
-## Comandi canonici
-
-| Intenzione | Comando | Alias |
-|---|---|---|
-| Inventario | `/inventario` | `/zaino`, `/equip` |
-| Stato | `/stato` | `/scheda`, `/status` |
-| Selezione personaggio | `/personaggio <nome>` | — |
-| Elenco personaggi | `/personaggi` | `/pg` |
-| Incantesimi | `/incantesimi` | `/magie` |
-| Aiuto | `/aiuto` | `/help`, `/comandi` |
-
 ## Risposta AI
 
 Il DM AI dovrà restituire un JSON con questa forma:
@@ -75,19 +87,17 @@ Il DM AI dovrà restituire un JSON con questa forma:
 
 Quando sarà disponibile una versione completa e non troncata di `dnd_web.py`:
 
-1. Importare `ai_gate`, `rpg_core` e `character_state`.
-2. Sostituire il contesto dadi fisso con `ai_gate.costruisci_contesto_dadi()`.
-3. Passare al modello solo le meccaniche autorizzate.
-4. Validare la risposta AI con `rpg_core.valida_risposta_ai()`.
-5. Filtrare le meccaniche con `ai_gate.filtra_meccaniche()`.
-6. Usare `rpg_core.risolvi_comando()` e `rpg_core.risolvi_personaggio()` nel parser.
-7. Usare `character_state.valida_personaggio()` alla creazione e dopo le modifiche.
-8. Usare `character_state.stato_personaggio()` per schede, comandi e UI.
-9. Usare `character_state.valida_slot_incantesimi()` e `slot_rimanenti()` per incantesimi.
-10. Usare `rpg_core.valida_nuova_avventura()` prima della persistenza.
+1. Importare `ai_gate`, `rpg_core`, `character_state` e `session_engine`.
+2. Creare la sessione con `session_engine.nuova_sessione()`.
+3. Usare `session_engine.opzioni_disponibili()` per UI e prompt.
+4. Validare le azioni con `session_engine.valida_azione()`.
+5. Applicare le azioni con `session_engine.applica_azione()`.
+6. Passare al modello solo `session_engine.meccaniche_disponibili()`.
+7. Elaborare la risposta con `session_engine.elabora_risposta_ai()`.
+8. Usare `session_engine.riepilogo_sessione()` per UI, comandi e stato.
 
 ## Test
 
 ```bash
-python -m pytest tests/test_ai_gate.py tests/test_rpg_core.py tests/test_character_state.py
+python -m pytest tests/test_ai_gate.py tests/test_rpg_core.py tests/test_character_state.py tests/test_session_engine.py
 ```
