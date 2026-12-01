@@ -929,9 +929,14 @@ def perform_ironsworn_action(adventure, action, user):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+
     party = ironsworn_party(adventure)
     names = [pg["nome"] for pg in party]
     owned = {pg["nome"] for pg in party if IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
+    alive_owned = {name for name in owned if not next(pg for pg in party if pg["nome"] == name).get("morto")}
+    cemetery_error = {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+    not_yours_error = {"error": "Puoi agire solo con un tuo personaggio vivo presente nel party."}
+
     command = ironsworn_avventura.tipo_comando(action)
     action = web_sicurezza.pulisci_azione_utente(action)
     if command in ironsworn_avventura.COMANDI_DM:
@@ -953,10 +958,13 @@ def perform_ironsworn_action(adventure, action, user):
     if requested:
         actor = requested
     actor = next((name for name in names if actor and name.casefold() == actor.casefold()), None)
-    if actor is None or actor not in owned:
-        actor = next((name for name in names if name in owned), None)
-        if actor is None or requested:
-            return 403, {"error": "Puoi agire solo con un tuo personaggio presente nel party."}
+
+    if actor is None or actor not in alive_owned:
+        if requested:
+            return 403, cemetery_error if actor in owned else not_yours_error
+        actor = next((name for name in names if name in alive_owned), None)
+        if actor is None:
+            return 403, cemetery_error if owned else not_yours_error
     AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
 
     command = ironsworn_avventura.tipo_comando(action)
@@ -998,6 +1006,8 @@ def create_ironsworn_adventure(user, data):
         pg = IRONSWORN_DB.carica(name)
         if pg is None or IRONSWORN_DB.proprietario(name) != user["id"]:
             return 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi Ironsworn."}
+        if pg.get("morto"):
+            return 403, {"error": "Un personaggio nel cimitero non può partecipare a una nuova avventura."}
         party.append(pg)
     key = api_key_active()
     if not key:
@@ -1477,7 +1487,11 @@ class WebHandler(BaseHTTPRequestHandler):
                 "cemetery": cemetery,
                 "ironsworn_cemetery": ironsworn_cemetery,
                 "ironsworn": {
-                    "characters": [ironsworn_character_view(pg) for pg in IRONSWORN_DB.elenca(user["id"])],
+                    "characters": [
+                        ironsworn_character_view(pg)
+                        for pg in IRONSWORN_DB.elenca(user["id"])
+                        if not pg.get("morto")
+                    ],
                     "options": ironsworn_options(),
                 },
                 "classes": [
