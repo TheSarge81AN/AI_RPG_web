@@ -81,3 +81,12 @@ def test_morte_automatica_quando_la_salute_arriva_a_zero():
     assert pg["indicatori"]["health"] == 0
     assert pg["indicatori"]["spirit"] == 0
     assert pg["indicatori"]["supply"] == 0
+
+def test_salute_zero_non_uccide_automaticamente():
+    pg = _personaggio()
+    pg["indicatori"]["health"] = 0
+
+    risultato = mosse.risolvi_azione(pg, "face_danger", "iron", 0, False)
+
+    assert not pg.get("morto")
+    assert "cimitero" not in risultato.testo
