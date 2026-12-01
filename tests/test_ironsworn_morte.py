@@ -93,3 +93,23 @@ def test_endure_harm_a_zero_non_uccide():
     pg["indicatori"]["health"] = 0
     mosse.risolvi_endure_harm(pg, 2, su_zero="tabella", rng=random.Random(1))
     assert not pg.get("morto")
+
+def test_conseguenza_a_zero_segna_ferito_come_impatto():
+    pg = _personaggio()
+    risultato = mosse.RisultatoMossa("suffer/endure_harm", "Endure Harm")
+
+    mosse._conseguenza_a_zero(pg, risultato, "ferito", random.Random(1))
+
+    assert pg["impatti"]["wounded"] is True
+    assert pgmod.slancio_max(pg) == 9
+
+
+def test_conseguenza_a_zero_con_ferito_gia_segnato_usa_mutilato():
+    pg = _personaggio()
+    pgmod.imposta_impatto(pg, "wounded", True)
+    risultato = mosse.RisultatoMossa("suffer/endure_harm", "Endure Harm")
+
+    mosse._conseguenza_a_zero(pg, risultato, "ferito", random.Random(1))
+
+    assert pg["impatti"]["maimed"] is True
+    assert any("era già segnato" in nota for nota in risultato.note)

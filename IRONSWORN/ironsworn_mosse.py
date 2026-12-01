@@ -233,15 +233,16 @@ def risolvi_endure_harm(
     return risultato
 
 
+IMPATTO_DANNO = {"ferito": "wounded", "mutilato": "maimed"}
+
 def _conseguenza_a_zero(pg: dict, risultato: RisultatoMossa, scelta: str, rng) -> None:
-    debilita = pg.setdefault("debilita", [])
-    libere = [d for d in DEBILITA_DANNO if d not in debilita]
+    libere = [nome for nome, impatto in IMPATTO_DANNO.items() if not pg["impatti"][impatto]]
     if scelta != "tabella" and libere:
         scelta_effettiva = scelta if scelta in libere else libere[0]
         if scelta_effettiva != scelta:
             risultato.note.append(f"{scelta} era già segnato: segnato {scelta_effettiva}.")
-        debilita.append(scelta_effettiva)
-        risultato.effetti.append(f"Debilità segnata: {scelta_effettiva}")
+        pgmod.imposta_impatto(pg, IMPATTO_DANNO[scelta_effettiva], True)
+        risultato.effetti.append(f"Impatto segnato: {IMPATTO_DANNO[scelta_effettiva]}")
         return
     tiro, codice, testo = tira_conseguenza(rng)
     risultato.effetti.append(f"Tabella conseguenze (d100 = {tiro}): {testo}")
@@ -249,9 +250,7 @@ def _conseguenza_a_zero(pg: dict, risultato: RisultatoMossa, scelta: str, rng) -
         risultato.note.append("Face Death richiesto (usa /morte se il fallimento è confermato).")
     elif codice == "morente":
         risultato.note.append("Heal entro un'ora o due, o Face Death.")
-    elif codice == "ferito":
-        risultato.note.append("Segna ferito.")
-    elif codice == "mutilato":
-        risultato.note.append("Segna mutilato.")
-    elif codice == "tabella":
-        risultato.note.append("Segui le istruzioni della tabella conseguenze.")
+    elif codice == "privo_sensi":
+        risultato.note.append("Sei privo di sensi: se sei alla mercé di un nemico spietato, Face Death.")
+    elif codice == "stordito":
+        risultato.note.append("Sei stordito: se compi uno sforzo prima di una pausa, tira di nuovo sulla tabella.")
