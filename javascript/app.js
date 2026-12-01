@@ -474,7 +474,7 @@ document.getElementById('clearApiKey').onclick = async () => {
 function escapeHtml(value) {
   const div = document.createElement('div');
   div.textContent = value;
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function renderCemetery() {
