@@ -474,7 +474,7 @@ document.getElementById('clearApiKey').onclick = async () => {
 function escapeHtml(value) {
   const div = document.createElement('div');
   div.textContent = value;
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function renderCemetery() {
@@ -520,8 +520,8 @@ function renderCemetery() {
             <article class="cemetery-card">
                 <h3>${escapeHtml(character.nome)}</h3>
                 <div>${escapeHtml(character.classe)}${character.razza ? ` | ${escapeHtml(character.razza)}` : ''}</div>
-                <div>Livello ${character.livello} | PF ${character.pfattuali}/${character.pfmax}</div>
-                <div>Caduto nell'avventura: ${escapeHtml(character.avventuramorte || 'Avventura non registrata')}</div>
+                <div>Livello ${character.livello} | PF ${character.pf_attuali}/${character.pf_max}</div>
+                <div>Caduto nell'avventura: ${escapeHtml(character.avventura_morte || 'Avventura non registrata')}</div>
                 <div class="muted">Personaggio non più giocabile</div>
                 ${owned.has(character.nome.toLocaleLowerCase()) ? `
                     <button
@@ -654,7 +654,7 @@ function wrapStoryText(text, container) {
       } else {
         line = candidate;
       }
-      while (context.measureText(line).width > messageWidth) {
+      while (line.length > 1 && context.measureText(line).width > messageWidth) {
         let splitAt = line.length - 1;
         while (splitAt > 1 && context.measureText(line.slice(0, splitAt)).width > messageWidth) splitAt--;
         lines.push(line.slice(0, splitAt));
