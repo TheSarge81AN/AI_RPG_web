@@ -78,7 +78,7 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
 
 def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Random] = None) -> str:
     """Interpreta un comando /... e restituisce il testo da mostrare. Solleva ValueError su input errato."""
-    rng = rng or random
+    rng = rng or None
     parti = shlex.split(testo.strip())
     if not parti or not parti[0].startswith("/"):
         raise ValueError("Non è un comando.")

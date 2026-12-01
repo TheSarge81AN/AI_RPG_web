@@ -70,6 +70,9 @@ def estrai_mostri(testo: str) -> tuple[list[dict], list[str]]:
             avvisi.append(f"riga {indice + 1}: CR {gs.group('gs')} senza riga di tipo")
             continue
         tipo = RE_TIPO.match(righe[posizione_tipo])
+        if tipo is None:
+            avvisi.append(f"riga {posizione_tipo + 1}: riga di tipo non riconosciuta")
+            continue
         nome = next((righe[j] for j in range(posizione_tipo - 1, max(-1, posizione_tipo - 4), -1) if righe[j]), "")
         if not nome or len(nome) > 60:
             avvisi.append(f"riga {posizione_tipo + 1}: nome non riconosciuto ({nome[:40]!r})")

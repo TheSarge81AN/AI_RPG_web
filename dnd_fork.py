@@ -26,8 +26,6 @@ from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
 from BECMI import ricompense
 from BECMI import becmi_bestiario
-from IRONSWORN import ironsworn_fork
-from IRONSWORN import ironsworn_bestiario
 from google import genai
 from google.genai import errors, types
 
@@ -1628,13 +1626,8 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
 
     blocco_bestiario = ""
     if avventura:
-        motore = avventura.get("statodungeon", {}).get("motore", "")
-        if motore == ironsworn_fork.MOTORE_IRONSWORN:
-            tracce = avventura.get("statodungeon", {}).get("tracce", [])
-            blocco_bestiario = ironsworn_bestiario.blocco_prompt(tracce)
-        else:
-            livelli_party = [eroe.get("livello", 1) for eroe in eroi_party]
-            blocco_bestiario = becmi_bestiario.blocco_prompt(livelli_party)
+        livelli_party = [eroe.get("livello", 1) for eroe in eroi_party]
+        blocco_bestiario = becmi_bestiario.blocco_prompt(livelli_party)
 
 
     return (

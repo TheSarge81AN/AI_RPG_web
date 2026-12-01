@@ -93,6 +93,12 @@ def risolvi_azione(
     )
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
+
+    if not pg.get("morto") and pg["indicatori"]["health"] == 0:
+        morte = muori(pg)
+        risultato.effetti.extend(morte.effetti)
+        risultato.testo = morte.testo
+
     return risultato
 
 
@@ -156,9 +162,8 @@ def muori(pg: dict) -> RisultatoMossa:
         raise ValueError(f"{pg['nome']} è già nel cimitero.")
 
     pg["morto"] = True
-    pg["salute"] = 0
-    pg["spirito"] = 0
-    pg["scorte"] = 0
+    for indicatore in ("health", "spirit", "supply"):
+        pg["indicatori"][indicatore] = 0
 
     risultato = RisultatoMossa("character/death", "Morte")
     risultato.effetti.append(f"{pg['nome']} è morto e ora è nel cimitero.")

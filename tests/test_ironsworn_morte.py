@@ -25,17 +25,17 @@ def _personaggio(nome="Eirik"):
 
 def test_muori_segna_il_personaggio_come_morto():
     pg = _personaggio()
-    pg["salute"] = 3
-    pg["spirito"] = 4
-    pg["scorte"] = 5
+    pg["indicatori"]["health"] = 3
+    pg["indicatori"]["spirit"] = 4
+    pg["indicatori"]["supply"] = 5
 
     risultato = mosse.muori(pg)
 
     assert pg["morto"] is True
-    assert pg["salute"] == 0
-    assert pg["spirito"] == 0
-    assert pg["scorte"] == 0
-    assert any("è morto" in effetto for effetto in risultato.effetti)
+    assert pg["indicatori"]["health"] == 0
+    assert pg["indicatori"]["spirit"] == 0
+    assert pg["indicatori"]["supply"] == 0
+    assert any("morto" in effetto for effetto in risultato.effetti)
     assert "cimitero" in risultato.testo
 
 
@@ -55,9 +55,9 @@ def test_comando_morte_segna_il_personaggio_come_morto():
     output = sessione.esegui_comando(stato, pg["nome"], "/morte")
 
     assert pg["morto"] is True
-    assert pg["salute"] == 0
-    assert pg["spirito"] == 0
-    assert pg["scorte"] == 0
+    assert pg["indicatori"]["health"] == 0
+    assert pg["indicatori"]["spirit"] == 0
+    assert pg["indicatori"]["supply"] == 0
     assert "è morto" in output
     assert stato["registro"][-1]["attore"] == pg["nome"]
 
@@ -71,3 +71,13 @@ def test_comando_morte_su_personaggio_gia_morto_solleva_errore():
     with pytest.raises(ValueError, match="già nel cimitero"):
         sessione.esegui_comando(stato, pg["nome"], "/morte")
 
+def test_morte_automatica_quando_la_salute_arriva_a_zero():
+    pg = _personaggio()
+    pg["indicatori"]["health"] = 0
+
+    mosse.risolvi_azione(pg, "face_danger", "iron", 0, False)
+
+    assert pg["morto"] is True
+    assert pg["indicatori"]["health"] == 0
+    assert pg["indicatori"]["spirit"] == 0
+    assert pg["indicatori"]["supply"] == 0

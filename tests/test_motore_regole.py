@@ -10,6 +10,7 @@ import random
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import patch
 
 from BECMI import regole_sessione
@@ -29,6 +30,16 @@ from BECMI.motore_regole import (
     salvezza_5e,
     sorpresa_iniziativa_basic_fantasy,
 )
+
+
+def load_cli_module(name: str) -> ModuleType:
+    module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
+    spec = importlib.util.spec_from_file_location(name, module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Impossibile caricare il modulo CLI da {module_path}")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
 
 
 class TestMotoreRegole(unittest.TestCase):
@@ -260,7 +271,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertEqual(hero["avventura_morte"], "Prova")
 
     def test_comando_stabilizza_usa_esito_abilita_e_persistenza(self):
-        adventure = {"stato_dungeon": {"regole_aggiuntive": ["morte_5e"]}}
+        adventure: dict[str, object] = {"stato_dungeon": {"regole_aggiuntive": ["morte_5e"]}}
         hero = {"nome": "Eroe", "pf_attuali": 0}
         esito = EsitoTiro("prova_abilita_5e", [12], 0, 12, True, "12 contro CD 10.")
 
@@ -270,13 +281,18 @@ class TestMotoreRegole(unittest.TestCase):
             )
 
         self.assertIn("stabilizzato", result)
-        self.assertTrue(adventure["stato_dungeon"]["stato_regole_deterministiche"]["tiri_salvezza_morte"]["Eroe"]["stabile"])
+        dungeon_state = adventure["stato_dungeon"]
+        assert isinstance(dungeon_state, dict)
+        rule_state = dungeon_state["stato_regole_deterministiche"]
+        assert isinstance(rule_state, dict)
+        death_saves = rule_state["tiri_salvezza_morte"]
+        assert isinstance(death_saves, dict)
+        hero_state = death_saves["Eroe"]
+        assert isinstance(hero_state, dict)
+        self.assertTrue(hero_state["stabile"])
 
     def test_dm_prompt_includes_hidden_module_text_as_private_reference(self):
-        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
-        spec = importlib.util.spec_from_file_location("dnd_cli_module_prompt_test", module_path)
-        cli = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cli)
+        cli = load_cli_module("dnd_cli_module_prompt_test")
         hero = cli.normalizza_personaggio_json("Eroe", {})[1]
         secret = "porta segreta a est della sala"
 
@@ -302,10 +318,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertNotIn(secret, map_request)
 
     def test_cli_torch_consumption_changes_one_character_once(self):
-        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
-        spec = importlib.util.spec_from_file_location("dnd_cli_torch_test", module_path)
-        cli = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cli)
+        cli = load_cli_module("dnd_cli_torch_test")
 
         class Database:
             def salva_personaggio(self, hero):
@@ -341,10 +354,7 @@ class TestMotoreRegole(unittest.TestCase):
         self.assertFalse(empty_adventure["stato_dungeon"]["torcia_attiva"])
 
     def test_cast_spell_consumes_slot_without_repreparing_it(self):
-        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
-        spec = importlib.util.spec_from_file_location("dnd_cli_cast_test", module_path)
-        cli = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cli)
+        cli = load_cli_module("dnd_cli_cast_test")
         with tempfile.TemporaryDirectory() as temp_dir:
             database = cli.DnDDatabase(str(Path(temp_dir) / "spell-test.db"))
             hero = cli.normalizza_personaggio_json("Elara", {"classe": "Mago"})[1]
@@ -367,19 +377,13 @@ class TestMotoreRegole(unittest.TestCase):
             database.chiudi()
 
     def test_cli_rejects_unverified_spellcasting_text(self):
-        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
-        spec = importlib.util.spec_from_file_location("dnd_cli_unverified_cast_test", module_path)
-        cli = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cli)
+        cli = load_cli_module("dnd_cli_unverified_cast_test")
         self.assertTrue(cli.is_unverified_spell_cast("Elara ha lanciato Dardo Incantato"))
         self.assertTrue(cli.is_unverified_spell_cast("Elara lancia un incantesimo"))
         self.assertFalse(cli.is_unverified_spell_cast("Elara cerca un incantesimo nel libro"))
 
     def test_cli_death_state_survives_database_reload(self):
-        module_path = Path(__file__).resolve().parents[1] / "backup" / "dnd-fork.py"
-        spec = importlib.util.spec_from_file_location("dnd_cli_rules_test", module_path)
-        cli = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cli)
+        cli = load_cli_module("dnd_cli_rules_test")
         with tempfile.TemporaryDirectory() as temp_dir:
             database = cli.DnDDatabase(str(Path(temp_dir) / "cli-test.db"))
             hero = cli.normalizza_personaggio_json("Eroe", {})[1]
