@@ -1,14 +1,14 @@
 ﻿import random
 import unittest
 
-import ironsworn_fork as iw
-import ironsworn_dadi as dadi
-import ironsworn_dati as dati
-import ironsworn_mosse as mosse
-import ironsworn_oracoli as oracoli
-import ironsworn_personaggio as pgmod
-import ironsworn_sessione as sessione
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_fork as iw
+from IRONSWORN import ironsworn_dadi as dadi
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_mosse as mosse
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_tracce as tracce
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
@@ -18,11 +18,12 @@ def eroe():
     return pgmod.crea_personaggio("Aela", STAT, ASSET)
 
 
-class FakeRng:
-    def __init__(self, *valori):
+class FakeRng(random.Random):
+    def __init__(self, *valori: int):
+        super().__init__(0)
         self.valori = list(valori)
 
-    def randint(self, a, b):
+    def randint(self, a: int, b: int) -> int:
         return self.valori.pop(0)
 
 
@@ -66,6 +67,7 @@ class MosseTests(unittest.TestCase):
     def test_face_danger_colpo_forte(self):
         pg = eroe()
         r = mosse.risolvi_azione(pg, "face_danger", "edge", rng=FakeRng(6, 2, 3))
+        assert r.esito is not None
         self.assertEqual(r.esito["esito"], dadi.COLPO_FORTE)
         self.assertEqual(pg["slancio"], 3)
 
@@ -75,6 +77,7 @@ class MosseTests(unittest.TestCase):
         r = mosse.risolvi_azione(pg, "face_danger", "wits", rng=FakeRng(1, 5, 6))
         self.assertTrue(r.bruciabile)
         r = mosse.risolvi_azione(pg, "face_danger", "wits", brucia=True, rng=FakeRng(1, 5, 6))
+        assert r.esito is not None
         self.assertEqual(r.esito["esito"], dadi.COLPO_FORTE)
         self.assertEqual(pg["slancio"], 3)  # reset 2 + 1 per il colpo forte
 
@@ -89,6 +92,7 @@ class MosseTests(unittest.TestCase):
             tracce.segna_progresso(t)
         self.assertEqual(t["tacche"], 40)
         r = mosse.risolvi_progresso(pg, t, "fulfill_your_vow", FakeRng(1, 2))
+        assert r.esito is not None
         self.assertEqual(r.esito["esito"], dadi.COLPO_FORTE)
         self.assertEqual(pgmod.xp_disponibile(pg), 2)
 
@@ -122,7 +126,7 @@ class SessioneTests(unittest.TestCase):
 class DatabaseTests(unittest.TestCase):
     def test_tabella_indipendente(self):
         import db_backend
-        from ironsworn_db import IronswornDatabase
+        from IRONSWORN.ironsworn_db import IronswornDatabase
         conn = db_backend.connect(":memory:")
         db = IronswornDatabase(conn)
         pg = eroe()
@@ -131,7 +135,9 @@ class DatabaseTests(unittest.TestCase):
             db.crea(eroe() | {"nome": "aela"}, 8)
         pg["slancio"] = 5
         db.salva(pg)
-        self.assertEqual(db.carica("AELA")["slancio"], 5)
+        loaded = db.carica("AELA")
+        assert loaded is not None
+        self.assertEqual(loaded["slancio"], 5)
         self.assertEqual(db.proprietario("aela"), 7)
         self.assertEqual(len(db.elenca(7)), 1)
         self.assertEqual(db.elenca(8), [])

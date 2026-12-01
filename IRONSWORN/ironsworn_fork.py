@@ -14,18 +14,18 @@ import os
 import sys
 from typing import Optional
 
-import ironsworn_dadi as dadi
-import ironsworn_dati as dati
-import ironsworn_mosse as mosse
-import ironsworn_oracoli as oracoli
-import ironsworn_personaggio as personaggio
-import ironsworn_sessione as sessione
-import ironsworn_tracce as tracce
-from ironsworn_dadi import (  # noqa: F401  (API pubblica del motore)
+from IRONSWORN import ironsworn_dadi as dadi
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_mosse as mosse
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_personaggio as personaggio
+from IRONSWORN import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_tracce as tracce
+from IRONSWORN.ironsworn_dadi import (  # noqa: F401  (API pubblica del motore)
     COLPO_DEBOLE, COLPO_FORTE, FALLIMENTO, SLANCIO_INIZIALE, SLANCIO_MAX, SLANCIO_MIN,
     EsitoAzione, limita_slancio, tiro_azione, tiro_progresso, valuta,
 )
-from ironsworn_dati import DATASWORN_DIR, DATASWORN_REPO, DATASWORN_RULESETS, carica_datasworn  # noqa: F401
+from IRONSWORN.ironsworn_dati import DATASWORN_DIR, DATASWORN_REPO, DATASWORN_RULESETS, carica_datasworn  # noqa: F401
 
 VERSIONE = "0.2.0"
 

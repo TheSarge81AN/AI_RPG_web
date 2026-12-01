@@ -6,8 +6,9 @@ import random
 import re
 from typing import Optional
 
-import ironsworn_oracoli as oracoli
-import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_bestiario as bestiario
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_sessione as sessione
 
 CHIAVE_STATO = "ironsworn"
 COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "voto", "completa")
@@ -48,6 +49,13 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
     }
 
 
+def _blocco_bestiario(adventure: dict) -> str:
+    try:
+        return bestiario.blocco_prompt(stato_avventura(adventure)["tracce"])
+    except FileNotFoundError:
+        return ""
+
+
 def tipo_comando(testo: str) -> Optional[str]:
     """Nome del comando (senza `/`) oppure None se il testo non è un comando."""
     corrispondenza = re.match(r"^/(\w+)", testo.strip())
@@ -63,7 +71,7 @@ def separa_attore(testo: str, nomi: list[str]) -> tuple[Optional[str], str]:
 
 def esegui(adventure: dict, personaggi: list[dict], attore: str, testo: str,
            rng: Optional[random.Random] = None) -> str:
-    return sessione.esegui_comando(_stato_sessione(adventure, personaggi), attore, testo, rng or random)
+    return sessione.esegui_comando(_stato_sessione(adventure, personaggi), attore, testo, rng or random.Random())
 
 
 def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
@@ -74,6 +82,7 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
         "esatto, per esempio `/mossa face_danger iron`. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo.\n"
     )
+    prompt += _blocco_bestiario(adventure)
     nome, testo = adventure.get("modulo_pdf", ""), adventure.get("modulo_testo", "")
     if nome or testo:
         prompt += (

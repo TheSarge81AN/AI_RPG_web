@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 from typing import Any, Optional
 
-DATASWORN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "datasworn", "datasworn")
+DATASWORN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "datasworn", "datasworn")
 DATASWORN_REPO = "https://github.com/rsek/datasworn"
 DATASWORN_RULESETS = ("classic", "delve", "starforged")
 CATEGORIE_ASSET = ("path", "combat_talent", "companion", "ritual")

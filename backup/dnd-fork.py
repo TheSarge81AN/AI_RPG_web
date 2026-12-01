@@ -20,8 +20,8 @@ import hashlib
 from datetime import datetime
 from typing import Optional
 
-import regole_aggiuntive
-import regole_sessione
+from BECMI import regole_aggiuntive
+from BECMI import regole_sessione
 from google import genai
 from google.genai import errors, types
 

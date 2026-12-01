@@ -73,11 +73,11 @@ def tiro_azione(
     rng: Optional[random.Random] = None,
 ) -> EsitoAzione:
     """d6 + statistica + bonus (max 10) contro 2d10."""
-    rng = rng or random
-    dado = rng.randint(1, 6)
+    generatore = rng or random
+    dado = generatore.randint(1, 6)
     effettivo = 0 if slancio < 0 and dado == abs(slancio) else dado
     punteggio = min(10, effettivo + statistica + bonus)
-    sfida = tira_sfida(rng)
+    sfida = tira_sfida(generatore)
     esito = valuta(punteggio, sfida)
     migliore = valuta(slancio, sfida) if slancio > punteggio else None
     esito_se_bruci = migliore if migliore and migliore != esito else None
@@ -91,7 +91,7 @@ def tiro_azione_da_valori(
     slancio: int,
 ) -> EsitoAzione:
     """Ricalcola l'esito di un tiro azione già effettuato, senza tirare un nuovo dado."""
-    sfida = tuple(sfida)
+    sfida = (*sfida,)
     esito = valuta(punteggio, sfida)
     migliore = valuta(slancio, sfida) if slancio > punteggio else None
     esito_se_bruci = migliore if migliore and migliore != esito else None
@@ -108,9 +108,9 @@ def tiro_azione_da_valori(
 
 def tiro_progresso(segni: int, rng: Optional[random.Random] = None) -> EsitoAzione:
     """Il punteggio e il numero di caselle riempite (segni // 4), senza dado azione."""
-    rng = rng or random
+    generatore = rng or random
     punteggio = min(10, segni // 4)
-    sfida = tira_sfida(rng)
+    sfida = tira_sfida(generatore)
     return EsitoAzione(None, 0, punteggio, sfida, valuta(punteggio, sfida), sfida[0] == sfida[1])
 
 

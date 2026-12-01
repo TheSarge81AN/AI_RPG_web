@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from typing import Optional
 
-import ironsworn_dati as dati
+from IRONSWORN import ironsworn_dati as dati
 
 PROBABILITA = {
     "quasi_certo": 90, "probabile": 75, "50/50": 50, "improbabile": 25, "poco_probabile": 10,
@@ -38,9 +38,9 @@ def trova_oracolo(nome: str) -> tuple[str, dict]:
 
 def tira_oracolo(nome: str, rng: Optional[random.Random] = None) -> dict:
     """Tira su una tabella: restituisce percorso, tiro e testo del risultato."""
-    rng = rng or random
+    generatore = rng or random
     percorso, oracolo = trova_oracolo(nome)
-    tiro = _dado(rng, oracolo["dice"])
+    tiro = _dado(generatore, oracolo["dice"])
     riga = next((r for r in oracolo["rows"] if r["min"] <= tiro <= r["max"]), None)
     if riga is None:
         raise ValueError(f"Nessuna riga per il tiro {tiro} in {percorso}")
@@ -49,11 +49,11 @@ def tira_oracolo(nome: str, rng: Optional[random.Random] = None) -> dict:
 
 def chiedi_oracolo(probabilita: str = "50/50", rng: Optional[random.Random] = None) -> dict:
     """Domanda sì/no: sì se il d100 è <= alla percentuale; doppie (11, 22...) indicano un'eccezione."""
-    rng = rng or random
+    generatore = rng or random
     chiave = ALIAS_PROBABILITA.get(probabilita.strip().lower(), probabilita.strip().lower())
     if chiave not in PROBABILITA:
         raise ValueError(f"Probabilità sconosciuta: {probabilita}. Usa {', '.join(PROBABILITA)}")
     soglia = PROBABILITA[chiave]
-    tiro = rng.randint(1, 100)
+    tiro = generatore.randint(1, 100)
     doppia = tiro < 100 and tiro % 11 == 0
     return {"probabilita": chiave, "soglia": soglia, "tiro": tiro, "si": tiro <= soglia, "coincidenza": doppia}

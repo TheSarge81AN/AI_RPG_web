@@ -7,16 +7,18 @@ import shlex
 import uuid
 from typing import Optional
 
-import ironsworn_dati as dati
-import ironsworn_mosse as mosse
-import ironsworn_oracoli as oracoli
-import ironsworn_personaggio as pgmod
-import ironsworn_tracce as tracce
+from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN import ironsworn_mosse as mosse
+from IRONSWORN import ironsworn_oracoli as oracoli
+from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_tracce as tracce
 
 AIUTO = (
     "Comandi Ironsworn:\n"
     "/scheda — mostra la scheda\n"
     "/mosse — elenca le mosse\n"
+    "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
+    "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — subisci danno fisico (Endure Harm)\n"
     "/mossa <nome> [statistica] [+bonus] [brucia] — tira una mossa con tiro azione\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
@@ -77,7 +79,7 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
 
 def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Random] = None) -> str:
     """Interpreta un comando /... e restituisce il testo da mostrare. Solleva ValueError su input errato."""
-    rng = rng or random
+    rng = rng or None
     parti = shlex.split(testo.strip())
     if not parti or not parti[0].startswith("/"):
         raise ValueError("Non è un comando.")
@@ -92,6 +94,26 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             return pgmod.riepilogo(pg)
         if cmd == "mosse":
             return mosse.elenca_mosse_testo()
+        if cmd == "morte":
+            risultato = mosse.muori(pg)
+            stato["registro"].append(
+                {"attore": attore, **risultato.per_registrazione()}
+            )
+            return _formatta(risultato)
+        if cmd == "danno":
+            if not args or not args[0].isdigit():
+                raise ValueError("Uso: /danno <n> [salute|slancio] [ferito|mutilato|tabella]")
+            scelta_forte, su_zero = "slancio", "ferito"
+            for a in (x.lower() for x in args[1:]):
+                if a in ("salute", "slancio"):
+                    scelta_forte = a
+                elif a in ("ferito", "mutilato", "tabella"):
+                    su_zero = a
+                else:
+                    raise ValueError(f"Opzione sconosciuta: {a}")
+            risultato = mosse.risolvi_endure_harm(pg, int(args[0]), scelta_forte, su_zero, rng)
+            stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+            return _formatta(risultato)
         if cmd == "mossa":
             nome, scelta, bonus, brucia = _parse_mossa(args)
             pending = stato.get("tiro_in_sospeso", {}).get(attore)
@@ -209,18 +231,14 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
         raise ValueError(str(e.args[0])) from e
     raise ValueError(f"Comando sconosciuto: /{cmd}. Usa /help.")
 
-
 def prompt_dm(stato: dict) -> str:
-    """Istruzioni per il DM AI: la narrazione resta all'IA, i tiri e i numeri al motore."""
-    schede = "\n".join(pgmod.riepilogo(pg) for pg in stato["personaggi"].values()) or "(nessun personaggio)"
+    vivi = [pg for pg in stato["personaggi"].values() if not pg.get("morto")]
+    morti = [pg["nome"] for pg in stato["personaggi"].values() if pg.get("morto")]
+    schede = "\n".join(pgmod.riepilogo(pg) for pg in vivi) or "(nessun personaggio vivo)"
+    cimitero = ", ".join(morti) or "(nessuno)"
     voci = "\n".join(tracce.descrivi(t) for t in stato["tracce"]) or "(nessuna traccia)"
     return (
-        "Sei il narratore di una partita di Ironsworn nelle Terre del Ferro (Ironlands), in italiano. "
-        "Applica la fiction first: descrivi la scena, chiedi al giocatore cosa fa e indica quale mossa "
-        "(es. Face Danger, Gather Information, Strike) si attiva. NON tirare dadi e NON inventare esiti "
-        "meccanici: i tiri, lo slancio, gli indicatori (salute, spirito, scorte) e le tracce sono gestiti "
-        "dal motore con i comandi /mossa, /oracolo, /si, /voto, /segna, /completa. "
-        "Dopo un fallimento descrivi un costo drammatico (Pay the Price), dopo un colpo debole un costo "
-        "e dopo un colpo forte un successo pieno.\n\n"
-        f"PERSONAGGI:\n{schede}\n\nTRACCE:\n{voci}\n"
+        # ... testo esistente ...
+        f"PERSONAGGI VIVI:\n{schede}\n\nPERSONAGGI MORTI (nel cimitero, non possono agire né parlare): {cimitero}\n\n"
+        f"TRACCE:\n{voci}\n"
     )

@@ -11,7 +11,7 @@ import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import dnd_web as web
-import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_personaggio as pgmod
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]

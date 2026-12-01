@@ -5,6 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+APP_JS_PATH = Path(__file__).resolve().parents[1] / "javascript" / "app.js"
+APP_JS = APP_JS_PATH.read_text(encoding="utf-8")
+
 
 SCENARIO = r'''
 import json
@@ -100,7 +103,12 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert 'Elara' not in current_adventure['stato_dungeon']['stato_regole_deterministiche']['tiri_salvezza_morte']
 		story = current_adventure['storia']
 		assert any('Correzione del creatore: Elara' in m['parts'][0]['text'] for m in story), story
-		assert "label:'/riposo lungo'" in web.PAGE and "label:'/riposo breve'" in web.PAGE and 'id="editPartyBtn"' in web.PAGE
+		with open('javascript/app.js', encoding='utf-8') as app_js_file:
+			APP_JS = app_js_file.read()
+		assert 'riposo lungo' in APP_JS
+		assert 'riposo breve' in APP_JS
+		assert 'editPartyBtn' in APP_JS
+		assert 'id="editPartyBtn"' in web.PAGE
 		print('EDIT_RESULT=OK')
 	finally:
 		server.shutdown()

@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 
 from db_backend import connect
-from ricompense import ErroreRicompensa, XP_GS, applica_evento, crea_schema, salva_previsione
+from BECMI.ricompense import ErroreRicompensa, XP_GS, applica_evento, crea_schema, salva_previsione
 
 
 def inizializza(conn):
