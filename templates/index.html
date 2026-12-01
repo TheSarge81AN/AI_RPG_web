@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#9c1c20">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Avventure Fantasy">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/png" sizes="32x32" href="/imgs/favicon-32.png?v=4">
+  <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
+  <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="stylesheet" href="/css/app.css?v=4">
+  <title>Avventure Fantasy</title>
+  
+</head>
+<body>
+<section id="loginView" class="login-view">
+  <form id="loginForm" class="login-card">
+    <h1>Avventure Fantasy</h1>
+    <p>Accedi con le credenziali fornite dall'amministratore per continuare l'avventura o unirti a una sessione.</p>
+    <label for="loginUsername">Nome utente</label>
+    <input id="loginUsername" name="username" autocomplete="username" minlength="3" maxlength="32" required>
+    <label for="loginPassword">Password</label>
+    <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+    <p id="loginMessage" role="alert"></p>
+    <div class="login-actions"><button id="loginSubmit" type="submit">Accedi</button></div>
+    <div class="palette-control login-palette-control"><label for="loginPalette">Aspetto</label><select class="palette-select" id="loginPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div>
+  </form>
+</section>
+<div id="gameView" hidden>
+<header>
+  <button id="sidebarToggle" type="button" aria-label="Apri il menu" aria-expanded="false">☰</button>
+  <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span><span id="engineInfo" class="app-version" hidden></span></div>
+  <div class="header-actions"><span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" aria-label="Amministrazione" title="Amministrazione" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
+</header>
+<div id="sidebarBackdrop"></div>
+<div id="inventoryBackdrop"></div>
+<main>
+  <aside id="sidebar">
+    <div class="panel engine-switch" role="radiogroup" aria-label="Modalità di gioco">
+      <label><input type="radio" name="engineMode" value="dnd"><span>BECMI</span></label>
+      <label><input type="radio" name="engineMode" value="ironsworn"><span>Ironsworn</span></label>
+    </div>
+    <div class="panel">
+      <div class="panel-heading"><h2>Partita</h2><div class="party-heading-actions"><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button><button id="rewardsBtn" class="secondary" type="button" title="Ricompense conquistate" aria-label="Mostra ricompense conquistate" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7 7 3c1.7.7 2.6.1 5 .1s3.3.6 5-.1l-2 4M8 7h8M9 7C6.5 9.5 4 12.5 4 17c0 3 2 4 8 4s8-1 8-4c0-4.5-2.5-7.5-5-10"/><path d="M12 10v8m2-6.5c-.6-.7-1.3-1-2-1-1 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-1 1.5-2 1.5-.8 0-1.6-.3-2-1"/></svg></button></div></div>
+      <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
+      <button id="diaryBtn" class="secondary" type="button" style="width:100%;margin:0 0 8px" disabled>Gestisci diario</button>
+      <div id="party"></div>
+    </div>
+    <div class="panel">
+      <h2>Avventure</h2>
+      <div id="adventureList"></div>
+      <button class="secondary" style="width:100%;margin-top:8px" id="newBtn">Nuova avventura</button>
+    </div>
+    <div class="panel" id="charactersPanel">
+      <h2>I miei personaggi</h2>
+      <div id="characterList"></div>
+      <div id="ironswornCharacterList" hidden></div>
+      <button class="secondary" style="width:100%;margin-top:8px" id="newCharBtn">Nuovo personaggio</button>
+    </div>
+    <button id="cemeteryBtn" class="secondary" type="button" style="width:100%">Cimitero degli Eroi</button>
+    <div id="refreshError" class="muted" role="status"></div>
+  </aside>
+  <section class="chat">
+    <div id="messages"></div>
+    <nav id="storyPagination" class="story-pagination" aria-label="Pagine della cronaca" hidden>
+      <button id="storyPrevious" class="secondary" type="button" aria-label="Pagina precedente">‹ Precedente</button>
+      <span id="storyPageStatus" aria-live="polite"></span>
+      <button id="storyNext" class="secondary" type="button" aria-label="Pagina successiva">Successiva ›</button>
+    </nav>
+    <div id="output"></div>
+    <div class="composer">
+      <div class="composer-row">
+        <textarea id="action" placeholder="Descrivi l'azione (es. Elara: esamino la porta). Per più personaggi, una riga per ciascuno; i comandi / si inviano separatamente."></textarea>
+        <button id="commandsBtn" class="secondary" type="button" aria-label="Mostra i comandi disponibili">Comandi</button>
+        <button id="sendBtn">Invia</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<section id="inventoryPanel" role="dialog" aria-modal="true" aria-labelledby="inventoryTitle" aria-hidden="true">
+  <div class="inventory-panel-heading">
+    <h2 id="inventoryTitle">Risultato</h2>
+    <button id="inventoryClose" type="button" aria-label="Chiudi pannello">×</button>
+  </div>
+  <div id="inventoryContent"></div>
+</section>
+
+<dialog id="characterDialog">
+  <form method="dialog" style="min-width:min(420px,90vw)">
+    <h2>Nuovo personaggio</h2>
+    <p class="muted">Modello: <span id="charEngineLabel"></span></p>
+    <label>Nome</label><input id="charName" required maxlength="60">
+    <div id="dndCharFields">
+      <label>Razza</label><select id="charRace"></select>
+      <label>Classe</label><select id="charClass"></select>
+      <p class="muted">Elfo, Nano e Halfling sono classi legate alla rispettiva razza; per Umani sono disponibili le altre classi.</p>
+      <label>Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
+      <label>Livello</label><input id="charLevel" type="number" min="1" value="1">
+    </div>
+    <div id="ironswornCharFields" hidden>
+      <label>Origine</label><select id="ironswornCharOrigin"></select>
+      <fieldset><legend>Statistiche (assegna 3, 2, 2, 1, 1)</legend><div id="ironswornStats"></div></fieldset>
+      <fieldset><legend>Asset iniziali</legend><div id="ironswornAssets"></div></fieldset>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button value="cancel" class="secondary">Annulla</button>
+      <button value="ok" id="createChar">Crea</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="rewardsDialog" aria-labelledby="rewardsTitle">
+  <h2 id="rewardsTitle">Ricompense conquistate</h2>
+  <p class="muted">Sono mostrate solo le ricompense registrate e assegnate in questa partita.</p>
+  <p id="rewardsMessage" role="status" aria-live="polite"></p>
+  <div id="rewardsList"></div>
+  <button id="rewardsClose" type="button" class="secondary">Chiudi</button>
+</dialog>
+
+<dialog id="editPartyDialog" aria-labelledby="editPartyTitle">
+  <form id="editPartyForm">
+    <h2 id="editPartyTitle">Modifica personaggi del party</h2>
+    <p class="muted">Solo il creatore può correggere i personaggi del party. Le modifiche sono condivise e valgono anche nelle altre avventure in cui sono presenti.</p>
+    <label for="editPartyCharacter">Personaggio</label><select id="editPartyCharacter" required></select>
+    <div id="editPartyFields"></div>
+    <p id="editPartyError" role="alert"></p>
+    <div style="display:flex;gap:8px;margin-top:14px"><button id="editPartyCancel" type="button" class="secondary">Chiudi</button><button id="editPartySave" type="submit" disabled>Salva correzioni</button></div>
+  </form>
+</dialog>
+
+<dialog id="adventureDialog">
+  <form method="dialog" style="min-width:min(520px,90vw)">
+    <h2>Nuova avventura</h2>
+    <p class="muted">Modello: <span id="advEngineLabel"></span></p>
+    <input id="advEngine" type="hidden" value="dnd">
+    <label>Titolo</label><input id="advTitle" placeholder="Opzionale">
+    <label>Personaggi</label><select id="advParty" multiple size="5"></select>
+    <label>Modulo PDF</label><select id="advModule"><option value="">Scenario predefinito</option></select>
+    <div id="advDndOnly"><label>Modalita</label><select id="advMode"><option value="interattiva">Interattiva - dadi reali</option><option value="classica">Classica - autodadi</option></select>
+    <fieldset id="additionalRules" class="rules-options">
+      <legend>Regole aggiuntive opzionali</legend>
+      <div id="additionalRulesOptions" aria-describedby="additionalRulesNote"></div>
+      <p id="additionalRulesNote" class="muted">Le opzioni indicano quali calcoli deterministici sono disponibili e quali effetti restano al DM AI; non costituiscono un'implementazione completa dei regolamenti. Per i riferimenti SRD e l'attribuzione CC BY 4.0 consulta la pagina Regole applicate.</p>
+    </fieldset></div>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button value="cancel" class="secondary">Annulla</button>
+      <button value="ok" id="createAdv">Inizia</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="joinDialog">
+  <form method="dialog" style="min-width:min(420px,90vw)">
+    <h2>Unisciti alla sessione</h2>
+    <p id="joinAdventureTitle"></p>
+    <label for="joinCharacter">Personaggio da portare</label>
+    <select id="joinCharacter" required></select>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button value="cancel" class="secondary">Annulla</button>
+      <button value="ok" id="joinSubmit">Unisciti</button>
+    </div>
+  </form>
+</dialog>
+</div>
+
+<dialog id="diaryDialog" class="diary-dialog" aria-labelledby="diaryTitle">
+  <div class="diary-heading">
+    <h2 id="diaryTitle">Diario dell'avventura</h2>
+    <button id="diaryClose" class="secondary" type="button" aria-label="Chiudi diario">×</button>
+  </div>
+  <p id="diaryAdventureTitle" class="muted"></p>
+  <label for="diaryNoteInput">Nuova annotazione</label>
+  <textarea id="diaryNoteInput" rows="3" maxlength="2000" placeholder="Scrivi un appunto per il gruppo..."></textarea>
+  <button id="diarySave" type="button" style="margin-top:8px">Salva annotazione</button>
+  <p id="diaryMessage" class="admin-key-status" role="status" aria-live="polite"></p>
+  <ul id="diaryNotes" class="diary-note-list"></ul>
+</dialog>
+
+<section id="adminView" hidden>
+  <header>
+    <h1>Amministrazione</h1>
+    <div style="display:flex;align-items:center;gap:12px"><span id="adminCurrentUser" class="status"></span><button id="adminBack" class="secondary" type="button">Torna al gioco</button><button id="adminLogoutBtn" class="secondary" type="button">Esci</button></div>
+  </header>
+  <main class="admin-main">
+    <section class="panel">
+      <h2>Account giocatori</h2>
+      <p class="muted">Gli account sono conservati in modo protetto; le password non sono mai salvate in chiaro.</p>
+      <form id="adminUserForm">
+        <label for="newUsername">Nome utente</label><input id="newUsername" minlength="3" maxlength="32" required>
+        <label for="newUserPassword">Password (almeno 10 caratteri)</label><input id="newUserPassword" type="password" minlength="10" required>
+        <button type="submit" style="margin-top:10px">Crea utente</button>
+      </form>
+      <div id="adminUsers" style="margin-top:14px"></div>
+      <p id="adminUserMessage" class="admin-key-status" role="status"></p>
+    </section>
+    <section class="panel">
+      <h2>Manutenzione avventure</h2>
+      <p class="muted">Gestisci tutte le avventure, anche quelle iniziali, senza proprietario o con creatore offline. Le date sono quelle registrate dal database.</p>
+      <div id="adminAdventures" aria-label="Avventure da gestire"></div>
+      <button id="cleanupAdventuresBtn" class="danger" type="button" style="margin-top:12px">Pulisci tutte le avventure</button>
+      <p id="cleanupAdventuresMessage" class="admin-key-status" role="status"></p>
+    </section>
+    <section class="panel">
+      <h2>Chiave API Gemini</h2>
+      <p class="muted">La chiave salvata qui ha priorità su <code>GEMINI_API_KEY</code> e viene scritta nel file locale protetto.</p>
+      <label for="adminApiKey">Nuova chiave API</label>
+      <input id="adminApiKey" type="password" autocomplete="new-password" placeholder="Incolla la chiave per sostituirla">
+      <div style="display:flex;gap:8px;margin-top:12px"><button id="saveApiKey" type="button">Salva chiave</button><button id="clearApiKey" class="secondary" type="button">Rimuovi chiave salvata</button></div>
+      <p id="adminApiKeyStatus" class="admin-key-status" role="status"></p>
+      <p id="adminApiKeyMessage" class="admin-key-status" role="alert"></p>
+    </section>
+  </main>
+</section>
+<section id="cemeteryView" hidden>
+  <header>
+    <h1>Cimitero degli Eroi</h1>
+    <div class="header-actions"><div class="palette-control"><label for="cemeteryPalette">Palette</label><select class="palette-select" id="cemeteryPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="cemeteryBack" class="secondary" type="button">Torna all'avventura</button><button id="cemeteryLogoutBtn" class="secondary" type="button">Esci</button></div>
+  </header>
+  <main class="cemetery-main">
+    <div class="cemetery-heading"><h2>Caduti in avventura</h2><p class="muted">I personaggi nel cimitero non possono essere scelti per nuove sessioni.</p></div>
+    <div id="cemeteryList" class="cemetery-grid"></div>
+  </main>
+</section>
+<section id="rulesView" aria-labelledby="rulesTitle" hidden>
+  <header>
+    <h1 id="rulesTitle" tabindex="-1">Regole applicate</h1>
+    <div class="header-actions"><div class="palette-control"><label for="rulesPalette">Palette</label><select class="palette-select" id="rulesPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="creditsBtn" class="secondary" type="button">Riferimenti e licenze</button><button id="rulesBack" class="secondary" type="button">Torna al gioco</button><button id="rulesLogoutBtn" class="secondary" type="button">Esci</button></div>
+  </header>
+  <main class="rules-main">
+    <div class="rules-content">
+      <p class="rules-lead">Questa guida riassume le funzionalità web, le regole e le automazioni del gioco. È un gioco di ruolo fantasy con meccaniche BECMI, opzioni ispirate allo SRD 5.2.1, e Ironsworn; non è affiliato né approvato dai titolari delle fonti. Le procedure sono adattamenti, non trascrizioni, e molte decisioni narrative sono affidate al Dungeon Master AI.</p>
+      <h2>Sommario delle funzionalità</h2>
+      <div class="rules-grid">
+        <article class="panel rules-card">
+          <h2>Accesso e aspetto</h2>
+          <ul>
+            <li>Accedi con un account creato dall'amministratore; la sessione resta disponibile nel browser fino alla scadenza o all'uscita.</li>
+            <li>Scegli la palette Rosso, Foresta, Arcano o Notte dal login o dall'intestazione: la scelta viene conservata nel browser.</li>
+            <li>Su dispositivi mobili il pannello laterale è richiudibile. L'icona del database segnala le operazioni di caricamento o salvataggio in corso.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Personaggi e avventure</h2>
+          <ul>
+            <li>Crea i tuoi personaggi e consulta il loro riepilogo. Puoi eliminarli; l'ultimo personaggio di un'avventura non può essere eliminato finché esiste l'avventura.</li>
+            <li>Crea un'avventura scegliendo party, modalità di gioco, eventuale modulo PDF e regole opzionali. Il creatore può eliminarla.</li>
+            <li>Unisciti con un tuo personaggio a un'avventura esistente: sono visibili e accessibili per il join solo quelle il cui creatore è online.</li>
+            <li>Nel pannello Partita il creatore può usare la matita per correggere i personaggi del party, compresi PF, stato di morte, caratteristiche, inventario, incantesimi e slot. La scheda è condivisa anche con le altre avventure del personaggio.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Giocare insieme e consultare la cronaca</h2>
+          <ul>
+            <li>Invia le azioni al Dungeon Master AI; per controllare più personaggi propri scrivi una riga per ciascuno, ad esempio <code>Elara: esamino la porta</code>.</li>
+            <li>La cronaca è condivisa e si aggiorna automaticamente per i partecipanti; quando è lunga viene suddivisa in pagine.</li>
+            <li>Nella modalità interattiva il DM chiede i tiri dei giocatori; l'icona del dado apre il simulatore online in un popup. Nella modalità classica i tiri vengono gestiti automaticamente.</li>
+            <li>Il diario dell'avventura permette di aggiungere, consultare ed eliminare annotazioni condivise con il gruppo.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Comandi, inventario e magia</h2>
+          <ul>
+            <li>Il pulsante Comandi apre l'elenco dei comandi web e inserisce quello scelto nella casella di testo. Invia un comando per volta: i risultati si aprono nel pannello inferiore.</li>
+            <li>Per una domanda o una correzione fuori gioco usa <code>/dm</code> o <code>/info</code> seguito dal messaggio, anche su più righe. La risposta è condivisa nella cronaca e non viene consumato un turno.</li>
+            <li>Usa lo zaino o <code>/inventario</code> per consultare l'equipaggiamento; <code>/magia</code> mostra slot, incantesimi preparati e appresi. <code>Nome: /memorizza &lt;incantesimo&gt;</code> prepara o sostituisce l'unico incantesimo preparato dello stesso cerchio; se ce ne sono diversi usa <code>Nome: /memorizza &lt;nuovo&gt; | &lt;preparato&gt;</code>. Gli slot usati richiedono un riposo. Il creatore gestisce gli incantesimi appresi nell'editor del party.</li>
+            <li>Il bottino comune è diviso tra i partecipanti vivi; il resto va al capo spedizione partecipante. Il bonus di un PE per MO è opzionale nelle nuove partite e resta attivo nelle partite precedenti. Per gli acquisti indica personaggio e importo esplicito: il DM deve confermare l'acquisto strutturato. Controlla il risultato nella cronaca e usa la matita del creatore per correggere eventuali errori.</li>
+            <li><code>/lancia &lt;incantesimo&gt;</code> verifica preparazione e slot prima del lancio. <code>/riposo lungo</code> applica una notte al party; <code>/riposo breve</code> gestisce la pausa BECMI. Con riposo 5e usa <code>/regola riposo breve "Nome PG" &lt;dadi vita&gt;</code>.</li>
+            <li>Il DM può segnalare un riposo completato; controlla che il risultato del motore compaia nella cronaca. Se manca, usa il comando esplicito. I riposi non vengono applicati retroattivamente.</li>
+            <li><code>/torcia</code>, <code>/ambiente</code>, <code>/incontri</code> e <code>/modalita</code> gestiscono illuminazione, esplorazione e modalità; <code>/regola</code> mostra i comandi deterministici disponibili.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Morte, esportazioni e dati</h2>
+          <ul>
+            <li>Il Cimitero degli Eroi mostra i personaggi deceduti e l'avventura in cui sono caduti; non possono agire o partecipare a nuove sessioni. Con la regola opzionale dei tiri contro morte, 0 PF non indica automaticamente un decesso.</li>
+            <li>Il DM può decidere un ritorno in vita: il motore lo registra quando riceve un esito strutturato valido. Una correzione manuale è disponibile al creatore tramite la matita.</li>
+            <li>Scarica schede e mappe PDF, manuale dei comandi e cronaca; le schede di più personaggi vengono scaricate in un archivio ZIP.</li>
+            <li>Personaggi, avventure e cronaca sono salvati nel database configurato; il loro contenuto è condiviso secondo l'accesso all'avventura.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Amministrazione</h2>
+          <ul>
+            <li>La pagina Amministrazione è riservata all'amministratore: consente di gestire account e password e configurare la chiave API Gemini.</li>
+            <li>La manutenzione mostra tutte le avventure, anche quelle non visibili ai giocatori, e la data dell'ultimo messaggio; permette di eliminarle singolarmente o tutte insieme previa conferma.</li>
+          </ul>
+        </article>
+      </div>
+      <h2>Regole e automazioni nel dettaglio</h2>
+      <div class="rules-grid">
+        <article class="panel rules-card">
+          <h2>Ambientazione delle regole e personaggi</h2>
+          <ul>
+            <li>Struttura a fasce BECMI: Basic (livelli 1–3), Expert (4–14), Companion (15–25), Master (26+) e Immortal per i personaggi immortali.</li>
+            <li>Nove classi selezionabili: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling, Druido e Paladino. Elfo, Nano e Halfling sono vincolati alla razza omonima; le altre classi sono offerte per Umani. Druido e Paladino sono estensioni del progetto.</li>
+            <li>Sei caratteristiche (Forza, Intelligenza, Saggezza, Destrezza, Costituzione, Carisma), con modificatori da −3 a +3. Creazione con valori predefiniti per classe oppure sei tiri separati di 3d6.</li>
+            <li>Punti ferita iniziali basati sul dado vita e sulla Costituzione; oro iniziale fisso per classe o 3d6 × 10 nella creazione casuale. Equipaggiamento iniziale definito per classe e allineamento Legale, Neutrale o Caotico.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Combattimento, crescita e scheda</h2>
+          <ul>
+            <li>Classe Armatura discendente e THAC0 calcolato per classe/livello; il codice pre-calcola risultati d'attacco di riferimento contro CA 9, 5, 2, 0 e −5.</li>
+            <li>Cinque categorie di Tiri Salvezza: Morte/Veleno, Bacchette, Paralisi, Soffio e Incantesimi, con valori dipendenti da classe e livello.</li>
+            <li>Soglie di avanzamento BECMI per classe; per i mostri neutralizzati il motore usa il GS e i PE dello SRD 5.2.1, per gli obiettivi il premio deciso dal DM. Il registro impedisce di assegnare due volte lo stesso identificativo, ma il DM può omettere o identificare erroneamente un evento. Verifica la cronaca. Il dado vita cresce fino al 9° livello, poi si applica un incremento fisso per classe.</li>
+            <li>Le soglie di livello massimo cambiano per classe; il codice gestisce anche fasce e ranghi Immortali. Senza i tiri contro morte, i personaggi a 0 PF sono considerati deceduti; con l'opzione attiva si usano i comandi deterministici per morte, danni a 0 PF e stabilizzazione.</li>
+            <li>Le opzioni 5e forniscono calcoli separati, non un simulatore completo: modificatori e CD vengono forniti dall'utente, il tiro critico ai danni va indicato manualmente e competenze, azioni e flusso dei turni non sono automatizzati.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Magia e riposo</h2>
+          <ul>
+            <li>Slot giornalieri calcolati per classe e livello; Mago/Elfo usano magia arcana, Chierico/Druido/Paladino magia divina.</li>
+            <li>Il database contiene 36 incantesimi (cerchi 1–3); si possono preparare, lanciare e consumare slot. La tabella degli slot contempla cerchi più alti, ma il catalogo presente è limitato ai primi tre.</li>
+            <li>Il DM può registrare un riposo lungo completato nella narrazione; il motore applica i recuperi e li riporta nella cronaca. In alternativa usa /riposo lungo per il party o /riposo breve.</li>
+            <li>Le regole opzionali di riposo 5e sono semplificate: riposo breve con dadi vita tramite /regola riposo breve; riposo lungo ripristina PF e slot e recupera fino a metà dei dadi vita, entro il livello.</li>
+            <li>Con /riposo lungo BECMI, in un luogo buio è previsto un controllo di imboscata notturna, con probabilità 1 su 1d8; il riposo in un ambiente illuminato è trattato come sicuro. Per un riposo narrato la sicurezza è valutata dal DM.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Esplorazione, luce e incontri</h2>
+          <ul>
+            <li>Un turno di esplorazione dura 10 minuti nei dungeon bui. Una torcia dura 6 turni; la sostituzione automatica da inventario è attiva per impostazione predefinita.</li>
+            <li>La luce ambientale sospende il consumo delle torce. L'ambiente può essere rilevato dalla narrazione del DM oppure impostato manualmente.</li>
+            <li>Nel buio totale il prompt applica una penalità di −4 al tiro per colpire e alla CA. È una regola personalizzata del progetto.</li>
+            <li>Incontri erranti nei dungeon: frequenza rara (ogni 4 turni, 1 su 1d8), normale (ogni 3, 1 su 1d6), frequente (ogni 2, 1 su 1d6), oppure disattivata; è previsto un cooldown.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Dadi e decisioni del Dungeon Master</h2>
+          <ul>
+            <li>Modalità Interattiva: il DM chiede al giocatore il tiro per le prove incerte e attende il risultato reale; dopo un attacco riuscito chiede separatamente il tiro dei danni. Il DM gestisce direttamente i tiri di mostri e pericoli.</li>
+            <li>Modalità Classica: il DM narra le prove mostrando i tiri e i calcoli; è disponibile anche il lancio automatico dei dadi locali.</li>
+            <li>Il progetto include tiri di reazione dei mostri 2d6 (da attacco immediato ad atteggiamento amichevole) e tiri di morale 2d6, richiesti dalle istruzioni al DM.</li>
+            <li>Iniziativa e sorpresa opzionali vengono calcolate solo su richiesta con /regola iniziativa e /regola sorpresa, non a ogni turno. Le abilità del Ladro usano /regola ladro con una soglia fornita dall'utente.</li>
+            <li>Il motore accetta le 15 condizioni standard e l'alias storico <code>impedito</code>, ma non applica i loro effetti né tiene i livelli di esaustione: questi restano al DM AI. Movimento, effetti degli incantesimi e molte procedure restano narrativi e possono variare.</li>
+          </ul>
+        </article>
+        <article class="panel rules-card">
+          <h2>Fonti aperte e idee per estensioni</h2>
+          <ul>
+            <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG — download ufficiali</a>: gioco old-school vicino a BECMI, pubblicato con contenuti sotto CC BY-SA 4.0. Utile come riferimento per esplorazione, incontri, mostri, tesori e procedure da rendere deterministiche. Per riutilizzare materiale, verificare attribuzione e condizioni ShareAlike.</li>
+            <li><a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">Testo della licenza CC BY-SA 4.0</a>: attribuire la fonte, indicare le modifiche e distribuire gli adattamenti alle stesse condizioni.</li>
+            <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1 (SRD 5.2.1)</a>: fonte di meccaniche e della tabella PE per grado di sfida, rilasciate sotto CC BY 4.0. This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.</li>
+            <li>Non vengono riutilizzati contenuti, marchi, loghi o nomi proprietari da fonti non distribuite con una licenza aperta compatibile.</li>
+            <li>In creazione avventura puoi attivare sorpresa/iniziativa Basic Fantasy e abilità percentuali del Ladro: adattamenti homebrew con calcoli deterministici su comando, non risoluzioni automatiche a ogni turno.</li>
+            <li>Prossime estensioni sensate: procedure verificabili per trappole e porte segrete; morale e reazione risolti dal codice; ingombro e turni di guardia.</li>
+          </ul>
+          <p class="muted">Le licenze si applicano ai contenuti e alle versioni indicati dalle rispettive fonti: verificare sempre il testo aggiornato prima di integrare regole, tabelle o testi nel progetto.</p>
+        </article>
+      </div>
+    </div>
+  </main>
+</section>
+
+<dialog id="creditsDialog" aria-labelledby="creditsTitle">
+  <h2 id="creditsTitle">Riferimenti, fonti e licenze</h2>
+  <div class="rules-content">
+    <h3>Motore D&amp;D Scatola Rossa</h3>
+    <ul>
+      <li>Regole storiche BECMI (Dungeons &amp; Dragons Basic/Expert/Companion/Master/Immortals): marchi e opera dei rispettivi titolari; adattamento non affiliato né approvato.</li>
+      <li><a href="https://www.basicfantasy.org/downloads.html" target="_blank" rel="noopener noreferrer">Basic Fantasy RPG</a> — licenza <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.</li>
+      <li><a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener noreferrer">System Reference Document 5.2.1</a> di Wizards of the Coast LLC — licenza <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd.</li>
+    </ul>
+    <h3>Motore Ironsworn</h3>
+    <ul>
+      <li><a href="https://ironswornrpg.com" target="_blank" rel="noopener noreferrer">Ironsworn</a> di Shawn Tomkin — licenza <a href="https://creativecommons.org/licenses/by/4.0" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (come indicato nei dati Datasworn). Ironsworn è un marchio dei suoi titolari; questo progetto non è affiliato né approvato.</li>
+      <li><a href="https://github.com/rsek/datasworn" target="_blank" rel="noopener noreferrer">Datasworn</a> di rsek: dati strutturati delle regole usati dal motore (submodule <code>vendor/datasworn</code>). Codice e schemi sotto licenza MIT; i contenuti dei libri sono CC BY 4.0 o CC BY-NC 4.0 secondo la fonte, indicata nel campo <code>source</code> dei dati. Uso non commerciale.</li>
+    </ul>
+    <h3>Altro</h3>
+    <ul>
+      <li>Il Dungeon Master AI usa i modelli Google Gemini; le sue risposte sono generate e vanno verificate.</li>
+      <li>Le modifiche sono adattamenti e non trascrizioni dei testi originali.</li>
+    </ul>
+  </div>
+  <button id="creditsClose" type="button" class="secondary">Chiudi</button>
+</dialog>
+<script src="/javascript/app.js?v=1" defer></script>
+</body>
+</html>

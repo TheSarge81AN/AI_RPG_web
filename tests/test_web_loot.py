@@ -11,7 +11,7 @@ import json
 import threading
 from urllib.request import Request, urlopen
 from unittest.mock import patch
-import dnd_web as web
+import web_py.web_main as web
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
 for name, gold, xp in [('Thorin', 40, 0), ('Elara', 35, 16), ('Kael', 25, 0)]:

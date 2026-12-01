@@ -1,4 +1,5 @@
-﻿import os
+﻿import re
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,10 +14,10 @@ import os
 import subprocess
 import tempfile
 import threading
-import dnd_web as web
+import web_py.web_main as web
 
 script = """
-window.addEventListener('load', async () => {
+(async () => {
   if (window !== window.top) return;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   try {
@@ -83,10 +84,15 @@ window.addEventListener('load', async () => {
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;
   }
-});
+})();
 """.strip()
-web.PAGE = web.PAGE.replace(' defer></script>', '></script>')
-web.PAGE = web.PAGE.replace(
+from web_py import web_handler
+
+web_handler.PAGE = web_handler.PAGE.replace(
+    ' defer></script>', '></script>'
+)
+
+web_handler.PAGE = web_handler.PAGE.replace(
     '</body>',
     '<script>\n' + script + '\n</script>\n</body>'
 )
@@ -135,6 +141,7 @@ class TestWebResponsive(unittest.TestCase):
 					errors="replace",
 					timeout=90,
 				)
+				
 				self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 

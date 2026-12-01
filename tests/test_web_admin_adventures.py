@@ -11,7 +11,7 @@ import json
 import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-import dnd_web as web
+import web_py.web_main as web
 
 player = web.AUTH_STORE.add_user('player', 'Player-password-123')
 for adventure_id in ('admin-offline', 'admin-no-owner', 'admin-empty'):

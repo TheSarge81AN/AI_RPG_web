@@ -7,8 +7,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-
-from web_auth import PRESENCE_TTL_SECONDS, WebAuthStore
+from web_py.web_auth import PRESENCE_TTL_SECONDS, WebAuthStore
 
 
 SCENARIO = r"""
@@ -18,7 +17,7 @@ import threading
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-import dnd_web as web
+import web_py.web_main as web
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
 player = web.AUTH_STORE.add_user('player', 'Player-password-123')

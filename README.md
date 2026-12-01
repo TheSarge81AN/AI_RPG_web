@@ -75,7 +75,7 @@ Il server apre `http://127.0.0.1:8765`; accedi con l'account amministratore oppu
 python dnd_web.py LA_TUA_CHIAVE_API
 ```
 
-L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. La pagina è servita direttamente da `dnd_web.py` (non usa Flask); l'utente può scegliere tra le palette Rosso, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
+L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. Il launcher `dnd_web.py` avvia il server HTTP della Standard Library tramite `web_py/web_main.py`; `web_py/web_handler.py` serve la pagina `templates/index.html` e gli asset statici (non usa Flask); l'utente può scegliere tra le palette Rosso, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
 
 - login e sessione persistente nel browser; gli account sono creati dall'amministratore;
 - gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e della chiave Gemini;
@@ -113,10 +113,10 @@ L'applicazione delle quote è transazionale e aggiorna direttamente le schede; e
 
 ### Aggiornamenti al JavaScript
 
-`javascript/app.js` è servito con `Cache-Control: no-cache`. Dopo ogni modifica, incrementa la versione nella pagina:
+Il JavaScript è separato in `javascript/app.js`. Dopo ogni modifica, incrementa la versione del riferimento in `templates/index.html` per invalidare la cache del browser:
 
 ```html
-<script src="/javascript/app.js?v=2"></script>
+<script src="/javascript/app.js?v=2" defer></script>
 ```
 
 Così i browser non continuano a usare una versione obsoleta del JavaScript.
@@ -125,7 +125,7 @@ Così i browser non continuano a usare una versione obsoleta del JavaScript.
 
 Il repository include `render.yaml` per creare un Web Service Render con disco persistente (piano Starter a pagamento). Puoi usarlo come Blueprint oppure impostare manualmente:
 
-- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py web_auth.py db_backend.py BECMI IRONSWORN`
+- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py db_backend.py web_py BECMI IRONSWORN`
 - **Start Command:** `python dnd_web.py`
 - **Health Check Path:** `/health`
 - **Environment:** `DB_LOCATION`, `WEB_USERNAME`, `DnD_USER_PASSWORD`, `GEMINI_API_KEY`
@@ -187,19 +187,82 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 ## 📁 Struttura del Repository
 
 ```text
-├── dnd_web.py             # Entry point del sito web multiplayer
-├── javascript/app.js      # JavaScript dell'interfaccia web
-├── IRONSWORN/             # Motore e moduli Ironsworn
-├── BECMI/                 # Motore e dati BECMI
-├── dnd_fork.py            # Motore BECMI condiviso con l'interfaccia web
-├── dnd-fork.py            # Entry point principale CLI
-├── regole_aggiuntive.py   # Regole opzionali per avventura
-├── db_backend.py          # Backend SQLite locale / PostgreSQL remoto
-├── web_auth.py            # Autenticazione, account e appartenenze
-├── tests/                 # Test pytest
-├── PROJECT_CONTEXT.md     # Documentazione architetturale
-└── README.md              # Questo file
+├── dnd_web.py                    # Launcher del server web multiplayer
+├── web_py/
+│   ├── web_main.py               # Core: configurazione, coordinamento, API e avvio server
+│   ├── web_handler.py            # Handler HTTP, endpoint e asset statici
+│   ├── web_utils.py              # JSON, parsing body, pulizia ANSI e cattura console
+│   ├── web_characters.py         # Viste, validazione, personaggi, party e avventure
+│   ├── web_actions.py            # Azioni, comandi slash, riposi, bottino e risposte DM
+│   ├── web_auth.py               # Autenticazione, account e appartenenze
+│   ├── web_sicurezza.py          # Sicurezza e robustezza delle richieste web
+│   └── web_character_creation.py # Funzioni per la creazione flessibile BECMI
+├── templates/
+│   └── index.html                # Template HTML dell'interfaccia web
+├── css/
+│   └── app.css                   # Stili e layout responsive
+├── javascript/
+│   └── app.js                    # Logica JavaScript dell'interfaccia web
+├── IRONSWORN/                    # Motore e moduli Ironsworn
+├── BECMI/                        # Motore e dati BECMI
+├── dnd_fork.py                   # Motore BECMI condiviso con l'interfaccia web
+├── dnd-fork.py                   # Entry point principale CLI
+├── db_backend.py                 # Backend SQLite locale / PostgreSQL remoto
+├── tests/                        # Test pytest
+├── PROJECT_CONTEXT.md            # Documentazione architetturale
+└── README.md                     # Questo file
 ```
+
+### Architettura web e refactoring
+
+Il refactoring in tre fasi separa le responsabilità del frontend e del backend, mantenendo il comando di avvio `python dnd_web.py`.
+
+1. **Fase 1 — Separazione del frontend e dell'handler HTTP:** estrazione dell'HTML in `templates/index.html`, degli stili in `css/app.css` e della classe `WebHandler` in `web_py/web_handler.py`. Il JavaScript resta in `javascript/app.js`.
+2. **Fase 2 — Modularizzazione delle utility e dei personaggi:** estrazione delle funzioni di supporto in `web_py/web_utils.py` e delle viste, della validazione e della costruzione dei dati di personaggi, party e avventure in `web_py/web_characters.py`.
+3. **Fase 3 — Separazione delle azioni:** estrazione delle funzioni operative in `web_py/web_actions.py`, inclusi comandi slash, riposi, bottino, risposta del DM e dispatcher delle azioni.
+
+Il core `web_py/web_main.py` configura le dipendenze condivise di `web_actions` e mantiene gli alias utilizzati dagli altri moduli. La classe `WebHandler` serve il template HTML caricato dal core. Il launcher `dnd_web.py` richiama `web_main.main()`, che costituisce la modalità documentata di avvio.
+
+Per integrare il refactoring in una copia precedente, rispettare la struttura delle directory sopra indicata e conservare database, moduli BECMI/IRONSWORN, asset e `javascript/app.js`. Non sovrascrivere i dati persistenti.
+
+---
+
+## 🧪 Test e verifiche di regressione
+
+Dalla root del repository, con le dipendenze di progetto e `pytest` installati:
+
+```bash
+python -m pytest tests/ -v
+```
+
+Per verificare in modo mirato la selezione del personaggio, il cambio motore BECMI/Ironsworn, la compatibilità dei salvataggi legacy e il layout responsive:
+
+```bash
+python -m pytest tests/test_web_actor_selection.py tests/test_web_engine_switch.py tests/test_web_responsive.py -v
+```
+
+I test browser richiedono un browser Chromium compatibile (ad esempio Google Chrome o Microsoft Edge). I test di integrazione web utilizzano sottoprocessi e directory temporanee per i dati di test.
+
+### Ultima verifica completa — 1 dicembre 2026
+
+Esecuzione locale su Windows, Python 3.15.2 e pytest 9.2.0:
+
+| Esito | Risultato |
+|---|---:|
+| Test superati | 298 |
+| Sottotest superati | 83 |
+| Test falliti | 0 |
+| Warning | 1 |
+| Durata | 96,86 secondi |
+
+```text
+298 passed, 1 warning, 83 subtests passed in 96.86s (0:01:36)
+```
+
+L'unico warning è un `DeprecationWarning` proveniente da `google/genai/types.py:42`, relativo a `_UnionGenericAlias`, previsto per la rimozione in Python 3.17. Non ha causato fallimenti nella suite eseguita.
+
+I test di regressione sono stati adeguati ai namespace introdotti dal refactoring: mock delle azioni in `web_actions`, iniezione HTML degli scenari browser in `web_handler.PAGE` e verifica del codice di uscita dello scenario Python esterno, dopo il controllo interno del risultato DOM. Le asserzioni funzionali JavaScript restano attive.
+
 
 ---
 

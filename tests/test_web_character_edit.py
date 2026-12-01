@@ -14,7 +14,7 @@ import json
 import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-import dnd_web as web
+import web_py.web_main as web
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
 player = web.AUTH_STORE.add_user('player', 'Player-password-123')

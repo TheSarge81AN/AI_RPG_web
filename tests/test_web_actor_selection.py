@@ -14,7 +14,7 @@ import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
-import dnd_web as web
+import web_py.web_main as web
 
 web.AUTH_STORE.configure_admin('tester', 'Password-test-123')
 gemini_calls = []
@@ -91,7 +91,7 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 		adventure_record['modulo_testo'] = ''
 		web.DB.salva_metadati_avventura(adventure_record)
 		authorize_resurrection = True
-		with patch.object(web, 'execute_slash', return_value=(True, 'Esito deterministico')):
+		with patch.object(web.web_actions, 'execute_slash', return_value=(True, 'Esito deterministico')):
 			rule_turn = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /regola prova'})
 		assert rule_turn.get('ok'), rule_turn
 		assert web.DB.carica_tutti_personaggi()['Dorian']['deceduto'] is True
@@ -148,7 +148,7 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 		assert chr(27) not in torch_warning, repr(torch_warning)
 		assert chr(27) not in json.dumps(warning_result), repr(warning_result)
 		assert 'La torcia sta tremolando e sta per spegnersi (1 turno rimasto)!' in json.dumps(warning_result), warning_result
-		with patch.object(web, 'execute_slash', return_value=(True, '\x1b[93mOutput comando\x1b[0m')):
+		with patch.object(web.web_actions, 'execute_slash', return_value=(True, '\x1b[93mOutput comando\x1b[0m')):
 			ansi_result = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /test'})
 		assert ansi_result['output'] == 'Output comando', ansi_result
 		assert chr(27) not in json.dumps(ansi_result), repr(ansi_result)
