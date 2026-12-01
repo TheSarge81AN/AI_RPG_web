@@ -520,8 +520,8 @@ function renderCemetery() {
             <article class="cemetery-card">
                 <h3>${escapeHtml(character.nome)}</h3>
                 <div>${escapeHtml(character.classe)}${character.razza ? ` | ${escapeHtml(character.razza)}` : ''}</div>
-                <div>Livello ${character.livello} | PF ${character.pfattuali}/${character.pfmax}</div>
-                <div>Caduto nell'avventura: ${escapeHtml(character.avventuramorte || 'Avventura non registrata')}</div>
+                <div>Livello ${character.livello} | PF ${character.pf_attuali}/${character.pf_max}</div>
+                <div>Caduto nell'avventura: ${escapeHtml(character.avventura_morte || 'Avventura non registrata')}</div>
                 <div class="muted">Personaggio non più giocabile</div>
                 ${owned.has(character.nome.toLocaleLowerCase()) ? `
                     <button
