@@ -18,6 +18,7 @@ AIUTO = (
     "/scheda — mostra la scheda\n"
     "/mosse — elenca le mosse\n"
     "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
+    "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — subisci danno fisico (Endure Harm)\n"
     "/mossa <nome> [statistica] [+bonus] [brucia] — tira una mossa con tiro azione\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
@@ -98,6 +99,20 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             stato["registro"].append(
                 {"attore": attore, **risultato.per_registrazione()}
             )
+            return _formatta(risultato)
+        if cmd == "danno":
+            if not args or not args[0].isdigit():
+                raise ValueError("Uso: /danno <n> [salute|slancio] [ferito|mutilato|tabella]")
+            scelta_forte, su_zero = "slancio", "ferito"
+            for a in (x.lower() for x in args[1:]):
+                if a in ("salute", "slancio"):
+                    scelta_forte = a
+                elif a in ("ferito", "mutilato", "tabella"):
+                    su_zero = a
+                else:
+                    raise ValueError(f"Opzione sconosciuta: {a}")
+            risultato = mosse.risolvi_endure_harm(pg, int(args[0]), scelta_forte, su_zero, rng)
+            stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
             return _formatta(risultato)
         if cmd == "mossa":
             nome, scelta, bonus, brucia = _parse_mossa(args)

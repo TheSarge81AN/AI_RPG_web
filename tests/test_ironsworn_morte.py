@@ -1,6 +1,7 @@
 """Test della morte esplicita di un personaggio Ironsworn."""
 
 import pytest
+import random
 
 from IRONSWORN import ironsworn_dati as dati
 from IRONSWORN import ironsworn_mosse as mosse
@@ -71,17 +72,6 @@ def test_comando_morte_su_personaggio_gia_morto_solleva_errore():
     with pytest.raises(ValueError, match="già nel cimitero"):
         sessione.esegui_comando(stato, pg["nome"], "/morte")
 
-def test_morte_automatica_quando_la_salute_arriva_a_zero():
-    pg = _personaggio()
-    pg["indicatori"]["health"] = 0
-
-    mosse.risolvi_azione(pg, "face_danger", "iron", 0, False)
-
-    assert pg["morto"] is True
-    assert pg["indicatori"]["health"] == 0
-    assert pg["indicatori"]["spirit"] == 0
-    assert pg["indicatori"]["supply"] == 0
-
 def test_salute_zero_non_uccide_automaticamente():
     pg = _personaggio()
     pg["indicatori"]["health"] = 0
@@ -90,3 +80,16 @@ def test_salute_zero_non_uccide_automaticamente():
 
     assert not pg.get("morto")
     assert "cimitero" not in risultato.testo
+
+def test_endure_harm_riduce_salute():
+    pg = _personaggio()
+    pg["indicatori"]["health"] = 5
+    mosse.risolvi_endure_harm(pg, 2, scelta_forte="slancio", rng=random.Random(1))
+    assert pg["indicatori"]["health"] == 3
+
+
+def test_endure_harm_a_zero_non_uccide():
+    pg = _personaggio()
+    pg["indicatori"]["health"] = 0
+    mosse.risolvi_endure_harm(pg, 2, su_zero="tabella", rng=random.Random(1))
+    assert not pg.get("morto")

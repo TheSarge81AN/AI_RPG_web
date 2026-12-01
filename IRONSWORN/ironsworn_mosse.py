@@ -19,7 +19,6 @@ EFFETTI_AUTOMATICI: dict[str, dict[str, list[tuple[str, int]]]] = {
     "adventure/gather_information": {dadi.COLPO_FORTE: [(SLANCIO, 2)], dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
     "adventure/resupply": {dadi.COLPO_FORTE: [("supply", 2)]},
     "quest/swear_an_iron_vow": {dadi.COLPO_FORTE: [(SLANCIO, 2)], dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
-    "suffer/endure_harm": {dadi.FALLIMENTO: [(SLANCIO, -1)]},
     "suffer/endure_stress": {dadi.FALLIMENTO: [(SLANCIO, -1)]},
 }
 XP_VOTO = {
@@ -91,13 +90,9 @@ def risolvi_azione(
     risultato.testo = dati.pulisci_testo(
         (mossa.get("outcomes") or {}).get(dadi.CHIAVE_DATASWORN[esito.esito], {}).get("text", "")
     )
+    
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
-
-    if not pg.get("morto") and pg["indicatori"]["health"] == 0:
-        morte = muori(pg)
-        risultato.effetti.extend(morte.effetti)
-        risultato.testo = morte.testo
 
     return risultato
 
@@ -172,3 +167,91 @@ def muori(pg: dict) -> RisultatoMossa:
         "Il suo nome resta nel cimitero degli eroi."
     )
     return risultato
+
+TABELLA_CONSEGUENZE = [
+    (10, "mortale", "Il danno è mortale: Face Death."),
+    (20, "morente", "Stai morendo: cura con Heal entro un'ora o due, o Face Death."),
+    (35, "privo_sensi", "Sei privo di sensi. Se sei alla mercé di un nemico spietato, Face Death."),
+    (50, "stordito", "Sei stordito: se compi uno sforzo prima di una pausa, tira di nuovo sulla tabella."),
+    (100, "in_piedi", "Sei malconcio ma ancora in piedi."),
+]
+DEBILITA_DANNO = ("ferito", "mutilato")
+
+
+def tira_conseguenza(rng: Optional[random.Random] = None) -> tuple[int, str, str]:
+    tiro = (rng or random).randint(1, 100)
+    for massimo, codice, testo in TABELLA_CONSEGUENZE:
+        if tiro <= massimo:
+            return tiro, codice, testo
+    raise ValueError("Tiro fuori tabella.")
+
+
+def risolvi_endure_harm(
+    pg: dict, danno: int, scelta_forte: str = "slancio", su_zero: str = "ferito",
+    rng: Optional[random.Random] = None,
+) -> RisultatoMossa:
+    """Endure Harm. scelta_forte: 'slancio' | 'salute'. su_zero: 'ferito' | 'mutilato' | 'tabella'."""
+    if pg.get("morto"):
+        raise ValueError(f"{pg['nome']} è già nel cimitero.")
+    if danno < 1:
+        raise ValueError("Il danno deve essere almeno 1.")
+    if scelta_forte not in ("slancio", "salute"):
+        raise ValueError("scelta_forte: slancio o salute.")
+    if su_zero not in (*DEBILITA_DANNO, "tabella"):
+        raise ValueError("su_zero: ferito, mutilato o tabella.")
+
+    chiave, mossa = dati.trova_mossa("endure_harm")
+    risultato = RisultatoMossa(chiave, mossa["name"])
+    ind = pg["indicatori"]
+
+    perso = min(danno, ind["health"])
+    residuo = danno - perso
+    if perso:
+        risultato.effetti.append(_applica_effetto(pg, "health", -perso))
+    if residuo:
+        risultato.effetti.append(_applica_effetto(pg, SLANCIO, -residuo))
+
+    forza, salute = pg["statistiche"]["iron"], ind["health"]
+    usato, valore = ("iron", forza) if forza >= salute else ("health", salute)
+    esito = dadi.tiro_azione(valore, 0, pg["slancio"], rng)
+    risultato.esito = esito.per_registrazione()
+    risultato.note.append(f"+{usato} ({valore})")
+    risultato.testo = dati.pulisci_testo(
+        (mossa.get("outcomes") or {}).get(dadi.CHIAVE_DATASWORN[esito.esito], {}).get("text", "")
+    )
+
+    if esito.esito == dadi.COLPO_FORTE:
+        if scelta_forte == "salute" and ind["health"] > 0:
+            risultato.effetti.append(_applica_effetto(pg, SLANCIO, -1))
+            risultato.effetti.append(_applica_effetto(pg, "health", +1))
+        else:
+            risultato.effetti.append(_applica_effetto(pg, SLANCIO, +1))
+    elif esito.esito == dadi.FALLIMENTO:
+        risultato.effetti.append(_applica_effetto(pg, SLANCIO, -1))
+        if ind["health"] == 0:
+            _conseguenza_a_zero(pg, risultato, su_zero, rng)
+    return risultato
+
+
+def _conseguenza_a_zero(pg: dict, risultato: RisultatoMossa, scelta: str, rng) -> None:
+    debilita = pg.setdefault("debilita", [])
+    libere = [d for d in DEBILITA_DANNO if d not in debilita]
+    if scelta != "tabella" and libere:
+        scelta_effettiva = scelta if scelta in libere else libere[0]
+        if scelta_effettiva != scelta:
+            risultato.note.append(f"{scelta} era già segnato: segnato {scelta_effettiva}.")
+        debilita.append(scelta_effettiva)
+        risultato.effetti.append(f"Debilità segnata: {scelta_effettiva}")
+        return
+    tiro, codice, testo = tira_conseguenza(rng)
+    risultato.effetti.append(f"Tabella conseguenze (d100 = {tiro}): {testo}")
+    if codice == "mortale":
+        risultato.note.append("Face Death richiesto (usa /morte se il fallimento è confermato).")
+    elif codice == "morente":
+        risultato.note.append("Heal entro un'ora o due, o Face Death.")
+    elif codice == "ferito":
+        risultato.note.append("Segna ferito.")
+    elif codice == "mutilato":
+        risultato.note.append("Segna mutilato.")
+    elif codice == "tabella":
+        risultato.note.append("Segui le istruzioni della tabella conseguenze.")
