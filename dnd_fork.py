@@ -1626,9 +1626,11 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
 
     blocco_bestiario = ""
     if avventura:
-        livelli_party = [eroe.get("livello", 1) for eroe in eroi_party]
-        blocco_bestiario = becmi_bestiario.blocco_prompt(livelli_party)
-
+        livelli_party = [
+            eroe.get("livello", 1) for eroe in eroi_party if not eroe.get("deceduto")
+        ]
+        if livelli_party:
+            blocco_bestiario = becmi_bestiario.blocco_prompt(livelli_party)
 
     return (
         "Agisci come un Dungeon Master esperto di regole fantasy BECMI "

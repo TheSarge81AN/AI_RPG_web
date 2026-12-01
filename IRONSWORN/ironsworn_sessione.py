@@ -232,16 +232,13 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
     raise ValueError(f"Comando sconosciuto: /{cmd}. Usa /help.")
 
 def prompt_dm(stato: dict) -> str:
-    """Istruzioni per il DM AI: la narrazione resta all'IA, i tiri e i numeri al motore."""
-    schede = "\n".join(pgmod.riepilogo(pg) for pg in stato["personaggi"].values()) or "(nessun personaggio)"
+    vivi = [pg for pg in stato["personaggi"].values() if not pg.get("morto")]
+    morti = [pg["nome"] for pg in stato["personaggi"].values() if pg.get("morto")]
+    schede = "\n".join(pgmod.riepilogo(pg) for pg in vivi) or "(nessun personaggio vivo)"
+    cimitero = ", ".join(morti) or "(nessuno)"
     voci = "\n".join(tracce.descrivi(t) for t in stato["tracce"]) or "(nessuna traccia)"
     return (
-        "Sei il narratore di una partita di Ironsworn nelle Terre del Ferro (Ironlands), in italiano. "
-        "Applica la fiction first: descrivi la scena, chiedi al giocatore cosa fa e indica quale mossa "
-        "(es. Face Danger, Gather Information, Strike) si attiva. NON tirare dadi e NON inventare esiti "
-        "meccanici: i tiri, lo slancio, gli indicatori (salute, spirito, scorte) e le tracce sono gestiti "
-        "dal motore con i comandi /mossa, /oracolo, /si, /voto, /segna, /completa. "
-        "Dopo un fallimento descrivi un costo drammatico (Pay the Price), dopo un colpo debole un costo "
-        "e dopo un colpo forte un successo pieno.\n\n"
-        f"PERSONAGGI:\n{schede}\n\nTRACCE:\n{voci}\n"
+        # ... testo esistente ...
+        f"PERSONAGGI VIVI:\n{schede}\n\nPERSONAGGI MORTI (nel cimitero, non possono agire né parlare): {cimitero}\n\n"
+        f"TRACCE:\n{voci}\n"
     )
