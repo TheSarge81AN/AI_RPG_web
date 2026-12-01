@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=4">
+  <link rel="stylesheet" href="/css/app.css?v=6">
   <title>Avventure Fantasy</title>
   
 </head>
@@ -89,26 +89,38 @@
   <div id="inventoryContent"></div>
 </section>
 
-<dialog id="characterDialog">
-  <form method="dialog" style="min-width:min(420px,90vw)">
-    <h2>Nuovo personaggio</h2>
+<dialog id="characterDialog" aria-labelledby="characterDialogTitle">
+  <form id="characterForm">
+    <h2 id="characterDialogTitle">Nuovo personaggio</h2>
     <p class="muted">Modello: <span id="charEngineLabel"></span></p>
-    <label>Nome</label><input id="charName" required maxlength="60">
+    <label for="charName">Nome</label><input id="charName" maxlength="60">
     <div id="dndCharFields">
-      <label>Razza</label><select id="charRace"></select>
-      <label>Classe</label><select id="charClass"></select>
+      <label for="charRace">Razza</label><select id="charRace"></select>
+      <label for="charClass">Classe</label><select id="charClass"></select>
       <p class="muted">Elfo, Nano e Halfling sono classi legate alla rispettiva razza; per Umani sono disponibili le altre classi.</p>
-      <label>Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
-      <label>Livello</label><input id="charLevel" type="number" min="1" value="1">
+      <label for="charAlignment">Allineamento</label><select id="charAlignment"><option>Legale</option><option>Neutrale</option><option>Caotico</option></select>
+      <label for="charLevel">Livello</label><input id="charLevel" type="number" min="1" value="1">
+      <label for="becmiMethod">Caratteristiche</label>
+      <select id="becmiMethod">
+        <option value="standard">Standard, valori di classe</option>
+        <option value="becmi_flessibile_3d6">Flessibile, 3d6 con assegnazione libera</option>
+      </select>
+      <fieldset id="becmiRollFields" class="rules-options" hidden>
+        <legend>Assegnazione dei tiri</legend>
+        <button id="becmiRollButton" class="secondary" type="button">Tira 3d6 per le sei caratteristiche</button>
+        <p id="becmiRollStatus" class="muted" role="status">Usa ciascun risultato una sola volta.</p>
+        <div id="becmiAssignments"></div>
+      </fieldset>
     </div>
     <div id="ironswornCharFields" hidden>
       <label>Origine</label><select id="ironswornCharOrigin"></select>
       <fieldset><legend>Statistiche (assegna 3, 2, 2, 1, 1)</legend><div id="ironswornStats"></div></fieldset>
       <fieldset><legend>Asset iniziali</legend><div id="ironswornAssets"></div></fieldset>
     </div>
-    <div style="display:flex;gap:8px;margin-top:14px">
-      <button value="cancel" class="secondary">Annulla</button>
-      <button value="ok" id="createChar">Crea</button>
+    <p id="characterError" role="alert" hidden></p>
+    <div class="character-form-actions">
+      <button id="cancelChar" type="button" class="secondary">Annulla</button>
+      <button id="createChar" type="submit">Crea</button>
     </div>
   </form>
 </dialog>
@@ -297,7 +309,7 @@
           <ul>
             <li>Struttura a fasce BECMI: Basic (livelli 1–3), Expert (4–14), Companion (15–25), Master (26+) e Immortal per i personaggi immortali.</li>
             <li>Nove classi selezionabili: Guerriero, Chierico, Mago, Ladro, Nano, Elfo, Halfling, Druido e Paladino. Elfo, Nano e Halfling sono vincolati alla razza omonima; le altre classi sono offerte per Umani. Druido e Paladino sono estensioni del progetto.</li>
-            <li>Sei caratteristiche (Forza, Intelligenza, Saggezza, Destrezza, Costituzione, Carisma), con modificatori da −3 a +3. Creazione con valori predefiniti per classe oppure sei tiri separati di 3d6.</li>
+            <li>Sei caratteristiche (Forza, Intelligenza, Saggezza, Destrezza, Costituzione, Carisma), con modificatori da −3 a +3. Nel web puoi usare i valori di classe oppure generare sei tiri da 3d6 e assegnarli liberamente.</li>
             <li>Punti ferita iniziali basati sul dado vita e sulla Costituzione; oro iniziale fisso per classe o 3d6 × 10 nella creazione casuale. Equipaggiamento iniziale definito per classe e allineamento Legale, Neutrale o Caotico.</li>
           </ul>
         </article>
@@ -379,6 +391,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=1" defer></script>
+<script src="/javascript/app.js?v=3" defer></script>
 </body>
 </html>

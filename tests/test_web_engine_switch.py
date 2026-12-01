@@ -61,6 +61,14 @@ script = """
 	check(document.querySelector('.adv.active')?.dataset.id === 'iron-ui', 'selezione Ironsworn');
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
+	const assetSelect = document.querySelector('.ironsworn-asset');
+	const hound = assetSelect.querySelector('option[value="companion/hound"]');
+	const archer = assetSelect.querySelector('option[value="combat_talent/archer"]');
+	check(hound.textContent.startsWith('Hound — Your hound'), 'descrizione del compagno nell’opzione');
+	check(archer.textContent.startsWith('Archer — When you Secure an Advantage'), 'descrizione dell’abilità senza link');
+	assetSelect.value = hound.value;
+	assetSelect.dispatchEvent(new Event('change'));
+	check(assetSelect.nextElementSibling.textContent === 'Your hound is your steadfast companion.', 'descrizione selezionata');
 	document.getElementById('characterDialog').close();
 	document.getElementById('newBtn').click();
 	check(document.getElementById('advEngine').value === 'ironsworn', 'avventura nuova Ironsworn');

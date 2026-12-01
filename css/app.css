@@ -180,6 +180,15 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 dialog { color:var(--ink); background:var(--paper); border:1px solid var(--panel-border); border-radius:16px; box-shadow:0 24px 64px #0005; }
 dialog::backdrop { background:#11182099; backdrop-filter:blur(3px); }
 dialog h2 { color:var(--red); }
+#characterDialog { width:min(460px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; }
+#becmiAssignments { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 12px; }
+#becmiRollFields { min-width:0; }
+#becmiRollButton { max-width:100%; }
+#ironswornCharFields fieldset { min-width:0; }
+.ironsworn-asset { text-overflow:ellipsis; }
+.ironsworn-asset-description { margin:4px 0 12px; overflow-wrap:anywhere; }
+#characterError { color:var(--red); }
+.character-form-actions { display:flex; gap:8px; margin-top:14px; }
 .diary-dialog { width:min(620px,calc(100vw - 24px)); max-height:min(85vh,760px); max-height:min(85dvh,760px); padding:20px; overflow:auto; }
 .diary-dialog h2 { margin:0; }
 .diary-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }

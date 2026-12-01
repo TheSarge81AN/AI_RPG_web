@@ -126,16 +126,25 @@ def ironsworn_party(adventure, IRONSWORN_DB):
 
 
 def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
+    assets = []
+    for key, asset in ironsworn_dati.elenca_asset().items():
+        ability = next((item["text"] for item in asset["abilities"] if item.get("enabled")), "")
+        description = ironsworn_dati.pulisci_testo(ability or asset.get("requirement") or "").strip()
+        first_line = description.partition("\n")[0]
+        sentence, separator, _ = first_line.partition(". ")
+        assets.append({
+            "id": key,
+            "nome": asset["name"],
+            "categoria": asset["category"],
+            "descrizione": sentence + ("." if separator else ""),
+        })
     return {
         "statistiche": [
             {"key": key, "nome": ironsworn_personaggio.NOMI_STAT[key]} for key in ironsworn_dati.STATISTICHE
         ],
         "valori": list(ironsworn_personaggio.ARRAY_STATISTICHE),
         "num_asset": ironsworn_personaggio.NUM_ASSET_INIZIALI,
-        "asset": [
-            {"id": key, "nome": asset["name"], "categoria": asset["category"]}
-            for key, asset in ironsworn_dati.elenca_asset().items()
-        ],
+        "asset": assets,
         "origini": [{"key": k, "nome": v} for k, v in ironsworn_personaggio.ORIGINI.items()],
     }
 

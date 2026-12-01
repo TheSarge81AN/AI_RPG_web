@@ -1,5 +1,7 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
 import web_py.web_main as core
+from character_creation import CARATTERISTICHE
+from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
 
 AMBIENTE_PROMPT = core.AMBIENTE_PROMPT
 AUTH_STORE = core.AUTH_STORE
@@ -634,6 +636,10 @@ class WebHandler(BaseHTTPRequestHandler):
                 json_response(self, 200, {"ok": True, "character": character_name})
                 return
 
+            if path == "/api/character/roll":
+                json_response(self, 200, genera_tiri_becmi_web(self.session_token()))
+                return
+
             if path == "/api/character":
                 name = str(data.get("nome", "")).strip()
                 class_key = str(data.get("classe", "1"))
@@ -657,7 +663,6 @@ class WebHandler(BaseHTTPRequestHandler):
                     json_response(self, 400, {"error": "Il nome del personaggio non può superare 60 caratteri."})
                     return
                 level = max(1, min(level, base["max_liv"]))
-                pf_max = max(1, base["dado_vita"] + game.mod_caratteristica(base["costituzione"]))
                 hero = {
                     "nome": name,
                     "classe": base["classe"],
@@ -666,22 +671,25 @@ class WebHandler(BaseHTTPRequestHandler):
                     "allineamento": alignment,
                     "immortale": False,
                     "deceduto": False,
-                    "forza": base["forza"],
-                    "intelligenza": base["intelligenza"],
-                    "saggezza": base["saggezza"],
-                    "destrezza": base["destrezza"],
-                    "costituzione": base["costituzione"],
-                    "carisma": base["carisma"],
-                    "pf_attuali": pf_max,
-                    "pf_max": pf_max,
-                    "ca": base["ca_base"] - game.mod_caratteristica(base["destrezza"]),
+                    **{caratteristica: base[caratteristica] for caratteristica in CARATTERISTICHE},
                     "equip": list(base["equip"]),
                     "mo": base["mo"],
                     "pe": base["xp"][level - 1],
                 }
+                metodo = data.get("metodo", "standard")
+                if metodo == METODO_FLESSIBILE:
+                    hero = applica_tiri_becmi_web(hero, data, self.session_token())
+                elif metodo != "standard":
+                    raise ValueError("Seleziona un metodo valido per le caratteristiche.")
+                pf_max = max(1, base["dado_vita"] + game.mod_caratteristica(hero["costituzione"]))
+                hero.update(
+                    pf_attuali=pf_max,
+                    pf_max=pf_max,
+                    ca=base["ca_base"] - game.mod_caratteristica(hero["destrezza"]),
+                )
                 game.sincronizza_statistiche_becmi(hero)
                 with LOCK:
-                    if name in safe_characters():
+                    if any(existing.casefold() == name.casefold() for existing in safe_characters()):
                         json_response(self, 409, {"error": "Esiste già un personaggio con questo nome."})
                         return
                     DB.salva_personaggio(hero)

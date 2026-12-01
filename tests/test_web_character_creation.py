@@ -6,10 +6,32 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from web_py.web_character_creation import (
+    applica_tiri_becmi_web,
     crea_personaggio_web,
     genera_tiri_becmi_web,
     valida_assegnazione_web,
 )
+
+
+def test_assegnazione_tiri_autenticati_con_risultati_uguali(monkeypatch):
+    tiri = [15, 13, 13, 10, 9, 8]
+    monkeypatch.setattr("character_creation.genera_tiri_becmi", lambda: tiri)
+    risultato = genera_tiri_becmi_web("sessione-uno")
+    assegnazione = dict(zip(risultato["caratteristiche"], [13, 9, 8, 15, 13, 10]))
+    payload = {**risultato, "assegnazione": assegnazione}
+
+    personaggio = applica_tiri_becmi_web({"nome": "Elara"}, payload, "sessione-uno")
+    assert personaggio["nome"] == "Elara"
+    assert {caratteristica: personaggio[caratteristica] for caratteristica in assegnazione} == assegnazione
+
+    with pytest.raises(ValueError, match="Tiri non validi"):
+        applica_tiri_becmi_web({}, payload, "sessione-due")
+    with pytest.raises(ValueError, match="Tiri non validi"):
+        applica_tiri_becmi_web({}, {**payload, "tiri": [18, *tiri[1:]]}, "sessione-uno")
+    with pytest.raises(ValueError, match="non corrisponde a un tiro disponibile"):
+        applica_tiri_becmi_web(
+            {}, {**payload, "assegnazione": {**assegnazione, "carisma": 13}}, "sessione-uno"
+        )
 
 
 def test_genera_tiri_becmi_web():

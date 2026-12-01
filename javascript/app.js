@@ -594,10 +594,26 @@ function renderIronsworn() {
     const groups = {};
     options.asset.forEach(a => { (groups[a.categoria] = groups[a.categoria] || []).push(a); });
     const html = Object.entries(groups).map(([cat, items]) =>
-      `<optgroup label="${escapeHtml(cat)}">` + items.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.nome)}</option>`).join('') + '</optgroup>'
+      `<optgroup label="${escapeHtml(cat)}">` + items.map(asset => {
+        const label = asset.descrizione ? `${asset.nome} — ${asset.descrizione}` : asset.nome;
+        return `<option value="${escapeHtml(asset.id)}">${escapeHtml(label)}</option>`;
+      }).join('') + '</optgroup>'
     ).join('');
-    assets.innerHTML = Array.from({length: options.num_asset}, () => `<select class="ironsworn-asset">${html}</select>`).join('');
-    [...assets.querySelectorAll('select')].forEach((select, i) => { select.selectedIndex = i; });
+    const descriptions = new Map(options.asset.map(asset => [asset.id, asset.descrizione]));
+    assets.innerHTML = Array.from({length: options.num_asset}, (_, index) =>
+      `<select class="ironsworn-asset" aria-label="Asset iniziale ${index + 1}">${html}</select>` +
+      '<p class="muted ironsworn-asset-description"></p>'
+    ).join('');
+    [...assets.querySelectorAll('select')].forEach((select, index) => {
+      select.selectedIndex = index;
+      const description = select.nextElementSibling;
+      const updateDescription = () => {
+        description.textContent = descriptions.get(select.value) || '';
+        description.hidden = !description.textContent;
+      };
+      select.addEventListener('change', updateDescription);
+      updateDescription();
+    });
   }
 }
 
@@ -605,6 +621,7 @@ function updateCharEngineFields() {
   const ironsworn = engineMode === 'ironsworn';
   document.getElementById('charEngineLabel').textContent = ironsworn ? 'Ironsworn' : 'BECMI';
   document.getElementById('dndCharFields').hidden = ironsworn;
+  document.getElementById('charLevel').disabled = ironsworn;
   document.getElementById('ironswornCharFields').hidden = !ironsworn;
 }
 
@@ -1361,14 +1378,96 @@ async function saveDiaryNote() {
   }
 }
 
+const characterDialog = document.getElementById('characterDialog');
+const createCharButton = document.getElementById('createChar');
+const cancelCharButton = document.getElementById('cancelChar');
+const characterError = document.getElementById('characterError');
+const becmiMethod = document.getElementById('becmiMethod');
+const becmiRollFields = document.getElementById('becmiRollFields');
+const becmiRollButton = document.getElementById('becmiRollButton');
+const becmiRollStatus = document.getElementById('becmiRollStatus');
+const becmiAssignments = document.getElementById('becmiAssignments');
+let becmiRoll = null;
+let characterSaving = false;
+
+function showCharacterError(message = '') {
+  characterError.textContent = message;
+  characterError.hidden = !message;
+}
+
+function updateBecmiAssignments() {
+  const selects = [...becmiAssignments.querySelectorAll('select')];
+  const used = new Set(selects.map(select => select.value).filter(Boolean));
+  for (const select of selects) {
+    for (const option of select.options) {
+      option.disabled = option.value !== select.value && used.has(option.value);
+    }
+  }
+  createCharButton.disabled = characterSaving || (
+    engineMode === 'dnd' && becmiMethod.value !== 'standard' &&
+    (!becmiRoll?.tiri || used.size !== becmiRoll.tiri.length)
+  );
+}
+
+becmiMethod.onchange = () => {
+  becmiRollFields.hidden = becmiMethod.value === 'standard';
+  showCharacterError();
+  updateBecmiAssignments();
+};
+becmiAssignments.onchange = updateBecmiAssignments;
+becmiRollButton.onclick = async () => {
+  const pending = {};
+  becmiRoll = pending;
+  becmiRollButton.disabled = true;
+  showCharacterError();
+  becmiRollStatus.textContent = 'Tiri in corso…';
+  try {
+    const roll = await api('/api/character/roll', {}, false);
+    if (becmiRoll !== pending || !characterDialog.open) return;
+    becmiRoll = roll;
+    becmiRollStatus.textContent = `Tiri ottenuti: ${roll.tiri.join(', ')}. Usa ciascun risultato una sola volta.`;
+    const options = roll.tiri.map((value, index) => `<option value="${index}">${value} (tiro ${index + 1})</option>`).join('');
+    becmiAssignments.innerHTML = roll.caratteristiche.map(attribute => `
+      <div>
+        <label for="becmi-${escapeHtml(attribute)}">${escapeHtml(attribute[0].toUpperCase() + attribute.slice(1))}</label>
+        <select id="becmi-${escapeHtml(attribute)}" data-attribute="${escapeHtml(attribute)}">
+          <option value="">Scegli un tiro</option>${options}
+        </select>
+      </div>
+    `).join('');
+    if (!becmiRollFields.hidden) becmiAssignments.querySelector('select')?.focus();
+    updateBecmiAssignments();
+  } catch (error) {
+    if (becmiRoll !== pending || !characterDialog.open) return;
+    becmiRoll = null;
+    becmiRollButton.disabled = false;
+    becmiRollStatus.textContent = 'Usa ciascun risultato una sola volta.';
+    showCharacterError(error.message);
+  }
+};
+
 function openCharacterDialog() {
   updateCharEngineFields();
-  document.getElementById('characterDialog').showModal();
+  becmiRoll = null;
+  becmiMethod.value = 'standard';
+  becmiRollButton.disabled = false;
+  becmiRollStatus.textContent = 'Usa ciascun risultato una sola volta.';
+  becmiAssignments.replaceChildren();
+  becmiMethod.onchange();
+  characterDialog.showModal();
 }
 document.getElementById('newCharBtn').onclick = openCharacterDialog;
-document.getElementById('createChar').onclick = async (event) => {
+cancelCharButton.onclick = () => characterDialog.close();
+characterDialog.addEventListener('cancel', event => {
+  if (characterSaving) event.preventDefault();
+});
+document.getElementById('characterForm').onsubmit = async (event) => {
   event.preventDefault();
-  const dialog = document.getElementById('characterDialog');
+  if (createCharButton.disabled) return;
+  characterSaving = true;
+  cancelCharButton.disabled = true;
+  updateBecmiAssignments();
+  showCharacterError();
   try {
     if (engineMode === 'ironsworn') {
       const statistiche = {};
@@ -1380,18 +1479,33 @@ document.getElementById('createChar').onclick = async (event) => {
         asset: [...document.querySelectorAll('.ironsworn-asset')].map(select => select.value)
       });
     } else {
-      await api('/api/character',{
+      const payload = {
         nome:document.getElementById('charName').value,
         classe:document.getElementById('charClass').value,
         razza:document.getElementById('charRace').value,
         allineamento:document.getElementById('charAlignment').value,
-        livello:parseInt(document.getElementById('charLevel').value || '1')
-      });
+        livello:parseInt(document.getElementById('charLevel').value || '1'),
+        metodo:becmiMethod.value
+      };
+      if (payload.metodo !== 'standard') {
+        payload.tiri = becmiRoll.tiri;
+        payload.firma = becmiRoll.firma;
+        payload.assegnazione = Object.fromEntries([...becmiAssignments.querySelectorAll('select')].map(select =>
+          [select.dataset.attribute, becmiRoll.tiri[Number(select.value)]]
+        ));
+      }
+      await api('/api/character', payload);
     }
-    dialog.close();
+    characterDialog.close();
     document.getElementById('charName').value = '';
     await refresh(true);
-  } catch(e) { alert(e.message); }
+  } catch (error) {
+    showCharacterError(error.message);
+  } finally {
+    characterSaving = false;
+    cancelCharButton.disabled = false;
+    updateBecmiAssignments();
+  }
 };
 
 document.getElementById('newBtn').onclick = () => {

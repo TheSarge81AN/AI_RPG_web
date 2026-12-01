@@ -39,7 +39,7 @@ da `dnd_fork.py`, senza modificare direttamente i due entry point.
 Queste funzioni sono pronte per essere collegate agli endpoint di `dnd_web.py`
 quando sarà disponibile la versione integrale del file.
 
-Il DM AI dovrà restituire un JSON con questa forma:
+## Pulsante scegli personaggio
 
 Il pulsante **Scegli personaggio** non deve essere disattivato durante
 l'avventura, perché nuovi PG possono unirsi alla sessione.

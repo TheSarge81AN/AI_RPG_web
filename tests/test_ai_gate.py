@@ -55,7 +55,7 @@ def test_scena_con_override():
         ("meccanica_sconosciuta", False),
         ("", False),
     ],
-    )
+)
 def test_meccaniche_non_disponibili_nella_scena_base(tipo, atteso):
     assert abilita_meccanica(tipo, nuova_scena()) is atteso
 
@@ -156,8 +156,6 @@ def test_filtra_meccaniche_normalizza_tipo():
     assert len(valide) == 1
     assert rifiutate == []
 
-    assert len(valide) == 1
-    assert rifiutate == []
 
 def test_contesto_dadi_vuoto_nella_scena_base():
     dadi = {
