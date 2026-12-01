@@ -149,3 +149,21 @@ def elenca_mosse_testo() -> str:
     for chiave, mossa in dati.elenca_mosse().items():
         righe.append(f"{chiave} — {mossa['name']} ({mossa['roll_type']})")
     return "\n".join(righe)
+
+def muori(pg: dict) -> RisultatoMossa:
+    """Segna il personaggio come morto e lo manda nel cimitero."""
+    if pg.get("morto"):
+        raise ValueError(f"{pg['nome']} è già nel cimitero.")
+
+    pg["morto"] = True
+    pg["salute"] = 0
+    pg["spirito"] = 0
+    pg["scorte"] = 0
+
+    risultato = RisultatoMossa("character/death", "Morte")
+    risultato.effetti.append(f"{pg['nome']} è morto e ora è nel cimitero.")
+    risultato.testo = (
+        "La storia di questo personaggio si conclude qui. "
+        "Il suo nome resta nel cimitero degli eroi."
+    )
+    return risultato

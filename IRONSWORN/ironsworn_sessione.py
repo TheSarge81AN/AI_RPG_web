@@ -17,6 +17,7 @@ AIUTO = (
     "Comandi Ironsworn:\n"
     "/scheda — mostra la scheda\n"
     "/mosse — elenca le mosse\n"
+    "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
     "/mossa <nome> [statistica] [+bonus] [brucia] — tira una mossa con tiro azione\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
@@ -92,6 +93,12 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             return pgmod.riepilogo(pg)
         if cmd == "mosse":
             return mosse.elenca_mosse_testo()
+        if cmd == "morte":
+            risultato = mosse.muori(pg)
+            stato["registro"].append(
+                {"attore": attore, **risultato.per_registrazione()}
+            )
+            return _formatta(risultato)
         if cmd == "mossa":
             nome, scelta, bonus, brucia = _parse_mossa(args)
             pending = stato.get("tiro_in_sospeso", {}).get(attore)
@@ -208,7 +215,6 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
     except KeyError as e:
         raise ValueError(str(e.args[0])) from e
     raise ValueError(f"Comando sconosciuto: /{cmd}. Usa /help.")
-
 
 def prompt_dm(stato: dict) -> str:
     """Istruzioni per il DM AI: la narrazione resta all'IA, i tiri e i numeri al motore."""
