@@ -1,6 +1,5 @@
 ﻿import unittest
-
-import web_sicurezza
+from web_py import web_sicurezza
 
 
 class TestWebSicurezza(unittest.TestCase):

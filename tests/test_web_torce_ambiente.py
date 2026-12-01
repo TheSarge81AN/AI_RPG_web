@@ -13,7 +13,7 @@ import json
 import threading
 from urllib.request import Request, urlopen
 from unittest.mock import patch
-import dnd_web as web
+import web_py.web_main as web
 
 with open('javascript/app.js', encoding='utf-8') as app_js_file:
     APP_JS = app_js_file.read()

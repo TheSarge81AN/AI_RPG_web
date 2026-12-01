@@ -1,0 +1,563 @@
+import getpass
+import json
+import os
+import re
+import shlex
+import shutil
+import sqlite3
+import sys
+import tempfile
+import threading
+import uuid
+import webbrowser
+import zipfile
+from contextlib import ExitStack
+from datetime import datetime
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote as url_quote, urlsplit
+
+import db_backend
+import dnd_fork as game
+from IRONSWORN import ironsworn_db
+from IRONSWORN import ironsworn_avventura
+from IRONSWORN import ironsworn_dati
+from IRONSWORN import ironsworn_fork
+from IRONSWORN import ironsworn_personaggio
+from BECMI import regole_aggiuntive
+from BECMI import regole_sessione
+from BECMI import ricompense_web
+from web_py import web_sicurezza
+from web_py import web_auth
+from web_py import web_utils
+from web_py import web_characters
+from web_py import web_actions
+
+strip_ansi_codes = web_utils.strip_ansi_codes
+json_response = web_utils.json_response
+body_json = web_utils.body_json
+capture_console = web_utils.capture_console
+EDITABLE_CHARACTER_FIELDS = web_characters.EDITABLE_CHARACTER_FIELDS
+
+# Wrapper con firmeza API interna invariata: web_handler continua a chiamare core.
+def character_view(character):
+    return web_characters.character_view(character, game)
+
+def editable_character_view(hero):
+    return web_characters.editable_character_view(hero)
+
+def validate_character_edit(hero, changes, adventure):
+    return web_characters.validate_character_edit(hero, changes, adventure, game, regole_sessione)
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
+IS_RENDER = bool(os.environ.get("RENDER") or os.environ.get("RENDER_SERVICE_ID"))
+DB_LOCATION = os.environ.get("DB_LOCATION", "local").strip()
+DATABASE_IS_REMOTE = DB_LOCATION.casefold() != "local"
+if DATABASE_IS_REMOTE and not db_backend.is_remote(DB_LOCATION):
+    raise ValueError("DB_LOCATION deve essere 'local' oppure una connection string PostgreSQL (postgres:// o postgresql://).")
+DATA_DIR_ENV = os.environ.get("DND_DATA_DIR", "").strip()
+if IS_RENDER and not DATABASE_IS_REMOTE and not DATA_DIR_ENV:
+    raise RuntimeError("DND_DATA_DIR non configurata. Su Render impostala sul mount path del disco persistente (/var/data).")
+DATA_DIR = os.path.abspath(DATA_DIR_ENV or ROOT)
+os.makedirs(DATA_DIR, exist_ok=True)
+
+
+def migrate_persistent_data(filename, sqlite_database=False):
+    source_path = os.path.join(ROOT, filename)
+    target_path = os.path.join(DATA_DIR, filename)
+    if os.path.abspath(source_path) == os.path.abspath(target_path) or os.path.exists(target_path) or not os.path.isfile(source_path):
+        return
+    if sqlite_database:
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(prefix=".migration-", suffix=".db", dir=DATA_DIR, delete=False) as temporary_file:
+                temporary_path = temporary_file.name
+            source = sqlite3.connect(source_path)
+            target = sqlite3.connect(temporary_path)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+                source.close()
+            os.replace(temporary_path, target_path)
+        except Exception:
+            if temporary_path and os.path.exists(temporary_path):
+                os.remove(temporary_path)
+            raise
+    else:
+        shutil.copy2(source_path, target_path)
+
+
+DB_FILENAME = os.path.basename(game.DB_FILE)
+KEY_FILENAME = os.path.basename(game.KEY_FILE)
+migrate_persistent_data("utenti_web.json")
+migrate_persistent_data(KEY_FILENAME)
+if DATABASE_IS_REMOTE:
+    game.DB_FILE = DB_LOCATION
+    game.KEY_FILE = os.path.join(DATA_DIR, KEY_FILENAME)
+else:
+    migrate_persistent_data(DB_FILENAME, sqlite_database=True)
+    game.DB_FILE = os.path.join(DATA_DIR, DB_FILENAME)
+    game.KEY_FILE = os.path.join(DATA_DIR, KEY_FILENAME)
+HOST = os.environ.get("HOST", "0.0.0.0" if IS_RENDER else "127.0.0.1")
+PORT = int(os.environ.get("PORT", "8765"))
+WEB_USERNAME = os.environ.get("WEB_USERNAME", "")
+WEB_PASSWORD = os.environ.get("DnD_USER_PASSWORD", "")
+USERS_FILE = os.path.join(DATA_DIR, "utenti_web.json")
+DB = game.DnDDatabase(game.DB_FILE)
+IRONSWORN_DB = ironsworn_db.IronswornDatabase(DB.conn)
+AUTH_STORE = web_auth.WebAuthStore(game.DB_FILE, USERS_FILE, WEB_USERNAME, WEB_PASSWORD)
+LOCK = threading.Lock()
+ADVENTURE_LOCKS_LOCK = threading.Lock()
+ADVENTURE_LOCKS = {}
+RAZZE_PERSONAGGIO = ("Umano", "Elfo", "Nano", "Halfling")
+RAZZA_PER_CLASSE_BECMI = {"2": "Elfo", "3": "Nano", "7": "Halfling"}
+game.migra_json_in_sqlite(DB)
+
+
+def api_key_active():
+    key = getattr(game, "API_KEY_ATTIVA", "")
+    if key:
+        return key
+    return game.carica_api_key_salvata() or os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+def api_key_status():
+    saved_key = game.carica_api_key_salvata()
+    environment_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    active_key = api_key_active()
+    if active_key and active_key == saved_key:
+        source = "file"
+    elif active_key and active_key == environment_key:
+        source = "variabile d'ambiente"
+    elif active_key:
+        source = "argomento o pannello admin"
+    else:
+        source = "non configurata"
+    masked = f"{active_key[:4]}…{active_key[-4:]}" if len(active_key) > 8 else "****" if active_key else ""
+    return {"configured": bool(active_key), "source": source, "masked": masked}
+
+
+def scanned_module_path(adventure):
+    path = adventure.get('modulo_pdf', '')
+    if not adventure.get('modulo_testo') and path and os.path.isabs(path):
+        if not os.path.isfile(path):
+            raise FileNotFoundError("Il modulo PDF scansionato non è più disponibile sul server.")
+        return path
+    return None
+
+def adventure_lock_for(adventure_id):
+    with ADVENTURE_LOCKS_LOCK:
+        return ADVENTURE_LOCKS.setdefault(adventure_id, threading.Lock())
+
+
+
+
+def safe_adventures():
+    return DB.carica_tutte_avventure()
+
+
+def safe_characters():
+    return DB.carica_tutti_personaggi()
+
+
+
+
+EDITABLE_CHARACTER_FIELDS = (
+    "livello", "allineamento", "forza", "intelligenza", "saggezza", "destrezza",
+    "costituzione", "carisma", "pf_attuali", "pf_max", "ca", "mo", "pe",
+    "deceduto", "equip", "incantesimi_appresi", "incantesimi_memorizzati", "slot_usati",
+)
+
+
+def ironsworn_character_view(pg):
+    return web_characters.ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati)
+
+
+def adventure_engine(adventure):
+    return web_characters.adventure_engine(adventure)
+
+
+def ironsworn_party(adventure):
+    return web_characters.ironsworn_party(adventure, IRONSWORN_DB)
+
+
+def ironsworn_options():
+    return web_characters.ironsworn_options(ironsworn_personaggio, ironsworn_dati)
+
+
+
+
+
+
+def adventure_view(adventure, user):
+    return web_characters.adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati)
+
+
+def get_party(adventure, characters):
+    return web_characters.get_party(adventure, characters, game, DB)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def ironsworn_narrate(adventure, party, key, text, desc):
+    """Registra il messaggio del giocatore e fa narrare la risposta al DM AI."""
+    adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
+    with LOCK:
+        DB.aggiungi_messaggio(adventure["id"], "user", text)
+    response = game.chiama_gemini(
+        adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party),
+        pdf_path=scanned_module_path(adventure), desc_attesa=desc,
+    )
+    adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+    with LOCK:
+        DB.aggiungi_messaggio(adventure["id"], "model", response)
+        DB.salva_metadati_avventura(adventure)
+
+
+def perform_ironsworn_action(adventure, action, user):
+    adventure_id = adventure["id"]
+    if not AUTH_STORE.is_member(user["id"], adventure_id):
+        return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+
+    party = ironsworn_party(adventure)
+    names = [pg["nome"] for pg in party]
+    owned = {pg["nome"] for pg in party if IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
+    alive_owned = {name for name in owned if not next(pg for pg in party if pg["nome"] == name).get("morto")}
+    cemetery_error = {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+    not_yours_error = {"error": "Puoi agire solo con un tuo personaggio vivo presente nel party."}
+
+    command = ironsworn_avventura.tipo_comando(action)
+    action = web_sicurezza.pulisci_azione_utente(action)
+    if command in ironsworn_avventura.COMANDI_DM:
+        question = action.strip()[len(command) + 1:].strip()
+        if not question:
+            return 400, {"error": "Scrivi una domanda dopo /dm o /info."}
+        key = api_key_active()
+        if not key:
+            return 400, {"error": "Chiave Gemini non configurata."}
+        ironsworn_narrate(
+            adventure, party, key,
+            f"[Domanda fuori gioco - {user['username']}] {question}\n(Rispondi direttamente, senza far avanzare la scena.)",
+            "sta rispondendo alla domanda",
+        )
+        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
+
+    actor = AUTH_STORE.member_character(user["id"], adventure_id)
+    requested, action = ironsworn_avventura.separa_attore(action, names)
+    if requested:
+        actor = requested
+    actor = next((name for name in names if actor and name.casefold() == actor.casefold()), None)
+
+    if actor is None or actor not in alive_owned:
+        if requested:
+            return 403, cemetery_error if actor in owned else not_yours_error
+        actor = next((name for name in names if name in alive_owned), None)
+        if actor is None:
+            return 403, cemetery_error if owned else not_yours_error
+    AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
+
+    command = ironsworn_avventura.tipo_comando(action)
+    narrative = command is None or command in ironsworn_avventura.COMANDI_NARRATIVI
+    key = api_key_active() if narrative else None
+    if narrative and not key:
+        return 400, {"error": "Chiave Gemini non configurata."}
+    if command is None:
+        ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", "sta valutando la scena")
+        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
+
+    output = ironsworn_avventura.esegui(adventure, party, actor, action)
+    with LOCK:
+        for pg in party:
+            IRONSWORN_DB.salva(pg)
+        DB.salva_metadati_avventura(adventure)
+    if narrative:
+        try:
+            ironsworn_narrate(
+                adventure, party, key,
+                f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}",
+                "sta narrando l'esito",
+            )
+        except Exception:
+            pass
+    return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure, user)}
+
+
+def create_ironsworn_adventure(user, data):
+    names = []
+    for raw in data.get("party") or []:
+        name = str(raw).strip()
+        if name and name.casefold() not in {n.casefold() for n in names}:
+            names.append(name)
+    if not names:
+        return 400, {"error": "Seleziona almeno un personaggio."}
+    party = []
+    for name in names:
+        pg = IRONSWORN_DB.carica(name)
+        if pg is None or IRONSWORN_DB.proprietario(name) != user["id"]:
+            return 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi Ironsworn."}
+        if pg.get("morto"):
+            return 403, {"error": "Un personaggio nel cimitero non può partecipare a una nuova avventura."}
+        party.append(pg)
+    key = api_key_active()
+    if not key:
+        return 400, {"error": "Chiave Gemini non configurata."}
+
+    module_name = str(data.get("modulo", "")).strip()
+    from_oracle = module_name == ironsworn_avventura.INIZIO_ORACOLO
+    if from_oracle:
+        module_name = ""
+    module_pdf = module_text = ""
+    if module_name:
+        module_path = os.path.join(ironsworn_fork.CARTELLE_MODULI[ironsworn_fork.MOTORE_IRONSWORN], os.path.basename(module_name))
+        if os.path.isfile(module_path):
+            module_pdf = os.path.basename(module_path)
+            module_text, b64 = game.prepara_contenuto_modulo(module_path)
+            if not module_text and b64:
+                module_pdf = os.path.abspath(module_path)
+            elif not module_text:
+                raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
+    title = str(data.get("titolo", "")).strip()
+    if not title:
+        title = (
+            os.path.splitext(os.path.basename(module_name))[0].replace("_", " ").replace("-", " ")
+            if module_name else (ironsworn_avventura.TITOLO_ORACOLO if from_oracle
+                                 else ironsworn_avventura.SCENARIO_PREDEFINITO[0])
+        )
+    adventure = {
+        "id": "adv_" + uuid.uuid4().hex[:12],
+        "titolo": title,
+        "eroe": party[0]["nome"],
+        "party": [pg["nome"] for pg in party],
+        "data": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "storia": [],
+        "note": "",
+        "modulo_pdf": module_pdf,
+        "modulo_testo": module_text,
+        "stato_dungeon": {
+            "motore": ironsworn_fork.MOTORE_IRONSWORN,
+            "modalita_gioco": "interattiva",
+            "regole_aggiuntive": [],
+        },
+    }
+    ironsworn_avventura.stato_avventura(adventure)
+    if from_oracle:
+        prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
+    else:
+        prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
+    adventure["storia"] = []
+    with LOCK:
+        DB.salva_metadati_avventura(adventure)
+        AUTH_STORE.add_member(user["id"], adventure["id"])
+        AUTH_STORE.set_member_character(user["id"], adventure["id"], party[0]["nome"])
+        AUTH_STORE.add_adventure_owner(user["id"], adventure["id"])
+    try:
+        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale")
+    except Exception:
+        with LOCK:
+            DB.elimina_avventura(adventure["id"])
+            AUTH_STORE.remove_adventure(adventure["id"])
+        raise
+    return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
+
+
+
+
+
+# Configurazione delle dipendenze condivise per web_actions.
+web_actions.configure(
+    ROOT=ROOT, game=game, regole_sessione=regole_sessione, DB=DB, LOCK=LOCK,
+    capture_console=capture_console, AUTH_STORE=AUTH_STORE,
+    adventure_lock_for=adventure_lock_for, safe_adventures=safe_adventures,
+    safe_characters=safe_characters, api_key_active=api_key_active,
+    scanned_module_path=scanned_module_path, adventure_engine=adventure_engine,
+    adventure_view=adventure_view, get_party=get_party,
+    perform_ironsworn_action=perform_ironsworn_action, ironsworn_fork=ironsworn_fork,
+    ricompense_web=ricompense_web,
+)
+
+# Alias mantenuti per compatibilità con web_handler e altri chiamanti del core.
+REST_MARKER = web_actions.REST_MARKER
+REST_PROMPT = web_actions.REST_PROMPT
+AMBIENTE_PROMPT = web_actions.AMBIENTE_PROMPT
+LOOT_MARKER = web_actions.LOOT_MARKER
+PAGAMENTO_ESPRESSO = web_actions.PAGAMENTO_ESPRESSO
+LOOT_PROMPT = web_actions.LOOT_PROMPT
+action_actor_override = web_actions.action_actor_override
+parse_party_action_lines = web_actions.parse_party_action_lines
+is_unverified_spell_cast = web_actions.is_unverified_spell_cast
+resolve_web_spell_cast = web_actions.resolve_web_spell_cast
+web_export_kind = web_actions.web_export_kind
+create_web_export = web_actions.create_web_export
+applica_riposo_lungo_web = web_actions.applica_riposo_lungo_web
+applica_riposo_narrato = web_actions.applica_riposo_narrato
+execute_slash = web_actions.execute_slash
+aggiorna_ambiente_web = web_actions.aggiorna_ambiente_web
+applica_bottino_dm = web_actions.applica_bottino_dm
+applica_risposta_dm = web_actions.applica_risposta_dm
+perform_action = web_actions.perform_action
+
+def build_api_state(user):
+    with LOCK:
+        adventures = safe_adventures()
+        characters = safe_characters()
+    owned_names = AUTH_STORE.character_names(user["id"])
+    owned_name_keys = {name.casefold() for name in owned_names}
+    online_adventures = AUTH_STORE.online_adventure_ids()
+    visible_character_keys = set(owned_name_keys)
+    for adventure in adventures.values():
+        if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                and adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"])):
+            visible_character_keys.update(
+                name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
+            )
+    visible_characters = [
+        {**character, "owned_by_current_user": name.casefold() in owned_name_keys}
+        for name, character in characters.items()
+        if name.casefold() in visible_character_keys
+    ]
+    key = api_key_active()
+    adventure_data = []
+    for adventure in adventures.values():
+        if adventure["id"] not in online_adventures:
+            continue
+        view = adventure_view(adventure, user)
+        view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
+        view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
+        view["members"] = AUTH_STORE.member_names(adventure["id"])
+        adventure_data.append(view)
+    cemetery = []
+    for name, character in characters.items():
+        if name.casefold() not in owned_name_keys or not character.get("deceduto"):
+            continue
+        view = character_view(character)
+        if not view["avventura_morte"]:
+            party_adventures = [
+                adventure["titolo"] for adventure in adventures.values()
+                if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                and any(name.casefold() == character["nome"].casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+            ]
+            view["avventura_morte"] = party_adventures[-1] if party_adventures else "Avventura non registrata"
+        cemetery.append(view)
+
+    return {
+        "user": user,
+        "adventures": adventure_data,
+        "characters": [
+            {**character_view(character), "owned_by_current_user": character["owned_by_current_user"]}
+            for character in visible_characters
+        ],
+        "owned_characters": [
+            character_view(character) for name, character in characters.items()
+            if name.casefold() in owned_name_keys
+        ],
+        "my_characters": [character_view(character) for name, character in characters.items()
+                          if name.casefold() in owned_name_keys and not character.get("deceduto") and character["pf_attuali"] > 0],
+        "cemetery": cemetery,
+        "ironsworn_cemetery": [
+            ironsworn_character_view(pg)
+            for pg in IRONSWORN_DB.elenca(user["id"])
+            if pg.get("morto")
+        ],
+        "ironsworn": {
+            "characters": [
+                ironsworn_character_view(pg)
+                for pg in IRONSWORN_DB.elenca(user["id"])
+                if not pg.get("morto")
+            ],
+            "options": ironsworn_options(),
+        },
+        "classes": [
+            {
+                "key": k,
+                "nome": v["classe"],
+                "livello_max": v["max_liv"],
+                "razza": RAZZA_PER_CLASSE_BECMI.get(k, "Umano"),
+            }
+            for k, v in game.CLASSI_BASE.items()
+        ],
+        "races": RAZZE_PERSONAGGIO,
+        "modules": game.elenca_moduli_pdf(),
+        "modules_by_engine": {
+            engine: ironsworn_fork.elenca_moduli(engine) for engine in ironsworn_fork.MOTORI
+        },
+        "additional_rules": regole_aggiuntive.CatalogoRegoleAggiuntive.per_interfaccia(),
+        "key_set": bool(key),
+        "db": "PostgreSQL remoto" if DATABASE_IS_REMOTE else game.DB_FILE,
+    }
+
+PAGE_FILE = os.path.join(ROOT, "templates", "index.html")
+with open(PAGE_FILE, "r", encoding="utf-8") as page_file:
+    PAGE = page_file.read()
+
+from web_py.web_handler import WebHandler
+
+
+def main():
+    global PORT, WEB_USERNAME, WEB_PASSWORD
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("--"):
+        game.API_KEY_ATTIVA = sys.argv[1].strip()
+    else:
+        game.API_KEY_ATTIVA = api_key_active()
+
+    if bool(WEB_USERNAME) != bool(WEB_PASSWORD):
+        raise RuntimeError("WEB_USERNAME e DnD_USER_PASSWORD devono essere impostate entrambe.")
+    if not WEB_USERNAME:
+        if IS_RENDER:
+            raise RuntimeError("Configura WEB_USERNAME e DnD_USER_PASSWORD nelle variabili d'ambiente Render.")
+        WEB_USERNAME = input("Nome utente amministratore: ").strip()
+        WEB_PASSWORD = getpass.getpass("Password amministratore: ")
+    AUTH_STORE.configure_admin(WEB_USERNAME, WEB_PASSWORD)
+
+    server = ThreadingHTTPServer((HOST, PORT), WebHandler)
+    url = f"http://{HOST}:{PORT}"
+    print(f"Avventure Fantasy web: {url}")
+    print("Premi Ctrl+C per fermare il server.")
+    if not IS_RENDER:
+        try:
+            webbrowser.open(url)
+        except Exception:
+            pass
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        DB.chiudi()
+
+
+if __name__ == "__main__":
+    main()

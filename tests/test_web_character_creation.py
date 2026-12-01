@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from web_character_creation import (
+from web_py.web_character_creation import (
     crea_personaggio_web,
     genera_tiri_becmi_web,
     valida_assegnazione_web,

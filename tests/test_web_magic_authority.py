@@ -13,7 +13,7 @@ import json
 import threading
 from urllib.request import Request, urlopen
 from unittest.mock import patch
-import dnd_web as web
+import web_py.web_main as web
 
 web.AUTH_STORE.configure_admin('tester', 'Password-test-123')
 gemini_calls = []

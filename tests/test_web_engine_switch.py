@@ -1,4 +1,5 @@
-﻿import os
+﻿import re
+import os
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ import os
 import subprocess
 import tempfile
 import threading
-import dnd_web as web
+import web_py.web_main as web
 from IRONSWORN import ironsworn_personaggio as pgmod
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
@@ -34,7 +35,7 @@ web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
 
 script = """
-window.addEventListener('load', async () => {
+(async () => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   try {
 	await new Promise(resolve => setTimeout(resolve, 300));
@@ -77,10 +78,15 @@ window.addEventListener('load', async () => {
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;
   }
-});
+})();
 """.strip()
-web.PAGE = web.PAGE.replace(' defer></script>', '></script>')
-web.PAGE = web.PAGE.replace(
+from web_py import web_handler
+
+web_handler.PAGE = web_handler.PAGE.replace(
+    ' defer></script>', '></script>'
+)
+
+web_handler.PAGE = web_handler.PAGE.replace(
     '</body>',
     '<script>\n' + script + '\n</script>\n</body>'
 )
@@ -150,6 +156,7 @@ class TestWebEngineSwitch(unittest.TestCase):
 				errors="replace",
 				timeout=90,
 			)
+
 		self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
