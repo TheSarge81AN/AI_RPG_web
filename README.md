@@ -111,6 +111,16 @@ Il registro `ricompense_avventura` conserva gli eventi previsti e quelli effetti
 
 L'applicazione delle quote è transazionale e aggiorna direttamente le schede; eliminare una partita cancella il suo registro, non i PE, le monete e gli oggetti già acquisiti dai personaggi. Il registro e l'assegnazione automatica delle ricompense descritti qui sono disponibili sul web; la CLI mantiene il proprio flusso narrativo precedente. Per gli acquisti con importo esplicito il DM deve segnalare l'acquisto strutturato: il motore verifica personaggio, importo e fondi, sottrae le monete e registra l'oggetto senza attribuire PE. Se le indicazioni sono assenti o contraddittorie, segnala la verifica necessaria.
 
+### Aggiornamenti al JavaScript
+
+`javascript/app.js` è servito con `Cache-Control: no-cache`. Dopo ogni modifica, incrementa la versione nella pagina:
+
+```html
+<script src="/javascript/app.js?v=2"></script>
+```
+
+Così i browser non continuano a usare una versione obsoleta del JavaScript.
+
 ### Pubblicazione su Render
 
 Il repository include `render.yaml` per creare un Web Service Render con disco persistente (piano Starter a pagamento). Puoi usarlo come Blueprint oppure impostare manualmente:
@@ -177,24 +187,17 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 ## 📁 Struttura del Repository
 
 ```text
-├── dnd-fork.py            # Entry point principale CLI
-├── dnd_fork.py            # Motore condiviso con l'interfaccia web
 ├── dnd_web.py             # Entry point del sito web multiplayer
-├── motore_regole.py       # Calcoli deterministici per regole 5e e Basic Fantasy
-├── regole_aggiuntive.py   # Catalogo e istruzioni delle regole opzionali per avventura
-├── regole_sessione.py     # Collegamento condiviso motore/catalogo e comandi di sessione
+├── javascript/app.js      # JavaScript dell'interfaccia web
+├── IRONSWORN/             # Motore e moduli Ironsworn
+├── BECMI/                 # Motore e dati BECMI
+├── dnd_fork.py            # Motore BECMI condiviso con l'interfaccia web
+├── dnd-fork.py            # Entry point principale CLI
+├── regole_aggiuntive.py   # Regole opzionali per avventura
 ├── db_backend.py          # Backend SQLite locale / PostgreSQL remoto
 ├── web_auth.py            # Autenticazione, account e appartenenze
-├── utenti_web.json        # Account locali (generato dall'admin, ignorato da Git)
-├── db_manager.py          # Modulo per la gestione del database SQLite
-├── manuale_comandi_dnd.pdf# Manuale comandi pronto per la stampa
-├── avventure_dnd.json     # Dati iniziali delle avventure predefinite
-├── personaggi_dnd.json    # Dati iniziali degli eroi pregenerati
-├── suoni/                 # Effetti sonori chiptune a 8-bit (.wav)
-├── cronache/              # Cartella di output per le cronache esportate (.md)
-├── mappe/                 # Cartella di output per le mappe A4 in PDF
-├── schede/                # Cartella di output per le schede PG A4 in PDF
-├── PROJECT_CONTEXT.md     # Documentazione architetturale dettagliata
+├── tests/                 # Test pytest
+├── PROJECT_CONTEXT.md     # Documentazione architetturale
 └── README.md              # Questo file
 ```
 

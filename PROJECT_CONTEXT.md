@@ -133,28 +133,37 @@ La pagina web `Regole applicate` distingue i calcoli automatici implementati in 
 ## Struttura repository
 
 ```text
-dnd-fork.py                 Entry point principale CLI
-dnd_fork.py                 Alias esatto del punto d'ingresso CLI
-dnd.py / dnd-v9_1_5.py      Copia storica della versione precedente
 dnd_web.py                  Entry point dell'interfaccia web e deploy Render
+javascript/app.js           JavaScript dell'interfaccia web, servito da /javascript/app.js
+IRONSWORN/                  Motore e moduli Ironsworn
+BECMI/                      Motore e dati BECMI
+dnd_fork.py                 Motore BECMI condiviso con l'interfaccia web
+dnd-fork.py                 Entry point CLI BECMI
 regole_aggiuntive.py        Catalogo e istruzioni delle regole opzionali
 db_backend.py               Adattatore SQLite locale / PostgreSQL remoto
-web_auth.py                 Account JSON/DB, sessioni e partecipazione web
-utenti_web.json              Account giocatori runtime locale (ignorato da Git)
-db_manager.py               Database demo indipendente non usato dal gioco
-avventure_dnd.json          Seed/migrazione avventure legacy
-personaggi_dnd.json         Seed/migrazione personaggi legacy
-salvataggio_dnd.json        Snapshot legacy
-manuale_comandi_dnd.pdf     Manuale generato
-moduli_pdf/                 Moduli PDF importabili
-cronache/                   Cronache Markdown generate
-mappe/                      Mappe A4 PDF generate
-schede/                     Schede A4 PDF generate
-suoni/                      Effetti WAV
+web_auth.py                 Account, sessioni e partecipazione web
+tests/                      Test pytest dell'applicazione web e dei motori
 PROJECT_CONTEXT.md          Questo documento
 README.md                   Installazione e guida utente
-.gitignore                  Credenziali, DB e output ignorati
 ```
+
+### Separazione dei motori
+
+- **BECMI** usa `dnd_fork.py`, `BECMI/` e il prompt `costruisci_system_prompt()`.
+- **Ironsworn** usa i moduli in `IRONSWORN/` e il prompt `ironsworn_avventura.prompt_sistema()`.
+- `dnd_fork.py` non deve importare moduli Ironsworn né generare prompt Ironsworn.
+- Le avventure Ironsworn conservano tracce e registro in `stato_dungeon["ironsworn"]`.
+- Il bestiario BECMI è in `BECMI/dati/bestiario_srd521.json`; non duplicare il file in `dati/`.
+
+### Cache del JavaScript
+
+`javascript/app.js` è servito con `Cache-Control: no-cache`. Dopo ogni modifica al file, incrementa la versione nella pagina:
+
+```html
+<script src="/javascript/app.js?v=2"></script>
+```
+
+Questo evita che i browser continuino a eseguire JavaScript obsoleto contro API aggiornate.
 
 ## File principali da modificare
 
