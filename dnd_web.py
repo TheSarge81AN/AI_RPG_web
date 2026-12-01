@@ -16,7 +16,7 @@ from contextlib import ExitStack, redirect_stdout
 from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote as url_quote, urlsplit
 
 import db_backend
 import dnd_fork as game
@@ -377,9 +377,12 @@ def parse_party_action_lines(action, party_names):
     if len(lines) < 2:
         return None
 
-    parsed = [action_actor_override(line, party_names) for line in lines]
-    if any(item is None for item in parsed):
-        return []
+    parsed = []
+    for line in lines:
+        item = action_actor_override(line, party_names)
+        if item is None:
+            return []
+        parsed.append(item)
     return parsed
 
 
@@ -553,10 +556,14 @@ def applica_riposo_narrato(response, adventure, party, consentito=True):
     names = [name.strip() for name in match.group(1).split(",")] if match else []
     by_name = {hero["nome"].casefold(): hero for hero in party}
     keys = [name.casefold() for name in names]
-    valid = (consentito and len(markers) == 1 and match and 1 <= int(match.group(2)) <= 30
-             and all(key in by_name and not by_name[key].get("deceduto") for key in keys)
-             and len(keys) == len(set(keys)))
-    if not valid:
+    if (
+        not consentito
+        or len(markers) != 1
+        or match is None
+        or not 1 <= int(match.group(2)) <= 30
+        or not all(key in by_name and not by_name[key].get("deceduto") for key in keys)
+        or len(keys) != len(set(keys))
+    ):
         return response + "\n\n[Il riposo non è stato applicato: esito del DM non valido o ambiguo. Usa /riposo lungo se necessario.]"
     heroes = [by_name[key] for key in keys]
     report = applica_riposo_lungo_web(adventure, heroes, int(match.group(2)))
@@ -793,17 +800,26 @@ def applica_bottino_dm(response, party, adventure, allow_treasure=True, player_a
     if payment_matches or purchases:
         match = re.fullmatch(r"\[ESITO DM:\s*ACQUISTO\|([^|\]\r\n]{1,60})\|(\d{1,9})\|([^|\]\r\n]{1,200})\]", purchases[0].group(), re.IGNORECASE) if len(purchases) == 1 else None
         hero = next((h for h in party if h['nome'].casefold() == actor_name.casefold()), None)
-        valid = (allow_treasure and len(payment_matches) == 1 and match and not treasure and not objects
-                 and hero and not hero.get('deceduto') and match.group(1).strip().casefold() == actor_name.casefold()
-                 and int(match.group(2)) == int(payment_matches[0].group(1)) and int(match.group(2)) > 0
-                 and bool(match.group(3).strip()) and hero['mo'] >= int(match.group(2)))
-        if valid:
+        if match is None or hero is None or not hero:
+            report.append("Pagamento non registrato: acquisto non confermato, indicazioni ambigue o fondi insufficienti. Verifica e usa la matita del creatore.")
+        elif (
+            not allow_treasure
+            or len(payment_matches) != 1
+            or treasure
+            or objects
+            or hero.get('deceduto')
+            or match.group(1).strip().casefold() != actor_name.casefold()
+            or int(match.group(2)) != int(payment_matches[0].group(1))
+            or int(match.group(2)) <= 0
+            or not match.group(3).strip()
+            or hero['mo'] < int(match.group(2))
+        ):
+            report.append("Pagamento non registrato: acquisto non confermato, indicazioni ambigue o fondi insufficienti. Verifica e usa la matita del creatore.")
+        else:
             price, item = int(match.group(2)), match.group(3).strip()
             hero['mo'] -= price
             hero.setdefault('equip', []).append(item)
             report.append(f"{hero['nome']}: -{price} MO; aggiunto {item} all'inventario. Nessun PE per il pagamento.")
-        else:
-            report.append("Pagamento non registrato: acquisto non confermato, indicazioni ambigue o fondi insufficienti. Verifica e usa la matita del creatore.")
         treasure = []
         objects = []
     if treasure:
@@ -844,9 +860,9 @@ def applica_bottino_dm(response, party, adventure, allow_treasure=True, player_a
         hero.setdefault('equip', []).append(item)
         report.append(f"{hero['nome']}: aggiunto {item} all'inventario.")
     if markers or payment_matches:
-        for hero in party:
-            pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
-            response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['mo']}{m.group(2)}{hero['pe']}", response, flags=re.IGNORECASE)
+        for party_hero in party:
+            pattern = rf"(\[\s*{re.escape(party_hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
+            response = re.sub(pattern, lambda m: f"{m.group(1)}{party_hero['mo']}{m.group(2)}{party_hero['pe']}", response, flags=re.IGNORECASE)
     if report:
         response += "\n\n[Bottino - risultato del motore]\n" + "\n".join(report)
     return response
@@ -1078,11 +1094,10 @@ def perform_action(adventure_id, action, user):
             if not adventure:
                 return 404, {"error": "Avventura non trovata."}
             is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
-            if not is_ironsworn:
-                characters = safe_characters()
-                party = get_party(adventure, characters)
         if is_ironsworn:
             return perform_ironsworn_action(adventure, action, user)
+        with LOCK:
+            party = get_party(adventure, safe_characters())
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
         direct_dm = re.match(r"^/(?:dm|info)(?=\s|$)", action, re.IGNORECASE)
@@ -1134,8 +1149,8 @@ def perform_action(adventure_id, action, user):
         party_actions = parse_party_action_lines(action, party_names)
         if party_actions == []:
             return 400, {"error": "Ogni riga deve iniziare con il nome di un personaggio del party, seguito dalla sua azione. Per una domanda diretta usa /dm seguito dal messaggio."}
-        multi_actor_actions = party_actions is not None
-        if multi_actor_actions:
+        if party_actions is not None:
+            multi_actor_actions = True
             for requested_actor, actor_action in party_actions:
                 if requested_actor.casefold() not in owned_names:
                     return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
@@ -1146,6 +1161,7 @@ def perform_action(adventure_id, action, user):
                     return 403, {"error": f"{requested_actor} non è cosciente e non può agire."}
             action = "\n".join(f"[{name}] {actor_action}" for name, actor_action in party_actions)
         else:
+            multi_actor_actions = False
             actor_override = action_actor_override(action, party_names)
             if actor_override:
                 requested_actor, action = actor_override
@@ -1316,6 +1332,96 @@ def perform_action(adventure_id, action, user):
         return 200, result
 
 
+def build_api_state(user):
+    with LOCK:
+        adventures = safe_adventures()
+        characters = safe_characters()
+    owned_names = AUTH_STORE.character_names(user["id"])
+    owned_name_keys = {name.casefold() for name in owned_names}
+    online_adventures = AUTH_STORE.online_adventure_ids()
+    visible_character_keys = set(owned_name_keys)
+    for adventure in adventures.values():
+        if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                and adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"])):
+            visible_character_keys.update(
+                name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
+            )
+    visible_characters = [
+        {**character, "owned_by_current_user": name.casefold() in owned_name_keys}
+        for name, character in characters.items()
+        if name.casefold() in visible_character_keys
+    ]
+    key = api_key_active()
+    adventure_data = []
+    for adventure in adventures.values():
+        if adventure["id"] not in online_adventures:
+            continue
+        view = adventure_view(adventure, user)
+        view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
+        view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
+        view["members"] = AUTH_STORE.member_names(adventure["id"])
+        adventure_data.append(view)
+    cemetery = []
+    for name, character in characters.items():
+        if name.casefold() not in owned_name_keys or not character.get("deceduto"):
+            continue
+        view = character_view(character)
+        if not view["avventura_morte"]:
+            party_adventures = [
+                adventure["titolo"] for adventure in adventures.values()
+                if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+                and any(name.casefold() == character["nome"].casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
+            ]
+            view["avventura_morte"] = party_adventures[-1] if party_adventures else "Avventura non registrata"
+        cemetery.append(view)
+
+    return {
+        "user": user,
+        "adventures": adventure_data,
+        "characters": [
+            {**character_view(character), "owned_by_current_user": character["owned_by_current_user"]}
+            for character in visible_characters
+        ],
+        "owned_characters": [
+            character_view(character) for name, character in characters.items()
+            if name.casefold() in owned_name_keys
+        ],
+        "my_characters": [character_view(character) for name, character in characters.items()
+                          if name.casefold() in owned_name_keys and not character.get("deceduto") and character["pf_attuali"] > 0],
+        "cemetery": cemetery,
+        "ironsworn_cemetery": [
+            ironsworn_character_view(pg)
+            for pg in IRONSWORN_DB.elenca(user["id"])
+            if pg.get("morto")
+        ],
+        "ironsworn": {
+            "characters": [
+                ironsworn_character_view(pg)
+                for pg in IRONSWORN_DB.elenca(user["id"])
+                if not pg.get("morto")
+            ],
+            "options": ironsworn_options(),
+        },
+        "classes": [
+            {
+                "key": k,
+                "nome": v["classe"],
+                "livello_max": v["max_liv"],
+                "razza": RAZZA_PER_CLASSE_BECMI.get(k, "Umano"),
+            }
+            for k, v in game.CLASSI_BASE.items()
+        ],
+        "races": RAZZE_PERSONAGGIO,
+        "modules": game.elenca_moduli_pdf(),
+        "modules_by_engine": {
+            engine: ironsworn_fork.elenca_moduli(engine) for engine in ironsworn_fork.MOTORI
+        },
+        "additional_rules": regole_aggiuntive.CatalogoRegoleAggiuntive.per_interfaccia(),
+        "key_set": bool(key),
+        "db": "PostgreSQL remoto" if DATABASE_IS_REMOTE else game.DB_FILE,
+    }
+
+
 class WebHandler(BaseHTTPRequestHandler):
     server_version = "DndScatolaRossa/1.0"
 
@@ -1423,97 +1529,68 @@ class WebHandler(BaseHTTPRequestHandler):
         if user is None:
             return
         if path == "/api/state":
-            with LOCK:
-                adventures = safe_adventures()
-                characters = safe_characters()
-            owned_names = AUTH_STORE.character_names(user["id"])
-            owned_name_keys = {name.casefold() for name in owned_names}
-            online_adventures = AUTH_STORE.online_adventure_ids()
-            visible_character_keys = set(owned_name_keys)
-            for adventure in adventures.values():
-                if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
-                        and adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"])):
-                    visible_character_keys.update(
-                        name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
-                    )
-            visible_characters = [
-                {**character, "owned_by_current_user": name.casefold() in owned_name_keys}
-                for name, character in characters.items()
-                if name.casefold() in visible_character_keys
-            ]
-            key = api_key_active()
-            adventure_data = []
-            for adventure in adventures.values():
-                if adventure["id"] not in online_adventures:
-                    continue
-                view = adventure_view(adventure, user)
-                view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
-                view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
-                view["members"] = AUTH_STORE.member_names(adventure["id"])
-                adventure_data.append(view)
-            cemetery = []
-            for name, character in characters.items():
-                if name.casefold() not in owned_name_keys or not character.get("deceduto"):
-                    continue
-                view = character_view(character)
-                if not view["avventura_morte"]:
-                    party_adventures = [
-                        adventure["titolo"] for adventure in adventures.values()
-                        if adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
-                        and any(name.casefold() == character["nome"].casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")]))
-                    ]
-                    view["avventura_morte"] = party_adventures[-1] if party_adventures else "Avventura non registrata"
-                cemetery.append(view)
-
-            ironsworn_cemetery = [
-                ironsworn_character_view(pg)
-                for pg in IRONSWORN_DB.elenca(user["id"])
-                if pg.get("morto")
-            ]
-
-            json_response(self, 200, {
-                "user": user,
-                "adventures": adventure_data,
-                "characters": [
-                    {**character_view(character), "owned_by_current_user": character["owned_by_current_user"]}
-                    for character in visible_characters
-                ],
-                "owned_characters": [
-                    character_view(character) for name, character in characters.items()
-                    if name.casefold() in owned_name_keys
-                ],
-                "my_characters": [character_view(character) for name, character in characters.items()
-                                  if name.casefold() in owned_name_keys and not character.get("deceduto") and character["pf_attuali"] > 0],
-                "cemetery": cemetery,
-                "ironsworn_cemetery": ironsworn_cemetery,
-                "ironsworn": {
-                    "characters": [
-                        ironsworn_character_view(pg)
-                        for pg in IRONSWORN_DB.elenca(user["id"])
-                        if not pg.get("morto")
-                    ],
-                    "options": ironsworn_options(),
-                },
-                "classes": [
-                    {
-                        "key": k,
-                        "nome": v["classe"],
-                        "livello_max": v["max_liv"],
-                        "razza": RAZZA_PER_CLASSE_BECMI.get(k, "Umano"),
-                    }
-                    for k, v in game.CLASSI_BASE.items()
-                ],
-                "races": RAZZE_PERSONAGGIO,
-                "modules": game.elenca_moduli_pdf(),
-                "modules_by_engine": {
-                    engine: ironsworn_fork.elenca_moduli(engine) for engine in ironsworn_fork.MOTORI
-                },
-                "additional_rules": regole_aggiuntive.CatalogoRegoleAggiuntive.per_interfaccia(),
-                "key_set": bool(key),
-                "db": "PostgreSQL remoto" if DATABASE_IS_REMOTE else game.DB_FILE,
-            })
+            json_response(self, 200, build_api_state(user))
             return
         json_response(self, 404, {"error": "Endpoint non trovato"})
+
+    def handle_admin_post(self, path, data):
+        if not self.require_admin():
+            return
+        if path == "/api/admin/users":
+            operation = str(data.get("operation", ""))
+            username = str(data.get("username", "")).strip()
+            if operation == "create":
+                AUTH_STORE.add_user(username, data.get("password"))
+            elif operation == "update":
+                AUTH_STORE.update_password(username, data.get("password"))
+            elif operation == "delete":
+                AUTH_STORE.delete_user(username)
+            else:
+                json_response(self, 400, {"error": "Operazione utenti non valida."})
+                return
+            json_response(self, 200, {"ok": True, "users": AUTH_STORE.list_users()})
+            return
+        if path == "/api/admin/delete-adventure":
+            adventure_id = str(data.get("adventure_id", "")).strip()
+            if not adventure_id:
+                json_response(self, 400, {"error": "Seleziona un'avventura."})
+                return
+            with adventure_lock_for(adventure_id):
+                with LOCK:
+                    if not DB.conn.execute("SELECT 1 FROM avventure WHERE id = ?", (adventure_id,)).fetchone():
+                        json_response(self, 404, {"error": "Avventura non trovata."})
+                        return
+                    DB.elimina_avventura(adventure_id)
+                    AUTH_STORE.remove_adventure(adventure_id)
+            json_response(self, 200, {"ok": True})
+            return
+        if path == "/api/admin/cleanup-adventures":
+            adventure_ids = list(safe_adventures())
+            for adventure_id in adventure_ids:
+                with adventure_lock_for(adventure_id):
+                    with LOCK:
+                        DB.elimina_avventura(adventure_id)
+                        AUTH_STORE.remove_adventure(adventure_id)
+            json_response(self, 200, {"ok": True, "deleted": len(adventure_ids)})
+            return
+        if path == "/api/admin/api-key":
+            api_key = str(data.get("api_key", "")).strip()
+            if len(api_key) > 2048:
+                json_response(self, 400, {"error": "La chiave API supera la lunghezza consentita."})
+                return
+            if api_key:
+                if not game.salva_api_key(api_key):
+                    json_response(self, 500, {"error": "Impossibile salvare la chiave API sul server."})
+                    return
+                game.API_KEY_ATTIVA = api_key
+            else:
+                if os.path.exists(game.KEY_FILE) and not game.elimina_api_key_salvata():
+                    json_response(self, 500, {"error": "Impossibile rimuovere la chiave API salvata."})
+                    return
+                game.API_KEY_ATTIVA = os.environ.get("GEMINI_API_KEY", "").strip()
+            json_response(self, 200, {"ok": True, "api_key": api_key_status()})
+            return
+        json_response(self, 404, {"error": "Endpoint amministrazione non trovato."})
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -1544,63 +1621,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
 
             if path.startswith("/api/admin/"):
-                if not self.require_admin():
-                    return
-                if path == "/api/admin/users":
-                    operation = str(data.get("operation", ""))
-                    username = str(data.get("username", "")).strip()
-                    if operation == "create":
-                        AUTH_STORE.add_user(username, data.get("password"))
-                    elif operation == "update":
-                        AUTH_STORE.update_password(username, data.get("password"))
-                    elif operation == "delete":
-                        AUTH_STORE.delete_user(username)
-                    else:
-                        json_response(self, 400, {"error": "Operazione utenti non valida."})
-                        return
-                    json_response(self, 200, {"ok": True, "users": AUTH_STORE.list_users()})
-                    return
-                if path == "/api/admin/delete-adventure":
-                    adventure_id = str(data.get("adventure_id", "")).strip()
-                    if not adventure_id:
-                        json_response(self, 400, {"error": "Seleziona un'avventura."})
-                        return
-                    with adventure_lock_for(adventure_id):
-                        with LOCK:
-                            if not DB.conn.execute("SELECT 1 FROM avventure WHERE id = ?", (adventure_id,)).fetchone():
-                                json_response(self, 404, {"error": "Avventura non trovata."})
-                                return
-                            DB.elimina_avventura(adventure_id)
-                            AUTH_STORE.remove_adventure(adventure_id)
-                    json_response(self, 200, {"ok": True})
-                    return
-                if path == "/api/admin/cleanup-adventures":
-                    adventure_ids = list(safe_adventures())
-                    for adventure_id in adventure_ids:
-                        with adventure_lock_for(adventure_id):
-                            with LOCK:
-                                DB.elimina_avventura(adventure_id)
-                                AUTH_STORE.remove_adventure(adventure_id)
-                    json_response(self, 200, {"ok": True, "deleted": len(adventure_ids)})
-                    return
-                if path == "/api/admin/api-key":
-                    api_key = str(data.get("api_key", "")).strip()
-                    if len(api_key) > 2048:
-                        json_response(self, 400, {"error": "La chiave API supera la lunghezza consentita."})
-                        return
-                    if api_key:
-                        if not game.salva_api_key(api_key):
-                            json_response(self, 500, {"error": "Impossibile salvare la chiave API sul server."})
-                            return
-                        game.API_KEY_ATTIVA = api_key
-                    else:
-                        if os.path.exists(game.KEY_FILE) and not game.elimina_api_key_salvata():
-                            json_response(self, 500, {"error": "Impossibile rimuovere la chiave API salvata."})
-                            return
-                        game.API_KEY_ATTIVA = os.environ.get("GEMINI_API_KEY", "").strip()
-                    json_response(self, 200, {"ok": True, "api_key": api_key_status()})
-                    return
-                json_response(self, 404, {"error": "Endpoint amministrazione non trovato."})
+                self.handle_admin_post(path, data)
                 return
 
             user = self.require_auth()
@@ -1631,7 +1652,7 @@ class WebHandler(BaseHTTPRequestHandler):
                     self.send_response(200)
                     self.send_header("Content-Type", content_type)
                     self.send_header("Content-Length", str(len(content)))
-                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(filename)}")
+                    self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{url_quote(filename)}")
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.end_headers()
@@ -1748,7 +1769,10 @@ class WebHandler(BaseHTTPRequestHandler):
                             return
                         names = adventure.get("party") or [adventure.get("eroe", "")]
                         canonical = next((item for item in names if item.casefold() == name.casefold()), None)
-                        hero = safe_characters().get(canonical) if canonical else None
+                        if canonical is None:
+                            json_response(self, 404, {"error": "Personaggio non presente nel party."})
+                            return
+                        hero = safe_characters().get(canonical)
                         if hero is None:
                             json_response(self, 404, {"error": "Personaggio non presente nel party."})
                             return
@@ -1764,6 +1788,8 @@ class WebHandler(BaseHTTPRequestHandler):
                                 json_response(self, 409, {"error": "La scheda è cambiata nel frattempo. Chiudi e riaprila prima di salvare."})
                                 return
                             changes = data.get("changes")
+                            if not isinstance(changes, dict):
+                                raise ValueError("Seleziona almeno un campo modificabile valido.")
                             updated = validate_character_edit(hero, changes, adventure)
                             DB.salva_personaggio(updated, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(adventure))
                             if any(field in changes for field in ("pf_attuali", "deceduto")):
@@ -1772,7 +1798,7 @@ class WebHandler(BaseHTTPRequestHandler):
                                     rules = related.setdefault("stato_dungeon", {}).setdefault("stato_regole_deterministiche", {})
                                     rules.setdefault("tiri_salvezza_morte", {}).pop(hero["nome"], None)
                                     DB.salva_metadati_avventura(related)
-                            fields = ", ".join(changes)
+                            fields = ", ".join(str(field) for field in changes)
                             DB.aggiungi_messaggio(adventure_id, "model", f"[Correzione del creatore: {hero['nome']} — campi aggiornati: {fields}.]")
                             current = editable_character_view(updated)
                 json_response(self, 200, {"ok": True, "character": canonical, "values": current})
