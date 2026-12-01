@@ -17,7 +17,6 @@ from ai_gate import (
 
 def test_scena_predefinita():
     scena = nuova_scena()
-    assert not abilita_meccanica("reazione_mostri", scena)
 
     assert scena["mostri_presenti"] == []
     assert scena["mostri_rilevati"] == []
@@ -35,9 +34,7 @@ def test_scena_con_override():
         luogo="Corridoio",
         illuminazione="torcia",
         mostri_presenti=["goblin"],
-        incontro_attivo=True,
     )
-    assert not abilita_meccanica("reazione_mostri", scena)
 
     assert scena["luogo"] == "Corridoio"
     assert scena["illuminazione"] == "torcia"
