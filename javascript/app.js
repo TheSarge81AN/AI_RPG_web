@@ -654,7 +654,7 @@ function wrapStoryText(text, container) {
       } else {
         line = candidate;
       }
-      while (context.measureText(line).width > messageWidth) {
+      while (line.length > 1 && context.measureText(line).width > messageWidth) {
         let splitAt = line.length - 1;
         while (splitAt > 1 && context.measureText(line.slice(0, splitAt)).width > messageWidth) splitAt--;
         lines.push(line.slice(0, splitAt));
