@@ -11,41 +11,41 @@ meccaniche BECMI non giustificate dallo stato della scena.
 - `rpg_core.py`: contratti condivisi per comandi, personaggi, avventure e risposte DM AI.
 - `character_state.py`: contratto condiviso per stato, inventario e slot incantesimi.
 - `session_engine.py`: ciclo a turni, azioni del giocatore e integrazione con la risposta AI.
+- `character_creation.py`: generazione BECMI flessibile con 3d6 e assegnazione libera.
 
 I moduli sono pensati per essere importati da `dnd_web.py` e, in futuro,
 da `dnd_fork.py`, senza modificare direttamente i due entry point.
 
-## Ciclo di gioco
+## Creazione personaggio BECMI flessibile
 
-1. Il motore espone le azioni disponibili al giocatore.
-2. Il giocatore dichiara un'azione.
-3. `session_engine.applica_azione()` valida l'azione e aggiorna il turno.
-4. Il DM AI riceve solo le meccaniche autorizzate dallo stato di scena.
-5. La risposta AI viene validata con `rpg_core.valida_risposta_ai()`.
-6. Le meccaniche richieste vengono filtrate con `ai_gate.filtra_meccaniche()`.
-7. Solo i campi di stato autorizzati possono essere aggiornati.
-8. Il controllo torna sempre al giocatore.
+`character_creation.py` implementa la modalità **BECMI flessibile**:
 
-## Azioni
+1. Genera sei tiri 3d6.
+2. Mostra i risultati al giocatore.
+3. Permette di assegnare liberamente ogni risultato a una caratteristica.
+4. Valida che ogni caratteristica riceva un tiro disponibile.
+5. Valida che ogni valore sia compreso tra 3 e 18.
+6. Applica l'assegnazione solo se è completa e valida.
 
-Azioni sempre disponibili:
+Le caratteristiche sono:
 
-- `attendi`
-- `esamina`
-- `parla`
-- `inventario`
-- `stato`
-- `aiuto`
+- Forza
+- Intelligenza
+- Saggezza
+- Costituzione
+- Destrezza
+- Carisma
 
-Azioni condizionali:
+Il metodo viene registrato nel personaggio come:
 
-| Azione | Condizione |
-|---|---|
-| `avanza` | Esplorazione attiva |
-| `attacca` | Combattimento attivo |
-| `difendi` | Combattimento attivo |
-| `lancia_incantesimo` | Il personaggio ha incantesimi memorizzati |
-| `usa_oggetto` | Il personaggio ha oggetti nell'inventario |
+```text
+becmi_flessibile_3d6
+```
+
+## Pulsante scegli personaggio
+
+Il pulsante **Scegli personaggio** non deve essere disattivato durante
+l'avventura, perché nuovi PG possono unirsi alla sessione.
 
 ## Stato di scena
 
@@ -87,17 +87,21 @@ Il DM AI dovrà restituire un JSON con questa forma:
 
 Quando sarà disponibile una versione completa e non troncata di `dnd_web.py`:
 
-1. Importare `ai_gate`, `rpg_core`, `character_state` e `session_engine`.
+1. Importare `ai_gate`, `rpg_core`, `character_state`, `session_engine` e `character_creation`.
 2. Creare la sessione con `session_engine.nuova_sessione()`.
 3. Usare `session_engine.opzioni_disponibili()` per UI e prompt.
 4. Validare le azioni con `session_engine.valida_azione()`.
 5. Applicare le azioni con `session_engine.applica_azione()`.
 6. Passare al modello solo `session_engine.meccaniche_disponibili()`.
 7. Elaborare la risposta con `session_engine.elabora_risposta_ai()`.
-8. Usare `session_engine.riepilogo_sessione()` per UI, comandi e stato.
+8. Usare `character_state.valida_personaggio()` alla creazione e dopo le modifiche.
+9. Usare `character_state.stato_personaggio()` per schede, comandi e UI.
+10. Usare `character_state.valida_slot_incantesimi()` e `slot_rimanenti()` per incantesimi.
+11. Usare `character_creation.genera_tiri_becmi()` e `applica_assegnazione()` per la creazione.
+12. Usare `rpg_core.valida_nuova_avventura()` prima della persistenza.
 
 ## Test
 
 ```bash
-python -m pytest tests/test_ai_gate.py tests/test_rpg_core.py tests/test_character_state.py tests/test_session_engine.py
+python -m pytest tests/test_ai_gate.py tests/test_rpg_core.py tests/test_character_state.py tests/test_session_engine.py tests/test_character_creation.py
 ```
