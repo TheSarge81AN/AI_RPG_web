@@ -791,6 +791,8 @@ async function refresh(force = false) {
   }
 }
 
+const renderedCharacterMarkup = new WeakMap();
+
 function renderState() {
   const modeAdventures = state.adventures.filter(a => a.motore === engineMode);
   document.getElementById('status').textContent =
@@ -809,7 +811,7 @@ function renderState() {
     const b = document.createElement('button');
     b.dataset.id = a.id;
     b.className = 'adv' + (a.id === activeId ? ' active' : '');
-    b.textContent = a.titolo;
+    b.textContent = `${a.titolo} (${a.party.length} PG)`;
     b.title = a.joined ? `Partecipanti: ${a.members.join(', ') || 'nessuno'}` : 'Sessione attiva: seleziona per unirti';
     b.onclick = () => a.joined ? selectAdventure(a.id) : openJoinDialog(a);
     wrap.appendChild(b);
@@ -839,9 +841,9 @@ function renderState() {
   renderIronsworn();
 
   const chars = document.getElementById('characterList');
-  chars.innerHTML = state.my_characters.length ? state.my_characters.map(c =>
+  renderCharacterMarkup(chars, state.my_characters.length ? state.my_characters.map(c =>
     `<div class="hero"><div class="party-hero-head"><button class="secondary character-sheet" type="button" data-character="${escapeHtml(c.nome)}">${escapeHtml(c.nome)}</button><button class="character-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
-  ).join('') : '<div class="muted">Crea un personaggio per partecipare.</div>';
+  ).join('') : '<div class="muted">Crea un personaggio per partecipare.</div>');
   bindCharacterSheets(chars);
   chars.querySelectorAll('.character-delete').forEach(button => {
     button.onclick = () => deleteCharacter(button.dataset.character);
@@ -1047,7 +1049,7 @@ function renderActive(allowAutoScroll = true) {
     renderedStoryPageCount = 0;
     storyPageIndex = 0;
     document.getElementById('storyPagination').hidden = true;
-    party.innerHTML = '';
+    renderCharacterMarkup(party, '');
     return;
   }
   title.textContent = `${adv.titolo} — ${adv.members.join(', ') || 'nessun partecipante'}`;
@@ -1094,14 +1096,14 @@ function renderActive(allowAutoScroll = true) {
     }
   }
   if (isIronsworn) {
-    party.innerHTML = adv.party.map(name => {
+    renderCharacterMarkup(party, adv.party.map(name => {
       const c = adv.schede_ironsworn.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
       if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda Ironsworn non trovata.</span></div>`;
       return `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
-    }).join('');
+    }).join(''));
     return;
   }
-  party.innerHTML = adv.party.map(name => {
+  renderCharacterMarkup(party, adv.party.map(name => {
     const c = state.characters.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
     if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda personaggio non trovata nel database.</span></div>`;
     const safeName = escapeHtml(c.nome);
@@ -1112,7 +1114,7 @@ function renderActive(allowAutoScroll = true) {
     const levelButton = c.owned_by_current_user && c.livello_disponibile
       ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">&#8593;</button>` : '';
     return `<div class="hero${ownerClass}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
-  }).join('');
+  }).join(''));
   party.querySelectorAll('.level-up-button').forEach(button => {
     button.onclick = () => advanceCharacterLevel(button);
   });
@@ -1324,6 +1326,13 @@ async function showMagic(name) {
     return;
   }
   await showCharacterDrawer(name, `Incantesimi - ${name}`, '/magia', 'Caricamento incantesimi...', 'Nessun incantesimo disponibile.');
+}
+
+function renderCharacterMarkup(container, markup) {
+  // Keep the tap target attached when polling returns the same character cards.
+  if (renderedCharacterMarkup.get(container) === markup) return;
+  container.innerHTML = markup;
+  renderedCharacterMarkup.set(container, markup);
 }
 
 function bindCharacterSheets(container) {
