@@ -247,7 +247,7 @@ def ironsworn_narrate(adventure, party, key, text, desc):
         DB.salva_metadati_avventura(adventure)
 
 
-def perform_ironsworn_action(adventure, action, user):
+def perform_ironsworn_action(adventure, action, user, selected_actor=""):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
@@ -275,10 +275,9 @@ def perform_ironsworn_action(adventure, action, user):
         )
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
-    actor = AUTH_STORE.member_character(user["id"], adventure_id)
     requested, action = ironsworn_avventura.separa_attore(action, names)
-    if requested:
-        actor = requested
+    requested = requested or selected_actor
+    actor = requested or AUTH_STORE.member_character(user["id"], adventure_id)
     actor = next((name for name in names if actor and name.casefold() == actor.casefold()), None)
 
     if actor is None or actor not in alive_owned:

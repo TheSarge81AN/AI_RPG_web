@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=6">
+  <link rel="stylesheet" href="/css/app.css?v=7">
   <title>Avventure Fantasy</title>
   
 </head>
@@ -73,7 +73,11 @@
     <div id="output"></div>
     <div class="composer">
       <div class="composer-row">
-        <textarea id="action" placeholder="Descrivi l'azione (es. Elara: esamino la porta). Per più personaggi, una riga per ciascuno; i comandi / si inviano separatamente."></textarea>
+        <div class="composer-actor">
+          <label for="actionActor">Agisci come</label>
+          <select id="actionActor" disabled><option value="">Nessun personaggio</option></select>
+        </div>
+        <textarea id="action" aria-label="Azione o comando" placeholder="Descrivi cosa fai o digita un comando."></textarea>
         <button id="commandsBtn" class="secondary" type="button" aria-label="Mostra i comandi disponibili">Comandi</button>
         <button id="sendBtn">Invia</button>
       </div>
@@ -391,6 +395,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=3" defer></script>
+<script src="/javascript/app.js?v=4" defer></script>
 </body>
 </html>

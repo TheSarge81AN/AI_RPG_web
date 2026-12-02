@@ -28,11 +28,18 @@ web.AUTH_STORE.add_member(owner['id'], 'legacy-ui')
 web.IRONSWORN_DB.crea(pgmod.crea_personaggio('Aela',
 	{'edge': 3, 'heart': 2, 'iron': 2, 'shadow': 1, 'wits': 1},
 	['path/alchemist', 'combat_talent/archer', 'companion/hound']), owner['id'])
+web.AUTH_STORE.add_user('ospite', 'Ospite-password-123')
+guest = web.AUTH_STORE.authenticate('ospite', 'Ospite-password-123')
+for name, user_id in [('Brenn', owner['id']), ('Cora', guest['id'])]:
+	web.IRONSWORN_DB.crea(pgmod.crea_personaggio(name,
+		{'edge': 3, 'heart': 2, 'iron': 2, 'shadow': 1, 'wits': 1},
+		['path/alchemist', 'combat_talent/archer', 'companion/hound']), user_id)
 web.DB.salva_metadati_avventura({'id': 'iron-ui', 'titolo': 'Avventura Ironsworn', 'eroe': 'Aela',
-	'party': ['Aela'], 'storia': [], 'stato_dungeon': {'motore': 'ironsworn'}})
+	'party': ['Aela', 'Cora', 'Brenn'], 'storia': [], 'stato_dungeon': {'motore': 'ironsworn'}})
 web.DB.aggiungi_messaggio('iron-ui', 'model', 'Cronaca Ironsworn')
 web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
+web.AUTH_STORE.add_member(guest['id'], 'iron-ui')
 
 script = """
 (async () => {
@@ -47,6 +54,8 @@ script = """
 	check(!document.getElementById('adventureList').textContent.includes('Avventura Ironsworn'), 'avventura Ironsworn nella lista BECMI');
 	check(document.getElementById('messages').textContent.includes('Cronaca BECMI'), 'cronaca BECMI');
 	check(document.querySelector('.adv.active')?.dataset.id === 'legacy-ui', 'selezione BECMI');
+	const actorSelect = document.getElementById('actionActor');
+	check(actorSelect.value === 'Thorin', 'personaggio predefinito BECMI');
 	document.querySelector('input[name="engineMode"][value="ironsworn"]').click();
 	check(document.getElementById('characterList').hidden && !document.getElementById('ironswornCharacterList').hidden, 'lista Ironsworn');
 	check(document.getElementById('ironswornCharacterList').textContent.includes('Aela'), 'personaggio Ironsworn');
@@ -59,6 +68,25 @@ script = """
 	document.querySelector('.adv[data-id="iron-ui"]').click();
 	check(document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'cronaca Ironsworn selezionata');
 	check(document.querySelector('.adv.active')?.dataset.id === 'iron-ui', 'selezione Ironsworn');
+	check(actorSelect.value === 'Aela', 'primo personaggio proprio selezionato');
+	check(Array.from(actorSelect.options, option => option.value).join(',') === 'Aela,Brenn', 'selettore limitato ai propri personaggi nel party');
+	actorSelect.value = 'Brenn';
+	actorSelect.dispatchEvent(new Event('change'));
+	await refresh(true);
+	check(actorSelect.value === 'Brenn', 'scelta mantenuta dopo il refresh');
+	document.getElementById('commandsBtn').click();
+	const shortcuts = Array.from(document.querySelectorAll('.command-shortcut'));
+	check(shortcuts.some(button => button.textContent.startsWith('/mossa ')), 'comandi Ironsworn');
+	check(!shortcuts.some(button => button.textContent.startsWith('/torcia')), 'comandi BECMI esclusi');
+	shortcuts.find(button => button.textContent === '/scheda').click();
+	await sendAction();
+	check(document.getElementById('inventoryContent').textContent.includes('Brenn'), 'comando inviato per il personaggio selezionato');
+	closeInventory();
+	document.getElementById('action').value = 'Aela: /scheda';
+	await sendAction();
+	check(document.getElementById('inventoryContent').textContent.includes('Aela'), 'prefisso esplicito prioritario sul selettore');
+	check(actorSelect.value === 'Brenn', 'il prefisso vale per il singolo invio');
+	closeInventory();
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
 	const assetSelect = document.querySelector('.ironsworn-asset');

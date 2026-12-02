@@ -1,5 +1,6 @@
 let state = null;
 let activeId = null;
+const selectedActors = new Map();
 let autoSelectAdventure = true;
 let engineMode = 'dnd';
 try {
@@ -67,10 +68,13 @@ function setDatabaseActivity(active) {
   indicator.setAttribute('aria-hidden', String(indicator.hidden));
 }
 
-const WEB_COMMANDS = [
-  {label:'/help', value:'/help', description:'Mostra la guida rapida.'},
+const COMMON_COMMANDS = [
   {label:'/dm [messaggio]', value:'/dm ', description:'Invia una domanda o correzione direttamente al DM, anche su più righe, senza consumare un turno.'},
   {label:'/info [messaggio]', value:'/info ', description:'Alias di /dm.'},
+];
+const BECMI_COMMANDS = [
+  ...COMMON_COMMANDS,
+  {label:'/help', value:'/help', description:'Mostra la guida rapida.'},
   {label:'/aiuto', value:'/aiuto', description:'Alias di /help.'},
   {label:'/help pdf', value:'/help pdf', description:'Genera il manuale comandi PDF.'},
   {label:'/comandi pdf', value:'/comandi pdf', description:'Alias per generare il manuale comandi PDF.'},
@@ -81,8 +85,8 @@ const WEB_COMMANDS = [
   {label:'/incantesimi', value:'/incantesimi', spellCommand:true, description:'Mostra grimorio e slot (comando per Chierici).'},
   {label:'/grimorio', value:'/grimorio', description:'Mostra slot, incantesimi preparati e appresi compatibili.'},
   {label:'/catalogo [personaggio]', value:'/catalogo ', description:'Mostra il catalogo generale della classe, anche per incantesimi non appresi.'},
-  {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara o sostituisce un incantesimo; per scegliere usa “Nome: /memorizza nuovo | preparato”.'},
-  {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia solo un incantesimo preparato con slot disponibile; specifica il personaggio con “Nome: /lancia …”.'},
+  {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara o sostituisce un incantesimo del personaggio selezionato.'},
+  {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia un incantesimo preparato dal personaggio selezionato, se ha uno slot disponibile.'},
   {label:'/riposo', value:'/riposo', description:'Mostra come scegliere il tipo di riposo.'},
   {label:'/riposo lungo', value:'/riposo lungo', description:'Applica una notte di riposo al party.'},
   {label:'/riposo breve', value:'/riposo breve', description:'Applica una pausa BECMI; per il riposo breve 5e usa /regola.'},
@@ -98,6 +102,22 @@ const WEB_COMMANDS = [
   {label:'/esporta scheda', value:'/esporta scheda', description:'Scarica le schede PDF del party, in ZIP se sono più di una.'},
   {label:'/suoni [test|prova]', value:'/suoni ', description:'Attiva/disattiva gli effetti o prova i suoni.'},
   {label:'/audio [test|prova]', value:'/audio ', description:'Alias di /suoni.'}
+];
+const IRONSWORN_COMMANDS = [
+  ...COMMON_COMMANDS,
+  {label:'/help', value:'/help', description:'Mostra la guida ai comandi Ironsworn.'},
+  {label:'/scheda', value:'/scheda', description:'Mostra la scheda del personaggio selezionato.'},
+  {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
+  {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
+  {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
+  {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
+  {label:'/voto [rango] [testo]', value:'/voto ', description:'Giura un voto con il personaggio selezionato.'},
+  {label:'/traccia [tipo] [rango] [nome]', value:'/traccia ', description:'Crea una traccia di progresso.'},
+  {label:'/tracce', value:'/tracce', description:'Elenca le tracce di progresso.'},
+  {label:'/segna [traccia] [n]', value:'/segna ', description:'Segna il progresso su una traccia.'},
+  {label:'/completa [traccia] [mossa]', value:'/completa ', description:'Esegui un tiro di progresso.'},
+  {label:'/danno [n]', value:'/danno ', description:'Applica danno al personaggio selezionato.'},
+  {label:'/morte', value:'/morte', description:'Dichiara la morte del personaggio selezionato.'},
 ];
 
 function closeSidebar() {
@@ -128,13 +148,15 @@ function openCommandsDrawer() {
   const content = document.getElementById('inventoryContent');
   content.replaceChildren();
   const adventure = state?.adventures.find(item => item.id === activeId);
-  const firstCharacterName = adventure?.party?.[0];
-  const firstCharacter = state?.characters.find(character => character.nome === firstCharacterName);
-  const isCleric = firstCharacter?.classe?.toLowerCase() === 'chierico';
+  const isIronsworn = (adventure?.motore || engineMode) === 'ironsworn';
+  const actor = document.getElementById('actionActor').value;
+  const character = state?.characters.find(character => character.nome === actor);
+  const isCleric = character?.classe?.toLowerCase() === 'chierico';
   const spellCommand = isCleric ? '/incantesimi' : '/magia';
   const list = document.createElement('ul');
   list.className = 'command-help-list';
-  WEB_COMMANDS.forEach(command => {
+  const commands = isIronsworn ? IRONSWORN_COMMANDS : BECMI_COMMANDS;
+  commands.forEach(command => {
     if (command.spellCommand && command.value !== spellCommand) return;
     const item = document.createElement('li');
     const button = document.createElement('button');
@@ -232,6 +254,7 @@ function showLogin(message = '') {
   document.getElementById('loginView').hidden = false;
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
+  selectedActors.clear();
   autoSelectAdventure = true;
   state = null;
   renderedAdventureId = null;
@@ -966,8 +989,39 @@ function magicButton(character) {
   return `<button class="magic-button" type="button" title="${label} di ${name}" aria-label="Mostra ${label.toLowerCase()} di ${name}" data-magic-character="${name}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${path}</svg></button>`;
 }
 
+const actionActor = document.getElementById('actionActor');
+let renderedActorOptions = '';
+actionActor.onchange = () => {
+  if (activeId && actionActor.value) selectedActors.set(activeId, actionActor.value);
+};
+
+function renderActionActor(adventure) {
+  const ironsworn = adventure?.motore === 'ironsworn';
+  const allowDeathSaves = adventure?.regole_aggiuntive?.includes('morte_5e');
+  const sheets = (ironsworn ? adventure.schede_ironsworn : state?.characters) || [];
+  const byName = new Map(sheets.map(sheet => [sheet.nome.toLocaleLowerCase(), sheet]));
+  const actors = (adventure?.party || []).map(name => byName.get(name.toLocaleLowerCase())).filter(sheet =>
+    sheet?.owned_by_current_user && !sheet.morto && !sheet.deceduto &&
+    (ironsworn || sheet.pf_attuali > 0 || allowDeathSaves)
+  );
+  const options = actors.length ? actors.map(sheet => {
+    const label = !ironsworn && sheet.pf_attuali <= 0 ? `${sheet.nome} (0 PF)` : sheet.nome;
+    return `<option value="${escapeHtml(sheet.nome)}">${escapeHtml(label)}</option>`;
+  }).join('') : '<option value="">Nessun personaggio</option>';
+  if (renderedActorOptions !== options) {
+    actionActor.innerHTML = options;
+    renderedActorOptions = options;
+  }
+  actionActor.disabled = !actors.length;
+  const saved = selectedActors.get(adventure?.id);
+  const defaultActor = actors.find(sheet => ironsworn || sheet.pf_attuali > 0) || actors[0];
+  const selected = actors.some(sheet => sheet.nome === saved) ? saved : defaultActor?.nome || '';
+  if (actionActor.value !== selected) actionActor.value = selected;
+}
+
 function renderActive(allowAutoScroll = true) {
   const adv = state?.adventures.find(a => a.id === activeId && a.joined);
+  renderActionActor(adv);
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
@@ -1586,6 +1640,7 @@ async function sendAction() {
   const action = actionInput.value.trim();
   if (!action) return;
   const send = document.getElementById('sendBtn');
+  if (send.disabled) return;
   send.disabled = true;
   document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
   try {
@@ -1596,7 +1651,7 @@ async function sendAction() {
       openDrawer('Esportazione', `Download avviato: ${filename}`);
       return;
     }
-    const result = await api('/api/action',{adventure_id:activeId,action});
+    const result = await api('/api/action',{adventure_id:activeId,action,actor:actionActor.value});
     actionInput.value = '';
     document.getElementById('output').textContent = '';
     await refresh();

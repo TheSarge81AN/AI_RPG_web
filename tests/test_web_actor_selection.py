@@ -138,6 +138,12 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 		})
 		assert 'Ogni riga deve iniziare' in invalid_multi.get('error', ''), invalid_multi
 		assert len(gemini_calls) == before_multi_action + 1
+		selected = post('/api/action', {
+			'adventure_id': adventure['id'], 'actor': 'Elara', 'action': 'Apro la porta.\nAscolto i rumori.'
+		})
+		assert selected.get('ok') and gemini_calls[-1][-1]['parts'][0]['text'].startswith('[Elara] Apro la porta.\nAscolto'), selected
+		rejected = post('/api/action', {'adventure_id': adventure['id'], 'actor': 'Estraneo', 'action': '/livello'})
+		assert 'Scegli un tuo personaggio' in rejected.get('error', ''), rejected
 		adventure_record = web.DB.carica_tutte_avventure()[adventure['id']]
 		adventure_record['stato_dungeon']['torcia_turni'] = 2
 		adventure_record['stato_dungeon']['torcia_attiva'] = True
@@ -148,8 +154,9 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 		assert chr(27) not in torch_warning, repr(torch_warning)
 		assert chr(27) not in json.dumps(warning_result), repr(warning_result)
 		assert 'La torcia sta tremolando e sta per spegnersi (1 turno rimasto)!' in json.dumps(warning_result), warning_result
-		with patch.object(web.web_actions, 'execute_slash', return_value=(True, '\x1b[93mOutput comando\x1b[0m')):
-			ansi_result = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /test'})
+		with patch.object(web.web_actions, 'execute_slash', return_value=(True, '\x1b[93mOutput comando\x1b[0m')) as command:
+			ansi_result = post('/api/action', {'adventure_id': adventure['id'], 'actor': 'Dorian', 'action': 'Elara: /test'})
+		assert command.call_args.kwargs['actor_name'] == 'Elara'
 		assert ansi_result['output'] == 'Output comando', ansi_result
 		assert chr(27) not in json.dumps(ansi_result), repr(ansi_result)
 		for name in ('Dorian', 'Elara'):
@@ -161,7 +168,7 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 		adventure_record['stato_dungeon']['torcia_attiva'] = False
 		web.DB.salva_metadati_avventura(adventure_record)
 		torch_result = post('/api/action', {
-			'adventure_id': adventure['id'], 'action': 'Elara: /torcia on'
+			'adventure_id': adventure['id'], 'actor': 'Elara', 'action': '/torcia on'
 		})
 		assert torch_result.get('slash') is True, torch_result
 		characters_after = web.DB.carica_tutti_personaggi()

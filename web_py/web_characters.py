@@ -111,6 +111,7 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
         "statistiche": pg["statistiche"],
         "indicatori": pg["indicatori"],
         "slancio": pg["slancio"],
+        "morto": bool(pg.get("morto")),
         "asset": [ironsworn_dati.get_asset(a["id"])["name"] for a in pg["asset"]],
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
     }

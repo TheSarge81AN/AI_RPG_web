@@ -112,6 +112,9 @@ label { display:block; font-size:12px; margin:8px 0 4px; color:var(--label); fon
 .story-pagination button { min-width:90px; }
 .composer { border-top:1px solid var(--line); background:var(--composer-bg); padding:14px 18px; }
 .composer-row { display:flex; gap:10px; }
+.composer-actor { flex:0 0 clamp(120px,16vw,180px); min-width:0; }
+.composer-actor label { margin-top:0; }
+.composer-actor select { text-overflow:ellipsis; }
 .composer-row textarea { flex:1; min-width:0; }
 .composer textarea { resize:vertical; min-height:50px; max-height:180px; }
 .composer button { min-width:92px; }
@@ -233,7 +236,8 @@ dialog h2 { color:var(--red); }
     .chat { flex:1; height:auto; min-height:0; }
     #messages { padding:14px 12px; }
     .composer { padding:10px; }
-    .composer-row { gap:6px; }
+    .composer-row { flex-wrap:wrap; gap:6px; }
+    .composer-actor { flex-basis:100%; }
     .composer button { min-width:72px; padding:8px; }
     #commandsBtn { min-width:68px; }
     #inventoryPanel { max-height:min(70dvh,600px); padding:16px 14px max(16px,env(safe-area-inset-bottom)); }

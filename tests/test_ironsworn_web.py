@@ -109,6 +109,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		dnd_before.remove('Aela')
 		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': 'Aela: /scheda'})
 		assert status == 403
+		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'actor': 'Aela', 'action': '/scheda'})
+		assert status == 403, data
+		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'actor': 'Brenn', 'action': '/scheda'})
+		assert status == 200 and 'Brenn' in data['output'], data
 		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': '/scheda'})
 		assert status == 200 and 'Brenn' in data['output'], data
 		status, data, _ = request('/api/export', b, {'adventure_id': adv, 'command': '/esporta cronaca'})

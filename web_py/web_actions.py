@@ -8,7 +8,7 @@ import zipfile
 def configure(**dependencies):
     globals().update(dependencies)
 
-def action_actor_override(action, party_names):
+def action_actor_override(action, party_names, require_colon=False):
     stripped = action.strip()
     if not stripped:
         return None
@@ -16,24 +16,23 @@ def action_actor_override(action, party_names):
         if stripped[:len(name)].casefold() != name.casefold():
             continue
         remainder = stripped[len(name):]
+        if require_colon and not remainder.lstrip(" \t").startswith(":"):
+            continue
         if not remainder or not (remainder[0].isspace() or remainder[0] in ":,-—"):
             continue
-        actor_action = remainder.lstrip(" \\t:,-—").strip()
+        actor_action = remainder.lstrip(" \t:,-—").strip()
         if actor_action:
             return name, actor_action
     return None
-def parse_party_action_lines(action, party_names):
+def parse_party_action_lines(action, party_names, require_colon=False):
     lines = [line.strip() for line in action.splitlines() if line.strip()]
     if len(lines) < 2:
         return None
 
-    parsed = []
-    for line in lines:
-        item = action_actor_override(line, party_names)
-        if item is None:
-            return []
-        parsed.append(item)
-    return parsed
+    parsed = [action_actor_override(line, party_names, require_colon) for line in lines]
+    if require_colon and not any(parsed):
+        return None
+    return parsed if all(parsed) else []
 def is_unverified_spell_cast(action):
     text = action.casefold()
     casting_verb = r"\b(?:lancia|lancio|lanciare|lanciamo|lanciate|cast|casts|casta|castare)\b"
@@ -254,7 +253,7 @@ def execute_slash(adventure, party, action, actor_name=None):
     magic_commands = ("/magia", "/incantesimi", "/grimorio", "/spells")
     magic_command = next((command for command in magic_commands if lower == command or lower.startswith(command + " ")), None)
     if magic_command:
-        name = stripped[len(magic_command):].strip()
+        name = stripped[len(magic_command):].strip() or actor_name
         spellcasters = [
             hero for hero in eroi
             if game.slot_incantesimi_per_cerchio(
@@ -540,7 +539,7 @@ def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule
     if invalid_pf:
         response += "\n\n[PF non registrati per " + ", ".join(invalid_pf) + ": il riquadro del DM contiene valori non validi. Chiedi una correzione o usa la matita del creatore.]"
     return applica_riposo_narrato(response, adventure, party, consentito=allow_rest and not is_rule_resolution)
-def perform_action(adventure_id, action, user):
+def perform_action(adventure_id, action, user, actor=""):
     with adventure_lock_for(adventure_id):
         with LOCK:
             adventure = safe_adventures().get(adventure_id)
@@ -548,7 +547,7 @@ def perform_action(adventure_id, action, user):
                 return 404, {"error": "Avventura non trovata."}
             is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
         if is_ironsworn:
-            return perform_ironsworn_action(adventure, action, user)
+            return perform_ironsworn_action(adventure, action, user, actor)
         with LOCK:
             party = get_party(adventure, safe_characters())
         if not AUTH_STORE.is_member(user["id"], adventure_id):
@@ -599,7 +598,9 @@ def perform_action(adventure_id, action, user):
                 return 409, {"error": "Non è possibile identificare il tuo personaggio in questa avventura. Contatta il proprietario della sessione."}
             AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
-        party_actions = parse_party_action_lines(action, party_names)
+        party_actions = None if actor and action.startswith("/") else parse_party_action_lines(
+            action, party_names, require_colon=bool(actor)
+        )
         if party_actions == []:
             return 400, {"error": "Ogni riga deve iniziare con il nome di un personaggio del party, seguito dalla sua azione. Per una domanda diretta usa /dm seguito dal messaggio."}
         if party_actions is not None:
@@ -613,14 +614,16 @@ def perform_action(adventure_id, action, user):
                 if actor is None or actor.get("deceduto") or actor["pf_attuali"] <= 0:
                     return 403, {"error": f"{requested_actor} non è cosciente e non può agire."}
             action = "\n".join(f"[{name}] {actor_action}" for name, actor_action in party_actions)
+            character_name = party_actions[0][0]
         else:
             multi_actor_actions = False
-            actor_override = action_actor_override(action, party_names)
+            actor_override = action_actor_override(action, party_names, require_colon=bool(actor))
             if actor_override:
-                requested_actor, action = actor_override
-                if requested_actor.casefold() not in owned_names:
-                    return 403, {"error": f"Non puoi agire con il personaggio {requested_actor}: non è associato al tuo account."}
-                character_name = requested_actor
+                actor, action = actor_override
+            if actor:
+                if actor.casefold() not in owned_names or actor.casefold() not in party_names_normalized:
+                    return 403, {"error": f"Non puoi agire con {actor}. Scegli un tuo personaggio presente nel party."}
+                character_name = actor
         if "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE:" in action.upper():
             return 400, {"error": "Il testo di autorizzazione al lancio è riservato al motore; usa /lancia."}
 
