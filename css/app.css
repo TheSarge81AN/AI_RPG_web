@@ -1,5 +1,8 @@
 :root {
     color-scheme:light;
+    --safe-top:env(safe-area-inset-top,0px);
+    --safe-bottom:env(safe-area-inset-bottom,0px);
+    --app-height:calc(100vh - var(--safe-top) - var(--safe-bottom));
     --red:#9c1c20; --gold:#d5ad55; --ink:#191512; --paper:#efe6cf; --panel:#fffaf0; --green:#4a6944;
     --app-bg:#17130f; --header-start:#321313; --header-text:#fff; --status:#f4dda0;
     --line:#baaa88; --panel-border:#b7a778; --panel-heading-border:#d5cba8;
@@ -8,6 +11,9 @@
     --active-bg:#eadba9; --chat-bg:#faf6e9; --user-message-bg:#f0ead8; --model-message-bg:#fff;
     --composer-bg:#e9dfc2; --muted:#756d5a; --label:#5d5138; --subtle-border:#bbaa82;
     --card-shadow:0 8px 24px #0002; --focus-ring:#9c1c2055;
+}
+@supports (height:100dvh) {
+    :root { --app-height:calc(100dvh - var(--safe-top) - var(--safe-bottom)); }
 }
 body[data-palette="forest"] {
     --red:#24664f; --gold:#c3a568; --ink:#19251f; --paper:#e5eee7; --panel:#fbfdfb; --green:#397354;
@@ -35,10 +41,10 @@ body[data-palette="midnight"] {
     --muted:#b0bdc9; --label:#c0ccd6; --subtle-border:#455563; --focus-ring:#75b5d555;
 }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--app-bg); color:var(--ink); font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; transition:background-color .2s ease,color .2s ease; }
-#gameView { display:flex; flex-direction:column; width:100%; height:100vh; height:100dvh; min-height:0; overflow:hidden; }
+body { margin:0; padding:var(--safe-top) env(safe-area-inset-right,0px) var(--safe-bottom) env(safe-area-inset-left,0px); background:var(--app-bg); color:var(--ink); font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; transition:background-color .2s ease,color .2s ease; }
+#gameView { display:flex; flex-direction:column; width:100%; height:var(--app-height); min-height:0; overflow:hidden; }
 #gameView[hidden], #loginView[hidden], #adminView[hidden], #cemeteryView[hidden], #rulesView[hidden] { display:none; }
-.login-view { min-height:100vh; display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at top,var(--red),var(--app-bg) 70%); }
+.login-view { min-height:var(--app-height); display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at top,var(--red),var(--app-bg) 70%); }
 .login-card { width:min(440px,100%); padding:32px; background:var(--paper); border:1px solid var(--gold); border-radius:18px; box-shadow:0 24px 64px #0005; }
 .login-card h1 { margin:0 0 8px; color:var(--red); text-align:center; letter-spacing:-.04em; }
 .login-card p { color:var(--label); line-height:1.55; }
@@ -150,9 +156,9 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .engine-switch input:checked + span { background:var(--red); color:#fff; }
 .engine-switch input:focus-visible + span { outline:2px solid var(--gold); outline-offset:2px; }
 .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-#adminView main.admin-main { height:auto; min-height:calc(100vh - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
-#cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:none; height:calc(100vh - 64px); height:calc(100dvh - 64px); display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
-#cemeteryView:not([hidden]), #rulesView:not([hidden]) { display:flex; flex-direction:column; height:100vh; height:100dvh; }
+#adminView main.admin-main { height:auto; min-height:calc(var(--app-height) - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
+#cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:1; min-height:0; display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
+#cemeteryView:not([hidden]), #rulesView:not([hidden]) { display:flex; flex-direction:column; height:var(--app-height); }
 #cemeteryView > header, #rulesView > header { flex:none; }
 #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:1 1 auto; min-height:0; height:auto; }
 .rules-content { max-width:1100px; margin:0 auto; min-width:0; overflow-wrap:anywhere; }
@@ -207,11 +213,6 @@ dialog h2 { color:var(--red); }
     .header-actions { gap:8px; }
 }
 @media (max-width:700px) {
-    #gameView {
-        padding-top:env(safe-area-inset-top);
-        padding-bottom:env(safe-area-inset-bottom);
-        background:var(--red);
-    }
     header { justify-content:space-between; gap:8px; padding:8px 12px; }
     .app-title { flex:1; }
     header h1 { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:16px; }
@@ -228,14 +229,14 @@ dialog h2 { color:var(--red); }
     #adminView .header-actions, #cemeteryView .header-actions, #rulesView .header-actions { flex:1 1 100%; flex-wrap:wrap; }
     #creditsDialog { width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:14px; box-sizing:border-box; }
     #sidebar {
-    position:fixed; z-index:20; top:calc(64px + env(safe-area-inset-top)); bottom:env(safe-area-inset-bottom); left:0;
+    position:fixed; z-index:20; top:calc(64px + var(--safe-top)); bottom:var(--safe-bottom); left:env(safe-area-inset-left,0px);
     width:min(86vw, 320px); border-right:1px solid var(--line);
     box-shadow:8px 0 24px #0005; transform:translateX(-105%);
     transition:transform .22s ease;
     }
     body.sidebar-open #sidebar { transform:translateX(0); }
     #sidebarBackdrop {
-    position:fixed; z-index:19; inset:calc(64px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom);
+    position:fixed; z-index:19; inset:calc(64px + var(--safe-top)) 0 var(--safe-bottom);
     background:#0008;
     }
     body.sidebar-open #sidebarBackdrop { display:block; }
@@ -247,7 +248,7 @@ dialog h2 { color:var(--red); }
     #commandsBtn, #sendBtn { flex:0 0 44px; min-width:44px; min-height:44px; padding:0; }
     .composer-button-label { display:none; }
     .composer-button-compact { display:inline-block; vertical-align:middle; }
-    #inventoryPanel { max-height:min(70dvh,600px); padding:16px 14px max(16px,env(safe-area-inset-bottom)); }
+    #inventoryPanel { max-height:min(70dvh,600px); padding:16px 14px calc(16px + var(--safe-bottom)); }
 }
 @media (max-width:420px) {
     #adminBtn { font-size:0; }
