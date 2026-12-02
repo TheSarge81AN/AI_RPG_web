@@ -753,139 +753,24 @@ class WebHandler(BaseHTTPRequestHandler):
 
             if path == "/api/adventure":
                 engine = str(data.get("motore") or ironsworn_fork.MOTORE_DND)
-                if not ironsworn_fork.motore_valido(engine):
-                    json_response(self, 400, {"error": "Motore di gioco sconosciuto."})
-                    return
-                if not ironsworn_fork.motore_disponibile(engine):
-                    json_response(self, 400, {"error": "Il motore selezionato non è ancora giocabile."})
-                    return
-                if engine == ironsworn_fork.MOTORE_IRONSWORN:
-                    status, result = create_ironsworn_adventure(user, data)
-                    json_response(self, status, result)
-                    return
-                title = str(data.get("titolo", "")).strip()
-                selected_rules = regole_aggiuntive.CatalogoRegoleAggiuntive.normalizza_selezione(
-                    data.get("regole_aggiuntive", [])
-                )
-                party_names = data.get("party") or []
-                party_names = [str(name).strip() for name in party_names if str(name).strip()]
-                if not party_names:
-                    json_response(self, 400, {"error": "Seleziona almeno un personaggio."})
-                    return
-                with LOCK:
-                    characters = safe_characters()
-                owned_names = AUTH_STORE.character_names(user["id"])
-                if any(name not in characters or name not in owned_names for name in party_names):
-                    json_response(self, 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi."})
-                    return
-                if any(characters[name].get("deceduto") or characters[name]["pf_attuali"] <= 0 for name in party_names):
-                    json_response(self, 403, {"error": "Un personaggio nel cimitero non può partecipare a una nuova avventura."})
-                    return
-
-                key = api_key_active()
-                if not key:
-                    json_response(self, 400, {"error": "Chiave Gemini non configurata."})
-                    return
-
-                module_name = str(data.get("modulo", "")).strip()
-                module_pdf = ""
-                module_text = ""
-                module_path = ""
-                if module_name:
-                    module_dir = game.MODULI_DIR if engine == ironsworn_fork.MOTORE_DND else ironsworn_fork.CARTELLE_MODULI[engine]
-                    module_path = os.path.join(module_dir, os.path.basename(module_name))
-                    if os.path.isfile(module_path):
-                        module_pdf = os.path.basename(module_path)
-                        module_text, b64 = game.prepara_contenuto_modulo(module_path)
-                        if not module_text and b64:
-                            module_pdf = os.path.abspath(module_path)
-                        elif not module_text:
-                            raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
-
-                if title:
-                    adventure_title = title
-                elif module_name:
-                    adventure_title = os.path.splitext(os.path.basename(module_name))[0].replace("_", " ").replace("-", " ")
-                else:
-                    adventure_title = game.SCENARI_AVVENTURA["1"][0]
-
-                catalogo = []
-                catalogo_avviso = ""
-                if module_pdf:
-                    catalogo_input = module_text or "Analizza il modulo PDF allegato."
-                    catalogo_risposta = game.chiama_gemini(
-                        [{"role": "user", "parts": [{"text": catalogo_input}]}], key,
-                        ricompense_web.CATALOGO_PROMPT,
-                        pdf_path=module_path if not module_text else None,
-                        desc_attesa="sta indicizzando le ricompense del modulo",
+                configuration = [
+                    user["id"], engine, str(data.get("titolo", "")).strip().casefold(),
+                    [str(name).strip() for name in (data.get("party") or []) if str(name).strip()],
+                    os.path.basename(str(data.get("modulo", "")).strip()),
+                ]
+                if engine == ironsworn_fork.MOTORE_DND:
+                    rules = regole_aggiuntive.CatalogoRegoleAggiuntive.normalizza_selezione(
+                        data.get("regole_aggiuntive", [])
                     )
-                    try:
-                        catalogo = ricompense_web.interpreta_catalogo(catalogo_risposta)
-                    except ValueError:
-                        catalogo_avviso = "Il catalogo delle ricompense del modulo non è stato riconosciuto; gli eventi futuri richiederanno identificazione dal DM."
-
-                scenario_prompt = game.SCENARI_AVVENTURA["1"][1]
-                adventure_id = "adv_" + uuid.uuid4().hex[:12]
-                adventure = {
-                    "id": adventure_id,
-                    "titolo": adventure_title,
-                    "eroe": party_names[0],
-                    "party": party_names,
-                    "data": datetime.now().strftime("%d/%m/%Y %H:%M"),
-                    "storia": [],
-                    "note": "",
-                    "modulo_pdf": module_pdf,
-                    "modulo_testo": module_text,
-                    "stato_dungeon": {
-                        "motore": engine,
-                        "modalita_gioco": data.get("modalita", "interattiva"),
-                        "regole_aggiuntive": selected_rules,
-                        "ricompense_versione": 1,
-                        "torcia_turni": 6,
-                        "torcia_attiva": True,
-                        "frequenza_incontri": "raro",
-                    },
-                }
-                with LOCK:
-                    party = get_party(adventure, characters)
-                prompt = f"Gruppo di avventurieri: {', '.join(party_names)}. {scenario_prompt}"
-                mode = adventure["stato_dungeon"]["modalita_gioco"]
-                if mode == "classica":
-                    prompt += "\n" + "\n".join(
-                        batch["testo"] for batch in game.genera_batteria_party(party, adventure)
-                    )
-                adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
-                response = game.chiama_gemini(
-                    adventure["storia"], key,
-                    game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT,
-                    pdf_path=scanned_module_path(adventure),
-                    desc_attesa="sta generando la scena iniziale",
-                )
-                aggiorna_ambiente_web(adventure, response)
-                death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
-                response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False)
-                if ricompense_web.MARKER.search(response):
-                    response = ricompense_web.MARKER.sub("", response).strip()
-                    response += "\n\n[Le ricompense della scena iniziale non sono state applicate: verifica con il DM.]"
-                with LOCK:
-                    for hero in party:
-                        DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
-                    DB.salva_metadati_avventura(adventure)
-                    with DB.conn:
-                        _, scartati = ricompense_web.registra_catalogo(DB.conn, adventure_id, catalogo)
-                        response = ricompense_web.applica(DB.conn, adventure, party, response,
-                                                         bonus_mo='pe_oro' in selected_rules)
-                    if scartati:
-                        catalogo_avviso = f"{scartati} voci del catalogo ricompense non sono state riconosciute; sarà necessaria una verifica durante la partita."
-                    if catalogo_avviso:
-                        response += "\n\n[" + catalogo_avviso + "]"
-                    adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
-                    DB.aggiungi_messaggio(adventure_id, "user", prompt)
-                    DB.aggiungi_messaggio(adventure_id, "model", response)
-                    AUTH_STORE.add_member(user["id"], adventure_id)
-                    AUTH_STORE.set_member_character(user["id"], adventure_id, party_names[0])
-                    AUTH_STORE.add_adventure_owner(user["id"], adventure_id)
-                json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure, user)})
+                    configuration.extend([data.get("modalita", "interattiva"), sorted(rules)])
+                adventure_id = "adv_" + uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(configuration)).hex
+                with adventure_lock_for(adventure_id):
+                    with LOCK:
+                        existing = safe_adventures().get(adventure_id)
+                    if existing and AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+                        json_response(self, 200, {"ok": True, "adventure": adventure_view(existing, user)})
+                        return
+                    self.create_adventure(user, data, adventure_id)
                 return
 
             if path == "/api/action":
@@ -922,6 +807,142 @@ class WebHandler(BaseHTTPRequestHandler):
             json_response(self, 400, {"error": str(exc)})
         except Exception as exc:
             json_response(self, 500, {"error": str(exc)})
+
+    def create_adventure(self, user, data, adventure_id):
+        engine = str(data.get("motore") or ironsworn_fork.MOTORE_DND)
+        if not ironsworn_fork.motore_valido(engine):
+            json_response(self, 400, {"error": "Motore di gioco sconosciuto."})
+            return
+        if not ironsworn_fork.motore_disponibile(engine):
+            json_response(self, 400, {"error": "Il motore selezionato non è ancora giocabile."})
+            return
+        if engine == ironsworn_fork.MOTORE_IRONSWORN:
+            status, result = create_ironsworn_adventure(user, data, adventure_id)
+            json_response(self, status, result)
+            return
+        title = str(data.get("titolo", "")).strip()
+        selected_rules = regole_aggiuntive.CatalogoRegoleAggiuntive.normalizza_selezione(
+            data.get("regole_aggiuntive", [])
+        )
+        party_names = data.get("party") or []
+        party_names = [str(name).strip() for name in party_names if str(name).strip()]
+        if not party_names:
+            json_response(self, 400, {"error": "Seleziona almeno un personaggio."})
+            return
+        with LOCK:
+            characters = safe_characters()
+        owned_names = AUTH_STORE.character_names(user["id"])
+        if any(name not in characters or name not in owned_names for name in party_names):
+            json_response(self, 403, {"error": "Puoi avviare un'avventura solo con i tuoi personaggi."})
+            return
+        if any(characters[name].get("deceduto") or characters[name]["pf_attuali"] <= 0 for name in party_names):
+            json_response(self, 403, {"error": "Un personaggio nel cimitero non può partecipare a una nuova avventura."})
+            return
+
+        key = api_key_active()
+        if not key:
+            json_response(self, 400, {"error": "Chiave Gemini non configurata."})
+            return
+
+        module_name = str(data.get("modulo", "")).strip()
+        module_pdf = ""
+        module_text = ""
+        module_path = ""
+        if module_name:
+            module_dir = game.MODULI_DIR if engine == ironsworn_fork.MOTORE_DND else ironsworn_fork.CARTELLE_MODULI[engine]
+            module_path = os.path.join(module_dir, os.path.basename(module_name))
+            if os.path.isfile(module_path):
+                module_pdf = os.path.basename(module_path)
+                module_text, b64 = game.prepara_contenuto_modulo(module_path)
+                if not module_text and b64:
+                    module_pdf = os.path.abspath(module_path)
+                elif not module_text:
+                    raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
+
+        if title:
+            adventure_title = title
+        elif module_name:
+            adventure_title = os.path.splitext(os.path.basename(module_name))[0].replace("_", " ").replace("-", " ")
+        else:
+            adventure_title = game.SCENARI_AVVENTURA["1"][0]
+
+        catalogo = []
+        catalogo_avviso = ""
+        if module_pdf:
+            catalogo_input = module_text or "Analizza il modulo PDF allegato."
+            catalogo_risposta = game.chiama_gemini(
+                [{"role": "user", "parts": [{"text": catalogo_input}]}], key,
+                ricompense_web.CATALOGO_PROMPT,
+                pdf_path=module_path if not module_text else None,
+                desc_attesa="sta indicizzando le ricompense del modulo",
+            )
+            try:
+                catalogo = ricompense_web.interpreta_catalogo(catalogo_risposta)
+            except ValueError:
+                catalogo_avviso = "Il catalogo delle ricompense del modulo non è stato riconosciuto; gli eventi futuri richiederanno identificazione dal DM."
+
+        scenario_prompt = game.SCENARI_AVVENTURA["1"][1]
+        adventure = {
+            "id": adventure_id,
+            "titolo": adventure_title,
+            "eroe": party_names[0],
+            "party": party_names,
+            "data": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "storia": [],
+            "note": "",
+            "modulo_pdf": module_pdf,
+            "modulo_testo": module_text,
+            "stato_dungeon": {
+                "motore": engine,
+                "modalita_gioco": data.get("modalita", "interattiva"),
+                "regole_aggiuntive": selected_rules,
+                "ricompense_versione": 1,
+                "torcia_turni": 6,
+                "torcia_attiva": True,
+                "frequenza_incontri": "raro",
+            },
+        }
+        with LOCK:
+            party = get_party(adventure, characters)
+        prompt = f"Gruppo di avventurieri: {', '.join(party_names)}. {scenario_prompt}"
+        mode = adventure["stato_dungeon"]["modalita_gioco"]
+        if mode == "classica":
+            prompt += "\n" + "\n".join(
+                batch["testo"] for batch in game.genera_batteria_party(party, adventure)
+            )
+        adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
+        response = game.chiama_gemini(
+            adventure["storia"], key,
+            game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT,
+            pdf_path=scanned_module_path(adventure),
+            desc_attesa="sta generando la scena iniziale",
+        )
+        aggiorna_ambiente_web(adventure, response)
+        death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
+        response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False)
+        if ricompense_web.MARKER.search(response):
+            response = ricompense_web.MARKER.sub("", response).strip()
+            response += "\n\n[Le ricompense della scena iniziale non sono state applicate: verifica con il DM.]"
+        with LOCK:
+            for hero in party:
+                DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
+            DB.salva_metadati_avventura(adventure)
+            with DB.conn:
+                _, scartati = ricompense_web.registra_catalogo(DB.conn, adventure_id, catalogo)
+                response = ricompense_web.applica(DB.conn, adventure, party, response,
+                                                 bonus_mo='pe_oro' in selected_rules)
+            if scartati:
+                catalogo_avviso = f"{scartati} voci del catalogo ricompense non sono state riconosciute; sarà necessaria una verifica durante la partita."
+            if catalogo_avviso:
+                response += "\n\n[" + catalogo_avviso + "]"
+            adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+            DB.aggiungi_messaggio(adventure_id, "user", prompt)
+            DB.aggiungi_messaggio(adventure_id, "model", response)
+            AUTH_STORE.add_member(user["id"], adventure_id)
+            AUTH_STORE.set_member_character(user["id"], adventure_id, party_names[0])
+            AUTH_STORE.add_adventure_owner(user["id"], adventure_id)
+        json_response(self, 200, {"ok": True, "adventure": adventure_view(adventure, user)})
+        return
 
     def log_message(self, format, *args):
         _ = format, args
