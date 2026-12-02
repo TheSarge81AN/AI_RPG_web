@@ -24,7 +24,6 @@ def character_sheet_details(character, game):
     attributes = ("forza", "intelligenza", "saggezza", "destrezza", "costituzione", "carisma")
     return {
         "caratteristiche": {field: character.get(field, "—") for field in attributes},
-        "equipaggiamento": character.get("equip") or [],
         "incantesimi": {
             "preparati": character.get("incantesimi_memorizzati") or [],
             "slot": game.slot_incantesimi_per_cerchio(

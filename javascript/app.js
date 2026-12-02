@@ -1343,11 +1343,7 @@ function showCharacterSheet(name) {
     '',
     `Forza ${stats.forza} · Intelligenza ${stats.intelligenza} · Saggezza ${stats.saggezza}`,
     `Destrezza ${stats.destrezza} · Costituzione ${stats.costituzione} · Carisma ${stats.carisma}`,
-    '',
-    'Inventario',
-    ...character.equipaggiamento.map(item => `• ${item}`),
   ];
-  if (!character.equipaggiamento.length) lines.push('Vuoto');
   if (Object.keys(spells.slot).length) {
     lines.push('', 'Incantesimi', `Preparati: ${spells.preparati.join(', ') || 'nessuno'}`);
     for (const [circle, total] of Object.entries(spells.slot)) {
