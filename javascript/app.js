@@ -1084,7 +1084,9 @@ function renderActive(allowAutoScroll = true) {
     renderedStoryPageCount = pages.length;
     messages.querySelectorAll('.message-dice-link').forEach(link => {
       link.addEventListener('click', event => {
-        const popup = window.open(link.href, 'dndDicePopup', 'popup=yes,width=1000,height=760,resizable=yes,scrollbars=yes');
+        const width = Math.min(1000, window.screen.availWidth);
+        const height = Math.min(350, window.screen.availHeight);
+        const popup = window.open(link.href, 'dndDicePopup', `popup=yes,width=${width},height=${height},resizable=yes,scrollbars=yes`);
         if (popup) {
           event.preventDefault();
           popup.focus();
