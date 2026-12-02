@@ -75,15 +75,10 @@ const COMMON_COMMANDS = [
 const BECMI_COMMANDS = [
   ...COMMON_COMMANDS,
   {label:'/help', value:'/help', description:'Mostra la guida rapida.'},
-  {label:'/aiuto', value:'/aiuto', description:'Alias di /help.'},
   {label:'/help pdf', value:'/help pdf', description:'Genera il manuale comandi PDF.'},
-  {label:'/comandi pdf', value:'/comandi pdf', description:'Alias per generare il manuale comandi PDF.'},
-  {label:'/inventario [nome|party]', value:'/inventario ', description:'Mostra l’inventario di un personaggio o del party.'},
-  {label:'/zaino [nome|party]', value:'/zaino ', description:'Alias di /inventario.'},
+  {label:'/inventario', value:'/inventario ', description:'Scrivi /inventario Nome (senza parentesi) o /inventario party.'},
   {label:'/livello', value:'/livello', description:'Verifica e applica gli avanzamenti dovuti per PE senza consumare un turno.'},
-  {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra grimorio e slot.'},
-  {label:'/incantesimi', value:'/incantesimi', spellCommand:true, description:'Mostra grimorio e slot (comando per Chierici).'},
-  {label:'/grimorio', value:'/grimorio', description:'Mostra slot, incantesimi preparati e appresi compatibili.'},
+  {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra slot e incantesimi preparati e appresi.'},
   {label:'/catalogo [personaggio]', value:'/catalogo ', description:'Mostra il catalogo generale della classe, anche per incantesimi non appresi.'},
   {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara o sostituisce un incantesimo del personaggio selezionato.'},
   {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia un incantesimo preparato dal personaggio selezionato, se ha uno slot disponibile.'},
@@ -96,12 +91,10 @@ const BECMI_COMMANDS = [
   {label:'/modalita [tipo]', value:'/modalita ', description:'Usa interattiva o classica.'},
   {label:'/regola', value:'/regola help', description:'Mostra e applica le regole deterministiche selezionate per l’avventura.'},
   {label:'/scheda pdf', value:'/scheda pdf', description:'Esporta la scheda del primo eroe del party.'},
-  {label:'/mappa pdf', value:'/mappa pdf', description:'Esporta la mappa tattica PDF.'},
   {label:'/esporta', value:'/esporta', description:'Esporta la cronaca della campagna.'},
   {label:'/esporta mappa', value:'/esporta mappa', description:'Esporta la mappa tattica PDF.'},
   {label:'/esporta scheda', value:'/esporta scheda', description:'Scarica le schede PDF del party, in ZIP se sono più di una.'},
   {label:'/suoni [test|prova]', value:'/suoni ', description:'Attiva/disattiva gli effetti o prova i suoni.'},
-  {label:'/audio [test|prova]', value:'/audio ', description:'Alias di /suoni.'}
 ];
 const IRONSWORN_COMMANDS = [
   ...COMMON_COMMANDS,
@@ -840,8 +833,9 @@ function renderState() {
 
   const chars = document.getElementById('characterList');
   chars.innerHTML = state.my_characters.length ? state.my_characters.map(c =>
-    `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="character-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
+    `<div class="hero"><div class="party-hero-head"><button class="secondary character-sheet" type="button" data-character="${escapeHtml(c.nome)}">${escapeHtml(c.nome)}</button><button class="character-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
   ).join('') : '<div class="muted">Crea un personaggio per partecipare.</div>';
+  bindCharacterSheets(chars);
   chars.querySelectorAll('.character-delete').forEach(button => {
     button.onclick = () => deleteCharacter(button.dataset.character);
   });
@@ -1106,7 +1100,7 @@ function renderActive(allowAutoScroll = true) {
     const safeName = escapeHtml(c.nome);
     const ownerClass = c.owned_by_current_user ? '' : ' other-player';
     const actions = c.owned_by_current_user
-      ? `<div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>${magicButton(c)}</div>`
+      ? `<div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="character-sheet sheet-icon" type="button" title="Visualizza scheda" aria-label="Visualizza scheda di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg></button>${magicButton(c)}</div>`
       : '';
     const levelButton = c.owned_by_current_user && c.livello_disponibile
       ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">&#8593;</button>` : '';
@@ -1115,6 +1109,7 @@ function renderActive(allowAutoScroll = true) {
   party.querySelectorAll('.level-up-button').forEach(button => {
     button.onclick = () => advanceCharacterLevel(button);
   });
+  bindCharacterSheets(party);
   party.querySelectorAll('.inventory-button').forEach(button => {
     button.onclick = () => showInventory(button.dataset.character);
   });
@@ -1322,6 +1317,37 @@ async function showMagic(name) {
     return;
   }
   await showCharacterDrawer(name, `Incantesimi - ${name}`, '/magia', 'Caricamento incantesimi...', 'Nessun incantesimo disponibile.');
+}
+
+function bindCharacterSheets(container) {
+  container.querySelectorAll('.character-sheet').forEach(button => {
+    button.onclick = () => showCharacterSheet(button.dataset.character);
+  });
+}
+
+function showCharacterSheet(name) {
+  const character = state?.owned_characters?.find(item => item.nome === name);
+  if (!character) return;
+  const stats = character.caratteristiche;
+  const spells = character.incantesimi;
+  const lines = [
+    `${character.classe} · ${character.razza} · Livello ${character.livello} · ${character.allineamento}`,
+    `PF ${character.pf_attuali}/${character.pf_max} · CA ${character.ca} · PE ${character.pe} · MO ${character.mo}`,
+    '',
+    `Forza ${stats.forza} · Intelligenza ${stats.intelligenza} · Saggezza ${stats.saggezza}`,
+    `Destrezza ${stats.destrezza} · Costituzione ${stats.costituzione} · Carisma ${stats.carisma}`,
+    '',
+    'Inventario',
+    ...character.equipaggiamento.map(item => `• ${item}`),
+  ];
+  if (!character.equipaggiamento.length) lines.push('Vuoto');
+  if (Object.keys(spells.slot).length) {
+    lines.push('', 'Incantesimi', `Preparati: ${spells.preparati.join(', ') || 'nessuno'}`);
+    for (const [circle, total] of Object.entries(spells.slot)) {
+      lines.push(`Cerchio ${circle}: ${spells.usati[circle] || 0}/${total} slot usati`);
+    }
+  }
+  openDrawer(`Scheda — ${name}`, lines.join('\n'));
 }
 
 async function showInventory(name) {

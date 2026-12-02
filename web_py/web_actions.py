@@ -225,11 +225,13 @@ def execute_slash(adventure, party, action, actor_name=None):
         text, _ = capture_console(lambda: game.verifica_livello_comando(selected))
         return True, text
 
-    if lower.startswith(("/inventario", "/zaino", "/equip")):
-        command = lower.split(maxsplit=1)[0]
+    command, *_ = lower.split(maxsplit=1) or [""]
+    if command in ("/inventario", "/zaino", "/equip"):
         name = stripped[len(command):].strip()
-        if name and name.lower() not in ("party", "tutti"):
-            selected = next((e for e in eroi if e["nome"].lower() == name.lower()), None)
+        if name.startswith("[") and name.endswith("]"):
+            name = name[1:-1].strip()
+        if name and name.casefold() not in ("party", "tutti"):
+            selected = next((e for e in eroi if e["nome"].casefold() == name.casefold()), None)
             text, _ = capture_console(lambda: game.mostra_inventario(selected) if selected else print("Personaggio non trovato."))
         else:
             text, _ = capture_console(lambda: game.mostra_inventario_party(eroi))

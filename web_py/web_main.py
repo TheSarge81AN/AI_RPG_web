@@ -491,8 +491,8 @@ def build_api_state(user):
             for character in visible_characters
         ],
         "owned_characters": [
-            character_view(character) for name, character in characters.items()
-            if name.casefold() in owned_name_keys
+            {**character_view(character), **web_characters.character_sheet_details(character, game)}
+            for name, character in characters.items() if name.casefold() in owned_name_keys
         ],
         "my_characters": [character_view(character) for name, character in characters.items()
                           if name.casefold() in owned_name_keys and not character.get("deceduto") and character["pf_attuali"] > 0],

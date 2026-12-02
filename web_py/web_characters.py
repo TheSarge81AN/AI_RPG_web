@@ -20,6 +20,21 @@ def character_view(character, game):
     }
 
 
+def character_sheet_details(character, game):
+    attributes = ("forza", "intelligenza", "saggezza", "destrezza", "costituzione", "carisma")
+    return {
+        "caratteristiche": {field: character.get(field, "—") for field in attributes},
+        "equipaggiamento": character.get("equip") or [],
+        "incantesimi": {
+            "preparati": character.get("incantesimi_memorizzati") or [],
+            "slot": game.slot_incantesimi_per_cerchio(
+                character["classe"], character["livello"], character.get("immortale", False)
+            ),
+            "usati": character.get("slot_usati") or {},
+        },
+    }
+
+
 def editable_character_view(hero):
     return {field: hero[field] for field in EDITABLE_CHARACTER_FIELDS}
 
