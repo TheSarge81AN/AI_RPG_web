@@ -63,6 +63,8 @@ Se la rete richiede un proxy, impostare `HTTP_PROXY` e `HTTPS_PROXY` nell'ambien
 
 ### Interfaccia web
 
+In **Nuovo personaggio**, **Annulla** chiude il modulo anche a nome vuoto. Quando crei un’avventura, **Inizia** si disabilita fino alla risposta. Ripetendo la stessa configurazione sullo stesso account, il server restituisce l’avventura già creata. Per crearne un’altra puoi scegliere un titolo diverso.
+
 Per usare il nuovo menu web locale:
 
 ```bash
