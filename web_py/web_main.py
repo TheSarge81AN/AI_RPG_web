@@ -19,6 +19,7 @@ from urllib.parse import quote as url_quote, urlsplit
 
 import db_backend
 import dnd_fork as game
+from rpg_core import normalizza_testo, normalizza_titolo
 from IRONSWORN import ironsworn_db
 from IRONSWORN import ironsworn_avventura
 from IRONSWORN import ironsworn_dati
@@ -157,6 +158,37 @@ def adventure_lock_for(adventure_id):
 
 def safe_adventures():
     return DB.carica_tutte_avventure()
+
+
+DUPLICATE_ADVENTURE_ERROR = {
+    "error": "Esiste già un'avventura con questo titolo e gli stessi personaggi."
+}
+
+
+def has_duplicate_adventure(title, party_names, engine):
+    """Confronta le avventure salvate. Da chiamare con LOCK acquisito."""
+    title_key = normalizza_titolo(title) or normalizza_testo(title).casefold()
+    party_key = {name.strip().casefold() for name in party_names}
+    rows = DB.conn.execute(
+        "SELECT titolo, eroe_nome, party_json, stato_dungeon_json FROM avventure"
+    ).fetchall()
+    for row in rows:
+        saved_title = row["titolo"]
+        if (normalizza_titolo(saved_title) or normalizza_testo(saved_title).casefold()) != title_key:
+            continue
+        try:
+            dungeon = json.loads(row["stato_dungeon_json"] or "{}")
+        except ValueError:
+            dungeon = {}
+        if adventure_engine({"stato_dungeon": dungeon or {}}) != engine:
+            continue
+        try:
+            saved_party = json.loads(row["party_json"] or "[]")
+        except ValueError:
+            saved_party = []
+        if {name.strip().casefold() for name in (saved_party or [row["eroe_nome"]])} == party_key:
+            return True
+    return False
 
 
 def safe_characters():
@@ -382,17 +414,18 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
         },
     }
     ironsworn_avventura.stato_avventura(adventure)
-    if from_oracle:
-        prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
-    else:
-        prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
-    adventure["storia"] = []
     with LOCK:
+        if has_duplicate_adventure(title, adventure["party"], ironsworn_fork.MOTORE_IRONSWORN):
+            return 409, DUPLICATE_ADVENTURE_ERROR
         DB.salva_metadati_avventura(adventure)
         AUTH_STORE.add_member(user["id"], adventure["id"])
         AUTH_STORE.set_member_character(user["id"], adventure["id"], party[0]["nome"])
         AUTH_STORE.add_adventure_owner(user["id"], adventure["id"])
     try:
+        if from_oracle:
+            prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
+        else:
+            prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
         ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale")
     except Exception:
         with LOCK:

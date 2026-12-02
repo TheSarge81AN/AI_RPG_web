@@ -70,6 +70,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert data['adventure']['schede_ironsworn'][0]['nome'] == 'Aela'
 		assert len(data['adventure']['storia']) == 2
 		assert set(web.safe_characters()) == dnd_before
+		calls = len(prompts)
+		status, duplicate, _ = request('/api/adventure', a, {'motore': 'ironsworn', 'party': ['aela']})
+		assert status == 409 and 'stessi personaggi' in duplicate['error'], duplicate
+		assert len(prompts) == calls
 
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': 'Alzo la torcia'})
 		assert status == 200 and len(data['adventure']['storia']) == 4, data
@@ -130,6 +134,27 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert set(web.safe_characters()) == dnd_before
 		status, state, _ = request('/api/state', a)
 		assert any(x['motore'] == 'ironsworn' for x in state['adventures'])
+
+		from concurrent.futures import ThreadPoolExecutor
+		web.IRONSWORN_DB.crea(pgmod.crea_personaggio('Eira', STAT, ASSET), alice['id'])
+		def start_ironsworn(title, party):
+			return request('/api/adventure', a, {'motore': 'ironsworn', 'titolo': title, 'party': party})
+		with ThreadPoolExecutor(max_workers=2) as pool:
+			first = pool.submit(start_ironsworn, 'Voto del Nord', ['Aela', 'Eira'])
+			second = pool.submit(start_ironsworn, '  VOTO  del nord ', ['Eira', 'Aela'])
+			assert sorted([first.result()[0], second.result()[0]]) == [200, 409]
+		assert start_ironsworn('Voto del Nord', ['Eira'])[0] == 200
+
+		becmi = {'titolo': 'Voto del Nord', 'party': ['Thorin']}
+		with web.AUTH_STORE._connect() as conn:
+			conn.execute('UPDATE web_character_owners SET character_name = ? WHERE character_name = ?', ('Thorin', 'thorin'))
+		status, created, _ = request('/api/adventure', a, becmi)
+		assert status == 200
+		calls = len(prompts)
+		status, reused, _ = request('/api/adventure', a, becmi)
+		assert status == 200 and reused['adventure']['id'] == created['adventure']['id']
+		assert request('/api/adventure', a, {**becmi, 'titolo': 'Voto  del Nord'})[0] == 409
+		assert len(prompts) == calls
 	finally:
 		server.shutdown()
 		thread.join()

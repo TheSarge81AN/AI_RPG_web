@@ -866,6 +866,11 @@ class WebHandler(BaseHTTPRequestHandler):
         else:
             adventure_title = game.SCENARI_AVVENTURA["1"][0]
 
+        with LOCK:
+            if core.has_duplicate_adventure(adventure_title, party_names, engine):
+                json_response(self, 409, core.DUPLICATE_ADVENTURE_ERROR)
+                return
+
         catalogo = []
         catalogo_avviso = ""
         if module_pdf:
@@ -924,6 +929,9 @@ class WebHandler(BaseHTTPRequestHandler):
             response = ricompense_web.MARKER.sub("", response).strip()
             response += "\n\n[Le ricompense della scena iniziale non sono state applicate: verifica con il DM.]"
         with LOCK:
+            if core.has_duplicate_adventure(adventure_title, party_names, engine):
+                json_response(self, 409, core.DUPLICATE_ADVENTURE_ERROR)
+                return
             for hero in party:
                 DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
             DB.salva_metadati_avventura(adventure)
