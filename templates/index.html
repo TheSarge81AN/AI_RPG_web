@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=7">
+  <link rel="stylesheet" href="/css/app.css?v=8">
   <title>Avventure Fantasy</title>
   
 </head>
@@ -78,8 +78,16 @@
           <select id="actionActor" disabled><option value="">Nessun personaggio</option></select>
         </div>
         <textarea id="action" aria-label="Azione o comando" placeholder="Descrivi cosa fai o digita un comando."></textarea>
-        <button id="commandsBtn" class="secondary" type="button" aria-label="Mostra i comandi disponibili">Comandi</button>
-        <button id="sendBtn">Invia</button>
+        <button id="commandsBtn" class="secondary" type="button" aria-label="Mostra i comandi disponibili">
+          <span class="composer-button-label">Comandi</span>
+          <span class="composer-button-compact" aria-hidden="true">Com.</span>
+        </button>
+        <button id="sendBtn" type="button" aria-label="Invia il messaggio">
+          <span class="composer-button-label">Invia</span>
+          <svg class="composer-button-compact" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M4 12h15m-6-6 6 6-6 6"/>
+          </svg>
+        </button>
       </div>
     </div>
   </section>
