@@ -99,6 +99,12 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert web.IRONSWORN_DB.carica('Aela') is not None
 		status, data, _ = request('/api/join', b, {'adventure_id': adv, 'character': 'Brenn'})
 		assert status == 200 and data['adventure']['party'] == ['Aela', 'Brenn'], data
+		status, data, _ = request('/api/action', a, {
+			'adventure_id': adv, 'group': True, 'action': 'Cerchiamo un passaggio.'
+		})
+		assert status == 200, data
+		assert prompts[-1][0].startswith('[Gruppo] Cerchiamo un passaggio.'), prompts[-1][0]
+		assert 'partecipano all\'azione: Aela.' in prompts[-1][0], prompts[-1][0]
 		status, state, _ = request('/api/state', b)
 		assert not any(c['nome'] == 'Aela' for c in state['characters']), state
 		status, _, _ = request('/api/adventure/character-edit', a, {'adventure_id': adv, 'character': 'Aela', 'operation': 'load'})

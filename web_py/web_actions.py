@@ -539,7 +539,11 @@ def applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule
     if invalid_pf:
         response += "\n\n[PF non registrati per " + ", ".join(invalid_pf) + ": il riquadro del DM contiene valori non validi. Chiedi una correzione o usa la matita del creatore.]"
     return applica_riposo_narrato(response, adventure, party, consentito=allow_rest and not is_rule_resolution)
-def perform_action(adventure_id, action, user, actor=""):
+def group_action_message(action, group_names):
+    return f"[Gruppo] {action}\n(Personaggi del giocatore che partecipano all'azione: {group_names}.)"
+
+
+def perform_action(adventure_id, action, user, actor="", group=False):
     with adventure_lock_for(adventure_id):
         with LOCK:
             adventure = safe_adventures().get(adventure_id)
@@ -547,7 +551,7 @@ def perform_action(adventure_id, action, user, actor=""):
                 return 404, {"error": "Avventura non trovata."}
             is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
         if is_ironsworn:
-            return perform_ironsworn_action(adventure, action, user, actor)
+            return perform_ironsworn_action(adventure, action, user, actor, group)
         with LOCK:
             party = get_party(adventure, safe_characters())
         if not AUTH_STORE.is_member(user["id"], adventure_id):
@@ -598,8 +602,10 @@ def perform_action(adventure_id, action, user, actor=""):
                 return 409, {"error": "Non è possibile identificare il tuo personaggio in questa avventura. Contatta il proprietario della sessione."}
             AUTH_STORE.set_member_character(user["id"], adventure_id, character_name)
 
-        party_actions = None if actor and action.startswith("/") else parse_party_action_lines(
-            action, party_names, require_colon=bool(actor)
+        explicit_selection = bool(actor) or group
+        group_names = ""
+        party_actions = None if explicit_selection and action.startswith("/") else parse_party_action_lines(
+            action, party_names, require_colon=explicit_selection
         )
         if party_actions == []:
             return 400, {"error": "Ogni riga deve iniziare con il nome di un personaggio del party, seguito dalla sua azione. Per una domanda diretta usa /dm seguito dal messaggio."}
@@ -617,13 +623,20 @@ def perform_action(adventure_id, action, user, actor=""):
             character_name = party_actions[0][0]
         else:
             multi_actor_actions = False
-            actor_override = action_actor_override(action, party_names, require_colon=bool(actor))
+            actor_override = action_actor_override(action, party_names, require_colon=explicit_selection)
             if actor_override:
                 actor, action = actor_override
             if actor:
                 if actor.casefold() not in owned_names or actor.casefold() not in party_names_normalized:
                     return 403, {"error": f"Non puoi agire con {actor}. Scegli un tuo personaggio presente nel party."}
                 character_name = actor
+            elif group and not action.startswith("/"):
+                eligible = [hero["nome"] for hero in party if hero["nome"].casefold() in owned_names
+                            and not hero.get("deceduto") and hero["pf_attuali"] > 0]
+                if not eligible:
+                    return 403, {"error": "Nessun tuo personaggio cosciente nel gruppo."}
+                character_name = eligible[0]
+                group_names = ", ".join(eligible)
         if "[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE:" in action.upper():
             return 400, {"error": "Il testo di autorizzazione al lancio è riservato al motore; usa /lancia."}
 
@@ -742,7 +755,9 @@ def perform_action(adventure_id, action, user, actor=""):
         if adventure.get("buio_totale"):
             action += "\n[STATO AMBIENTALE: BUIO TOTALE.]"
 
-        if not multi_actor_actions:
+        if group_names:
+            action = group_action_message(action, group_names)
+        elif not multi_actor_actions:
             action = f"[{character_name}] {action}"
         adventure["storia"].append({"role": "user", "parts": [{"text": action}]})
         with LOCK:
@@ -769,7 +784,7 @@ def perform_action(adventure_id, action, user, actor=""):
                     hero['equip'] = list(current[hero['nome']]['equip'])
             warnings = game.aggiorna_tempo_e_torce(adventure, party)
             response = applica_risposta_dm(response, party, adventure, death_saves_enabled, is_rule_resolution,
-                                          player_action=player_action, actor_name="" if multi_actor_actions else character_name)
+                                          player_action=player_action, actor_name="" if multi_actor_actions or group_names else character_name)
             for hero in party:
                 DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
             state = adventure.get('stato_dungeon', {})

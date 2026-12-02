@@ -40,6 +40,7 @@ web.DB.aggiungi_messaggio('iron-ui', 'model', 'Cronaca Ironsworn')
 web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(guest['id'], 'iron-ui')
+web.AUTH_STORE.create_session(owner['id'])
 
 script = """
 (async () => {
@@ -56,6 +57,7 @@ script = """
 	check(document.querySelector('.adv.active')?.dataset.id === 'legacy-ui', 'selezione BECMI');
 	const actorSelect = document.getElementById('actionActor');
 	check(actorSelect.value === 'Thorin', 'personaggio predefinito BECMI');
+	check(actorSelect.options[0].textContent === 'Gruppo', 'Gruppo prima voce anche con un solo personaggio');
 	document.querySelector('input[name="engineMode"][value="ironsworn"]').click();
 	check(document.getElementById('characterList').hidden && !document.getElementById('ironswornCharacterList').hidden, 'lista Ironsworn');
 	check(document.getElementById('ironswornCharacterList').textContent.includes('Aela'), 'personaggio Ironsworn');
@@ -68,8 +70,10 @@ script = """
 	document.querySelector('.adv[data-id="iron-ui"]').click();
 	check(document.getElementById('messages').textContent.includes('Cronaca Ironsworn'), 'cronaca Ironsworn selezionata');
 	check(document.querySelector('.adv.active')?.dataset.id === 'iron-ui', 'selezione Ironsworn');
-	check(actorSelect.value === 'Aela', 'primo personaggio proprio selezionato');
-	check(Array.from(actorSelect.options, option => option.value).join(',') === 'Aela,Brenn', 'selettore limitato ai propri personaggi nel party');
+	check(actorSelect.value === '', 'Gruppo predefinito con più personaggi che utenti online');
+	check(state.adventures.find(item => item.id === 'iron-ui').online_member_count === 1,
+	  'presenza: esclude i membri offline e conta una volta sola chi ha più sessioni');
+	check(Array.from(actorSelect.options, option => option.textContent).join(',') === 'Gruppo,Aela,Brenn', 'Gruppo prima dei propri personaggi');
 	actorSelect.value = 'Brenn';
 	actorSelect.dispatchEvent(new Event('change'));
 	await refresh(true);

@@ -247,7 +247,7 @@ def ironsworn_narrate(adventure, party, key, text, desc):
         DB.salva_metadati_avventura(adventure)
 
 
-def perform_ironsworn_action(adventure, action, user, selected_actor=""):
+def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
@@ -276,6 +276,16 @@ def perform_ironsworn_action(adventure, action, user, selected_actor=""):
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     requested, action = ironsworn_avventura.separa_attore(action, names)
+    if group and not requested and not selected_actor and not action.startswith("/"):
+        if not alive_owned:
+            return 403, cemetery_error if owned else not_yours_error
+        key = api_key_active()
+        if not key:
+            return 400, {"error": "Chiave Gemini non configurata."}
+        group_names = ", ".join(name for name in names if name in alive_owned)
+        ironsworn_narrate(adventure, party, key, web_actions.group_action_message(action, group_names),
+                         "sta valutando la scena")
+        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
     requested = requested or selected_actor
     actor = requested or AUTH_STORE.member_character(user["id"], adventure_id)
     actor = next((name for name in names if actor and name.casefold() == actor.casefold()), None)
@@ -435,6 +445,7 @@ def build_api_state(user):
     owned_names = AUTH_STORE.character_names(user["id"])
     owned_name_keys = {name.casefold() for name in owned_names}
     online_adventures = AUTH_STORE.online_adventure_ids()
+    online_counts = AUTH_STORE.online_member_counts()
     visible_character_keys = set(owned_name_keys)
     for adventure in adventures.values():
         if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
@@ -456,6 +467,7 @@ def build_api_state(user):
         view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
         view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
         view["members"] = AUTH_STORE.member_names(adventure["id"])
+        view["online_member_count"] = online_counts.get(adventure["id"], 0)
         adventure_data.append(view)
     cemetery = []
     for name, character in characters.items():

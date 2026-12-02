@@ -892,7 +892,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 adventure_id = str(data.get("adventure_id", ""))
                 action = str(data.get("action", "")).strip()
                 actor = data.get("actor", "")
-                if not isinstance(actor, str):
+                group = data.get("group", False)
+                if not isinstance(actor, str) or not isinstance(group, bool):
                     raise ValueError("Seleziona un personaggio valido.")
                 if not action:
                     json_response(self, 400, {"error": "Inserisci un'azione."})
@@ -900,7 +901,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 if len(action) > 4000:
                     json_response(self, 400, {"error": "L'azione non può superare 4000 caratteri."})
                     return
-                status, result = perform_action(adventure_id, action, user, actor.strip())
+                status, result = perform_action(adventure_id, action, user, actor.strip(), group)
                 json_response(self, status, result)
                 return
 

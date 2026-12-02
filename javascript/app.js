@@ -992,7 +992,7 @@ function magicButton(character) {
 const actionActor = document.getElementById('actionActor');
 let renderedActorOptions = '';
 actionActor.onchange = () => {
-  if (activeId && actionActor.value) selectedActors.set(activeId, actionActor.value);
+  if (activeId) selectedActors.set(activeId, actionActor.value);
 };
 
 function renderActionActor(adventure) {
@@ -1004,7 +1004,7 @@ function renderActionActor(adventure) {
     sheet?.owned_by_current_user && !sheet.morto && !sheet.deceduto &&
     (ironsworn || sheet.pf_attuali > 0 || allowDeathSaves)
   );
-  const options = actors.length ? actors.map(sheet => {
+  const options = actors.length ? '<option value="">Gruppo</option>' + actors.map(sheet => {
     const label = !ironsworn && sheet.pf_attuali <= 0 ? `${sheet.nome} (0 PF)` : sheet.nome;
     return `<option value="${escapeHtml(sheet.nome)}">${escapeHtml(label)}</option>`;
   }).join('') : '<option value="">Nessun personaggio</option>';
@@ -1015,7 +1015,9 @@ function renderActionActor(adventure) {
   actionActor.disabled = !actors.length;
   const saved = selectedActors.get(adventure?.id);
   const defaultActor = actors.find(sheet => ironsworn || sheet.pf_attuali > 0) || actors[0];
-  const selected = actors.some(sheet => sheet.nome === saved) ? saved : defaultActor?.nome || '';
+  const preferGroup = (adventure?.party.length ?? 0) > (adventure?.online_member_count ?? 0);
+  const selected = saved === '' || actors.some(sheet => sheet.nome === saved)
+    ? saved : (preferGroup ? '' : defaultActor?.nome || '');
   if (actionActor.value !== selected) actionActor.value = selected;
 }
 
@@ -1651,7 +1653,10 @@ async function sendAction() {
       openDrawer('Esportazione', `Download avviato: ${filename}`);
       return;
     }
-    const result = await api('/api/action',{adventure_id:activeId,action,actor:actionActor.value});
+    const result = await api('/api/action',{
+      adventure_id:activeId, action, actor:actionActor.value,
+      group:!actionActor.disabled && actionActor.value === ''
+    });
     actionInput.value = '';
     document.getElementById('output').textContent = '';
     await refresh();

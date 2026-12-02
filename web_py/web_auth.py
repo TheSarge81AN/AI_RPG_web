@@ -405,6 +405,18 @@ class WebAuthStore:
 			""", (adventure_id, now, now - PRESENCE_TTL_SECONDS)).fetchone()
 		return row is not None
 
+	def online_member_counts(self):
+		now = int(time.time())
+		with self._connect() as conn:
+			rows = conn.execute("""
+				SELECT m.adventure_id, COUNT(DISTINCT m.user_id) AS online_count
+				FROM web_adventure_members m
+				JOIN web_sessions s ON s.user_id = m.user_id
+				WHERE s.expires_at > ? AND s.last_seen_at > ?
+				GROUP BY m.adventure_id
+			""", (now, now - PRESENCE_TTL_SECONDS)).fetchall()
+		return {row["adventure_id"]: row["online_count"] for row in rows}
+
 	def owns_character(self, user_id, character_name):
 		with self._connect() as conn:
 			row = conn.execute(

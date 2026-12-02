@@ -142,6 +142,12 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), patch.object(web.game
 			'adventure_id': adventure['id'], 'actor': 'Elara', 'action': 'Apro la porta.\nAscolto i rumori.'
 		})
 		assert selected.get('ok') and gemini_calls[-1][-1]['parts'][0]['text'].startswith('[Elara] Apro la porta.\nAscolto'), selected
+		group = post('/api/action', {
+			'adventure_id': adventure['id'], 'group': True, 'action': 'Cerchiamo un passaggio.'
+		})
+		group_message = gemini_calls[-1][-1]['parts'][0]['text']
+		assert group.get('ok') and group_message.startswith('[Gruppo] Cerchiamo un passaggio.'), group
+		assert 'Dorian, Elara' in group_message, group_message
 		rejected = post('/api/action', {'adventure_id': adventure['id'], 'actor': 'Estraneo', 'action': '/livello'})
 		assert 'Scegli un tuo personaggio' in rejected.get('error', ''), rejected
 		adventure_record = web.DB.carica_tutte_avventure()[adventure['id']]
