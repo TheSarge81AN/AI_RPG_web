@@ -584,9 +584,7 @@ def perform_action(adventure_id, action, user, actor="", group=False):
             )
             death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
             response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False, direct_dm=True)
-            if ricompense_web.MARKER.search(response) or ricompense_web.INCONTRO_MARKER.search(response):
-                response = ricompense_web.INCONTRO_MARKER.sub("", ricompense_web.MARKER.sub("", response)).strip()
-                response += "\n\n[Nessun evento di ricompensa è stato registrato durante la domanda fuori gioco.]"
+            response = ricompense_web.pulisci_narrazione(response)
             adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
             with LOCK:
                 for hero in party:

@@ -1,4 +1,6 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
+import logging
+
 import web_py.web_main as core
 from character_creation import CARATTERISTICHE
 from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
@@ -872,7 +874,6 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
 
         catalogo = []
-        catalogo_avviso = ""
         if module_pdf:
             catalogo_input = module_text or "Analizza il modulo PDF allegato."
             catalogo_risposta = game.chiama_gemini(
@@ -883,8 +884,8 @@ class WebHandler(BaseHTTPRequestHandler):
             )
             try:
                 catalogo = ricompense_web.interpreta_catalogo(catalogo_risposta)
-            except ValueError:
-                catalogo_avviso = "Il catalogo delle ricompense del modulo non è stato riconosciuto; gli eventi futuri richiederanno identificazione dal DM."
+            except ValueError as exc:
+                logging.getLogger(__name__).info("Catalogo ricompense avventura %s: %s", adventure_id, exc)
 
         scenario_prompt = game.SCENARI_AVVENTURA["1"][1]
         adventure = {
@@ -918,7 +919,8 @@ class WebHandler(BaseHTTPRequestHandler):
         adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
         response = game.chiama_gemini(
             adventure["storia"], key,
-            game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT,
+            game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT
+            + ricompense_web.istruzioni([]),
             pdf_path=scanned_module_path(adventure),
             desc_attesa="sta generando la scena iniziale",
         )
@@ -927,7 +929,6 @@ class WebHandler(BaseHTTPRequestHandler):
         response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False)
         if ricompense_web.MARKER.search(response):
             response = ricompense_web.MARKER.sub("", response).strip()
-            response += "\n\n[Le ricompense della scena iniziale non sono state applicate: verifica con il DM.]"
         with LOCK:
             if core.has_duplicate_adventure(adventure_title, party_names, engine):
                 json_response(self, 409, core.DUPLICATE_ADVENTURE_ERROR)
@@ -940,9 +941,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 response = ricompense_web.applica(DB.conn, adventure, party, response,
                                                  bonus_mo='pe_oro' in selected_rules)
             if scartati:
-                catalogo_avviso = f"{scartati} voci del catalogo ricompense non sono state riconosciute; sarà necessaria una verifica durante la partita."
-            if catalogo_avviso:
-                response += "\n\n[" + catalogo_avviso + "]"
+                logging.getLogger(__name__).info("Catalogo ricompense avventura %s: %d voci scartate", adventure_id, scartati)
             adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
             DB.aggiungi_messaggio(adventure_id, "user", prompt)
             DB.aggiungi_messaggio(adventure_id, "model", response)

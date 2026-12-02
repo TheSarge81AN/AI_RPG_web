@@ -1,7 +1,9 @@
 """Protocollo riservato al DM per il registro delle ricompense web."""
 
 import json
+import logging
 import re
+from uuid import uuid4
 
 from BECMI import ricompense
 
@@ -9,19 +11,33 @@ from BECMI import ricompense
 MARKER = re.compile(r"\[RICOMPENSA DM:\s*([^\]\r\n]*)\]", re.IGNORECASE)
 INCONTRO_MARKER = re.compile(r"\[INCONTRO DM:\s*([^\]\r\n]*)\]", re.IGNORECASE)
 ID_EVENTO = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}\Z")
+NUOVO_INCONTRO = re.compile(r"\+[1-9][0-9]{0,3}\Z")
+RIEPILOGO_RICOMPENSE = re.compile(
+	r"(?im)^\[Ricompense - risultato del motore\][ \t]*(?:\r?\n(?![ \t]*\r?$)[^\r\n]+)*"
+	r"(?:\r?\n[ \t]*\r?\n)?"
+)
+AVVISI_RICOMPENSE = re.compile(
+	r"(?im)^\[(?:Le ricompense della scena iniziale non sono state applicate|"
+	r"Nessun evento di ricompensa è stato registrato durante la domanda fuori gioco|"
+	r"Il catalogo delle ricompense del modulo non è stato riconosciuto|"
+	r"\d+ voci del catalogo ricompense non sono state riconosciute)[^\]\r\n]*\][ \t]*$"
+)
+VALORI_MOSTRO = re.compile(
+	r"[ \t]*\(\s*GS\s*\d+(?:/\d+)?(?:\s*[,;]\s*\d+\s*(?:PE|XP|PX|MO|monete(?: d'oro)?)"
+	r"(?:\s+(?:ciascun[oa]|a testa|in totale))?)*\s*\)", re.IGNORECASE
+)
+logger = logging.getLogger(__name__)
 
 
 CATALOGO_PROMPT = (
 	"Analizza il modulo riservato e restituisci soltanto un array JSON di eventi di ricompensa "
 	"esplicitamente previsti, senza narrazione o Markdown. Ogni oggetto deve avere id ASCII unico "
-	"e stabile riferito a stanza e incontro, tipo (mostro, obiettivo, tesoro o oggetto), descrizione breve. "
-	"Per un mostro indica cr come stringa SRD (1/8, 1/4, 1/2, 1..30 o 0), quantita intera; "
-	"per GS 0 indica pe_gs_0 0 o 10 solo se noto, altrimenti usa cr null. "
+	"e stabile riferito alla scena, tipo (obiettivo, tesoro o oggetto), descrizione breve. "
+	"Escludi mostri e incontri: vengono registrati durante il gioco quando compaiono. "
 	"Per obiettivo o tesoro indica valore intero rispettivamente in PE o MO; per oggetto indica "
-	"il nome nel campo oggetto senza specificare destinatario. Non convertire i dadi vita BECMI in GS e non inventare valori. "
-	"Se il valore o il GS non sono esplicitamente noti, usa null. Non includere eventi immaginati "
-	"o già avvenuti; registra separatamente eventi distinti e usa quantità solo per un gruppo "
-	"che viene neutralizzato interamente insieme. Se non ci sono eventi riconoscibili restituisci []."
+	"il nome nel campo oggetto senza specificare destinatario. Non inventare valori. "
+	"Se il valore non è esplicitamente noto, usa null. Non includere eventi immaginati "
+	"o già avvenuti. Se non ci sono eventi riconoscibili restituisci []."
 )
 
 
@@ -43,6 +59,8 @@ def interpreta_catalogo(testo):
 def registra_catalogo(conn, adventure_id, eventi):
 	salvati = scartati = 0
 	for evento in eventi:
+		if isinstance(evento, dict) and evento.get('tipo') == 'mostro':
+			continue
 		if (not isinstance(evento, dict) or not isinstance(evento.get('id'), str)
 				or not ID_EVENTO.fullmatch(evento['id']) or not isinstance(evento.get('descrizione'), str)
 				or len(evento['descrizione']) > 200):
@@ -65,9 +83,20 @@ def prompt(conn, adventure_id):
 		"SELECT evento_id, tipo, descrizione, cr, quantita, valore, dettagli, stato "
 		"FROM ricompense_avventura WHERE avventura_id = ? ORDER BY evento_id", (adventure_id,)
 	).fetchall()
-	known = [dict(row) for row in rows]
+	known = []
+	for row in rows:
+		details = json.loads(row['dettagli'])
+		if row['tipo'] == 'mostro' and row['stato'] == 'previsto' and details.get('incontro_comparso') is False:
+			continue
+		known.append(dict(row, dettagli=details))
+	return istruzioni(known)
+
+
+def istruzioni(known):
 	return (
 		"\nRICOMPENSE RISERVATE AL MOTORE: non mostrare né anticipare il registro. "
+		"Nella narrazione ometti il GS, i PE e le monete da distribuire per i mostri e ogni stato della ricompensa, "
+		"anche dopo l'uccisione. Queste informazioni appartengono solo ai marcatori riservati. "
 		"Per un evento realmente completato ORA, emetti una sola riga "
 		"[RICOMPENSA DM: id|tipo|descrizione|valore|quantita|Nome1,Nome2]. "
 		"Tipo mostro: valore è il GS SRD (1/8, 1/4, 1/2, 1..30 o 0:0/0:10); "
@@ -77,53 +106,78 @@ def prompt(conn, adventure_id):
 		"quantita=1; includi il destinatario tra i partecipanti. Non usare ESITO DM: OGGETTO. "
 		"Indica solo i partecipanti effettivi tra i membri vivi del party. Il motore ripartisce e "
 		"applica i PE: non modificarli nei riquadri. Non emettere un tesoro anche come ESITO DM: TESORO. "
-		"Usa l'id previsto esatto per un evento previsto, solo quando è interamente completato; "
-		"per eventi nuovi crea un id stabile e specifico dell'occorrenza, diverso per incontri distinti. "
-		"Quando introduci un incontro nuovo, anche casuale, non ancora nel registro, emetti subito "
+		"Per le ricompense diverse dai mostri usa l'id esatto del registro o, per un evento nuovo, "
+		"crea un id stabile e specifico dell'occorrenza. Quando i mostri compaiono, emetti subito "
 		"[INCONTRO DM: id|descrizione|GS|quantita], con GS come sopra oppure ? se ignoto. "
-		"Questo registra soltanto l'incontro: riusa lo stesso id nel premio dopo la neutralizzazione. "
+		"Per un incontro nuovo usa +1 come id provvisorio (+2, +3 se più gruppi compaiono nello stesso turno), "
+		"anche se è previsto dal modulo o esistono mostri simili nel registro. Rendi la descrizione specifica della scena. "
+		"Il motore registra la comparsa e assegna l'id definitivo: per il premio copia l'id definitivo "
+		"e la descrizione dell'incontro corrispondente dal registro aggiornato. Non ripetere il marcatore per incontri già comparsi. "
 		"Non emettere il premio nello stesso turno della comparsa o della registrazione dell'incontro. "
-		"Emetti il premio soltanto in un turno successivo, dopo la neutralizzazione dell'intero gruppo. "
+		"Emetti il premio soltanto in un turno successivo, dopo la morte di tutti i mostri del gruppo. "
 		"Non assegnare mai premi per eventi soltanto previsti, falliti o già registrati nella cronaca. "
 		"Non usare marcatori per pagamenti o trasferimenti. Se GS o evento sono incerti, segnala la "
-		"necessità di verifica senza assegnare PE. Registro riservato (non divulgarlo): "
+		"necessità di verifica solo attraverso il marcatore d'incontro con GS ignoto. Registro riservato (non divulgarlo): "
 		+ json.dumps(known, ensure_ascii=False) + "\n"
 	)
+
+
+def pulisci_narrazione(response):
+	response = INCONTRO_MARKER.sub('', MARKER.sub('', response))
+	response = RIEPILOGO_RICOMPENSE.sub('', response)
+	response = AVVISI_RICOMPENSE.sub('', response)
+	return VALORI_MOSTRO.sub('', response).strip()
 
 
 def applica(conn, adventure, party, response, bonus_mo, consentito=True):
 	matches = list(MARKER.finditer(response))
 	encounters = list(INCONTRO_MARKER.finditer(response))
-	response = INCONTRO_MARKER.sub("", MARKER.sub("", response)).strip()
+	response = pulisci_narrazione(response)
 	if not matches and not encounters:
 		return response
 	reports = []
 	incontri_registrati_ora = set()
+	marcatori_incontro = set()
 	for marker in encounters:
 		parts = [part.strip() for part in marker.group(1).split('|')]
 		if len(parts) != 4:
 			reports.append("Incontro non registrato: formato del DM non valido.")
 			continue
 		eid, description, cr, count = parts
-		if (not consentito or not ID_EVENTO.fullmatch(eid) or not description or len(description) > 200
+		nuovo = NUOVO_INCONTRO.fullmatch(eid)
+		if (not consentito or not (nuovo or ID_EVENTO.fullmatch(eid)) or not description or len(description) > 200
 				or not count.isascii() or not count.isdigit() or not 1 <= int(count) <= 10000):
 			reports.append("Incontro non registrato: indicazioni non valide; chiedi verifica al DM.")
 			continue
-		event = {'id': eid, 'tipo': 'mostro', 'descrizione': description,
+		if tuple(parts) in marcatori_incontro:
+			continue
+		marcatori_incontro.add(tuple(parts))
+		event = {'id': f'incontro-{uuid4().hex}' if nuovo else eid, 'tipo': 'mostro', 'descrizione': description,
 				 'cr': None if cr == '?' else cr, 'quantita': int(count)}
 		if cr.startswith('0:'):
 			event.update(cr='0', pe_gs_0=int(cr[2:]) if cr[2:] in ('0', '10') else -1)
 		try:
-			result = ricompense.salva_previsione(conn, adventure['id'], event)
+			result = ricompense.salva_previsione(conn, adventure['id'], event, incontro_comparso=True)
+			registrato = not result['duplicato']
+			if result['duplicato']:
+				stesso_incontro = (
+					result['tipo'] == 'mostro'
+					and result['quantita'] == event['quantita']
+					and result['descrizione'].casefold() == description.casefold()
+					and (result['cr'] is None or event['cr'] is None or result['cr'] == event['cr'])
+					and (event['cr'] != '0' or result['valore'] in (None, event['pe_gs_0']))
+				)
+				if stesso_incontro:
+					registrato = ricompense.conferma_comparsa(conn, adventure['id'], event)
+				else:
+					event['id'] = f'incontro-{uuid4().hex}'
+					result = ricompense.salva_previsione(conn, adventure['id'], event, incontro_comparso=True)
+					registrato = not result['duplicato']
 		except ricompense.ErroreRicompensa as exc:
 			reports.append(f"Incontro non registrato: {exc}.")
 			continue
-		if result['duplicato']:
-			if result['tipo'] != 'mostro' or result['quantita'] != int(count) or (result['cr'] is not None and result['cr'] != event['cr']):
-				reports.append("Incontro non registrato: identificativo già utilizzato per un altro evento.")
-		else:
-			incontri_registrati_ora.add(eid)
-			reports.append("Incontro registrato; nessun PE assegnato prima della neutralizzazione.")
+		if registrato:
+			incontri_registrati_ora.update((eid, event['id']))
 	by_name = {h['nome'].casefold(): h for h in party if not h.get('deceduto')}
 	for match in matches:
 		fields = [part.strip() for part in match.group(1).split('|')]
@@ -173,6 +227,12 @@ def applica(conn, adventure, party, response, bonus_mo, consentito=True):
 		if existing and existing['stato'] == 'previsto':
 			compatible = existing['tipo'] == kind and existing['quantita'] == int(count)
 			if kind == 'mostro':
+				comparso = json.loads(existing['dettagli']).get('incontro_comparso')
+				if comparso is False:
+					reports.append("PE non registrati: l'incontro è previsto dal modulo ma non è ancora comparso.")
+					continue
+				if comparso is True:
+					compatible = compatible and existing['descrizione'].casefold() == description.casefold()
 				compatible = compatible and (existing['cr'] is None or existing['cr'] == event['cr'])
 				if event['cr'] == '0' and existing['valore'] is not None:
 					compatible = compatible and existing['valore'] == event['pe_gs_0']
@@ -192,16 +252,14 @@ def applica(conn, adventure, party, response, bonus_mo, consentito=True):
 			reports.append(f"Ricompensa non registrata: {exc}.")
 			continue
 		if result['duplicato']:
-			reports.append(f"Evento {eid} già registrato: nessuna nuova ricompensa.")
 			continue
 		for quota in result['quote']:
 			hero = by_name[quota['nome'].casefold()]
 			hero['pe'], hero['mo'] = quota['saldo_pe'], quota['saldo_mo']
 			hero.setdefault('equip', []).extend(quota['oggetti'])
-		reports.append(result['report'])
 	for hero in party:
 		pattern = rf"(\[\s*{re.escape(hero['nome'])}\s*\|[^\]\r\n]*?\|\s*MO:\s*)\d+(\s*\|\s*PE:\s*)\d+"
 		response = re.sub(pattern, lambda m: f"{m.group(1)}{hero['mo']}{m.group(2)}{hero['pe']}", response, flags=re.IGNORECASE)
-	if not reports:
-		return response
-	return response + "\n\n[Ricompense - risultato del motore]\n" + "\n".join(reports)
+	if reports:
+		logger.info("Registro ricompense avventura %s: %s", adventure['id'], " ".join(reports))
+	return response

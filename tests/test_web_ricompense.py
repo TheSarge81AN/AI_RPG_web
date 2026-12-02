@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 import web_py.web_main as web
+from BECMI import ricompense
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
 player = web.AUTH_STORE.add_user('player', 'Player-password-123')
@@ -73,35 +74,42 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		status, _, _ = request('/api/adventure/rewards', {'adventure_id':'rewards'})
 		assert status == 401
 		assert 'id="rewardsBtn"' in web.PAGE and 'id="rewardsDialog"' in web.PAGE
+		legacy = ('Quattro scheletri (GS 1/4, 50 XP ciascuno) avanzano.\n\n'
+			'[Ricompense - risultato del motore]\nEvento previsto\nThorin: +50 PE, +0 MO\n\n'
+			'La torcia si spegne.')
+		web.DB.aggiungi_messaggio('rewards', 'model', legacy)
+		assert web.safe_adventures()['rewards']['storia'][-1]['parts'][0]['text'] == (
+			'Quattro scheletri avanzano.\n\nLa torcia si spegne.')
+		assert web.DB.carica_tutte_avventure()['rewards']['storia'][-1]['parts'][0]['text'] == legacy
 		response_text = 'Un mostro cade.\n[RICOMPENSA DM: non-registrato|mostro|Mostro|1/4|1|Thorin,Elara,Kael]'
 		story = action('Thorin: attacca.')
-		assert values() == [(0,10),(0,10),(0,10)] and 'incontro non' in story, story
-		response_text = 'Due goblin compaiono.\n[INCONTRO DM: goblin-corridoio|Due goblin|1/4|2]\n[RICOMPENSA DM: goblin-corridoio|mostro|Due goblin|1/4|2|Thorin,Elara,Kael]'
+		assert values() == [(0,10),(0,10),(0,10)] and story == 'Un mostro cade.', story
+		response_text = 'Due goblin (GS 1/4, 50 XP ciascuno) compaiono.\n[INCONTRO DM: goblin-corridoio|Due goblin|1/4|2]\n[RICOMPENSA DM: goblin-corridoio|mostro|Due goblin|1/4|2|Thorin,Elara,Kael]'
 		story = action('Thorin: avanza.')
 		assert values() == [(0,10),(0,10),(0,10)], values()
-		assert 'INCONTRO DM:' not in story and 'RICOMPENSA DM:' not in story, story
-		assert 'Premio non registrato' in story and '+34 PE' not in story, story
+		assert story == 'Due goblin compaiono.', story
 		row = web.DB.conn.execute("SELECT stato FROM ricompense_avventura WHERE avventura_id = ? AND evento_id = ?", ('rewards','goblin-corridoio')).fetchone()
 		assert row['stato'] == 'previsto', row
 		status, result, _ = request('/api/adventure/rewards', {'adventure_id':'rewards'}, cookie)
 		assert status == 200 and result['rewards'] == [], result
-		response_text = 'Due goblin sono neutralizzati.\n[RICOMPENSA DM: goblin-corridoio|mostro|Due goblin|1/4|2|Thorin,Elara,Kael]'
+		response_text = 'Due goblin vengono uccisi.\n[RICOMPENSA DM: goblin-corridoio|mostro|Due goblin|1/4|2|Thorin,Elara,Kael]'
 		story = action('Thorin: attacca.')
 		assert values() == [(34,10),(33,10),(33,10)], values()
-		assert 'RICOMPENSA DM:' not in story and '+34 PE' in story, story
+		assert story == 'Due goblin vengono uccisi.', story
 		status, result, _ = request('/api/adventure/rewards', {'adventure_id':'rewards'}, cookie)
 		assert status == 200 and len(result['rewards']) == 1, result
 		reward = result['rewards'][0]
 		assert reward['id'] == 'goblin-corridoio' and reward['gs'] == '1/4' and reward['quantita'] == 2, reward
 		assert {q['nome']: (q['pe'], q['mo'], q['oggetti']) for q in reward['quote']} == {'Thorin': (34,0,[]), 'Elara': (33,0,[]), 'Kael': (33,0,[])}, reward
 		story = action('Thorin: proseguo.')
-		assert values() == [(34,10),(33,10),(33,10)] and 'già registrato' in story, story
+		assert values() == [(34,10),(33,10),(33,10)] and story == 'Due goblin vengono uccisi.', story
 		response_text = 'Raccogliete il tesoro.\n[RICOMPENSA DM: tesoro-stanza|tesoro|Scrigno|5|1|Thorin,Elara,Kael]'
 		action('Thorin: raccogliamo il tesoro.')
 		assert values() == [(34,13),(33,11),(33,11)], values()
 		response_text = 'Thorin paga.\n[RICOMPENSA DM: pagamento|tesoro|Monete|5|1|Thorin,Elara,Kael]'
 		story = action('Thorin: paga 5 monete.')
-		assert values() == [(34,13),(33,11),(33,11)] and 'non registrata' in story, story
+		assert values() == [(34,13),(33,11),(33,11)], values()
+		assert story.startswith('Thorin paga.') and 'Ricompense - risultato del motore' not in story, story
 		response_text = '[Thorin | PF: 4/9 | CA: 3 | MO: 13 | PE: 9999]'
 		action('Thorin: osservo.')
 		assert values()[0] == (34,13), values()
@@ -120,12 +128,21 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		assert values() == [(34,13),(33,11),(33,11)], values()
 		assert 'SEGRETO' not in json.dumps(created, ensure_ascii=False)
 		rows = web.DB.conn.execute('SELECT evento_id, cr, valore, stato FROM ricompense_avventura WHERE avventura_id = ? ORDER BY evento_id', (created['id'],)).fetchall()
-		assert [(r['evento_id'],r['cr'],r['valore'],r['stato']) for r in rows] == [('sala-1',None,None,'previsto'),('sala-2',None,5,'previsto'),('sala-3',None,0,'previsto')], rows
+		assert [(r['evento_id'],r['cr'],r['valore'],r['stato']) for r in rows] == [('sala-2',None,5,'previsto'),('sala-3',None,0,'previsto')], rows
 		status, result, _ = request('/api/adventure/rewards', {'adventure_id':created['id']}, cookie)
 		assert status == 200 and result['rewards'] == [] and 'SEGRETO' not in json.dumps(result), result
 		status, _, _ = request('/api/adventure/rewards', {'adventure_id':created['id']}, player_cookie)
 		assert status == 403
-		response_text = 'Il nemico Ã¨ sconfitto.\n[RICOMPENSA DM: sala-1|mostro|Nemico|1/4|1|Thorin,Elara,Kael]'
+		response_text = 'Il nemico è morto.\n[RICOMPENSA DM: sala-1|mostro|SEGRETO riservato|1/4|1|Thorin,Elara,Kael]'
+		result = post('/api/action', {'adventure_id':created['id'], 'action':'Thorin: attacca.'})
+		assert result['adventure']['storia'][-1]['text'] == 'Il nemico è morto.', result
+		assert values() == [(34,13),(33,11),(33,11)], values()
+		premio = response_text
+		response_text = 'Il nemico compare.\n[INCONTRO DM: sala-1|SEGRETO riservato|?|1]\n' + premio.split('\n')[1]
+		result = post('/api/action', {'adventure_id':created['id'], 'action':'Thorin: avanza.'})
+		assert result['adventure']['storia'][-1]['text'] == 'Il nemico compare.', result
+		assert values() == [(34,13),(33,11),(33,11)], values()
+		response_text = premio
 		result = post('/api/action', {'adventure_id':created['id'], 'action':'Thorin: attacca.'})
 		assert values() == [(52,13),(49,11),(49,11)], (values(), result)
 		status, rewards_result, _ = request('/api/adventure/rewards', {'adventure_id':created['id']}, cookie)
@@ -154,13 +171,57 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		assert web.DB.conn.execute('SELECT COUNT(*) FROM quote_ricompense WHERE avventura_id = ?', (created['id'],)).fetchone()[0] == 0
 		assert 'Mantello magico' in web.DB.carica_tutti_personaggi()['Elara']['equip']
 		assert values() == [(59,16),(53,12),(53,12)]
-		response_text = 'La scena iniziale.'
+		response_text = ('Uno scheletro sbuca dalla nicchia.\n[INCONTRO DM: +1|Scheletro della nicchia|1/4|1]\n'
+			'[RICOMPENSA DM: +1|mostro|Scheletro della nicchia|1/4|1|Thorin]')
 		module_file = os.path.join(module_dir, 'modulo.pdf')
 		with patch.object(web.game, 'MODULI_DIR', module_dir), patch.object(web.game, 'prepara_contenuto_modulo', return_value=('', 'base64')):
 			scanned = post('/api/adventure', {'titolo':'Scansione', 'party':['Thorin'], 'modulo':'modulo.pdf'})['adventure']
 		assert attachments[-2:] == [module_file, module_file], attachments[-2:]
+		assert scanned['storia'][-1]['text'] == 'Uno scheletro sbuca dalla nicchia.', scanned
+		assert values() == [(59,16),(53,12),(53,12)], values()
+		rows = web.DB.conn.execute("SELECT descrizione, stato FROM ricompense_avventura "
+			"WHERE avventura_id = ? AND tipo = 'mostro'", (scanned['id'],)).fetchall()
+		assert [tuple(row) for row in rows] == [('Scheletro della nicchia', 'previsto')], rows
+		response_text = 'La galleria continua.'
 		post('/api/action', {'adventure_id': scanned['id'], 'action':'Thorin: proseguo.'})
 		assert attachments[-1] == module_file
+		ricompense.salva_previsione(web.DB.conn, scanned['id'], {'id':'sala-1', 'tipo':'mostro',
+			'descrizione':'SEGRETO riservato', 'cr':None, 'quantita':1}, incontro_comparso=False)
+		assert 'SEGRETO riservato' not in web.ricompense_web.prompt(web.DB.conn, scanned['id'])
+		marker = '[INCONTRO DM: sala-1|Scheletri del corridoio laterale|1/4|4]'
+		response_text = f'Compaiono quattro scheletri.\n{marker}\n{marker}\n' + (
+			'[RICOMPENSA DM: sala-1|mostro|Scheletri del corridoio laterale|1/4|4|Thorin]')
+		result = post('/api/action', {'adventure_id': scanned['id'], 'action':'Thorin: avanza.'})
+		assert result['adventure']['storia'][-1]['text'] == 'Compaiono quattro scheletri.', result
+		rows = web.DB.conn.execute("SELECT evento_id, stato, cr, quantita FROM ricompense_avventura "
+			"WHERE avventura_id = ? AND tipo = 'mostro' AND descrizione <> ? ORDER BY evento_id",
+			(scanned['id'], 'Scheletro della nicchia')).fetchall()
+		assert len(rows) == 2, rows
+		nuovo, catalogo = rows
+		assert nuovo['evento_id'].startswith('incontro-') and tuple(nuovo)[1:] == ('previsto', '1/4', 4), nuovo
+		assert tuple(catalogo) == ('sala-1', 'previsto', None, 1), catalogo
+		assert values() == [(59,16),(53,12),(53,12)], values()
+		assert web.DB.conn.execute("SELECT COUNT(*) FROM quote_ricompense WHERE avventura_id = ?",
+			(scanned['id'],)).fetchone()[0] == 0
+		response_text = ('Tre scheletri cadono.\n'
+			f'[RICOMPENSA DM: {nuovo["evento_id"]}|mostro|Scheletri del corridoio laterale|1/4|3|Thorin]')
+		post('/api/action', {'adventure_id': scanned['id'], 'action':'Thorin: attacca.'})
+		assert values() == [(59,16),(53,12),(53,12)], values()
+		response_text = ('Gli scheletri cadono.\n'
+			f'[RICOMPENSA DM: {nuovo["evento_id"]}|mostro|Scheletri del corridoio laterale|1/4|4|Thorin]')
+		for _ in range(2):
+			post('/api/action', {'adventure_id': scanned['id'], 'action':'Thorin: attacca.'})
+		assert values() == [(259,16),(53,12),(53,12)], values()
+		applied = web.DB.conn.execute("SELECT stato FROM ricompense_avventura WHERE avventura_id = ? "
+			"AND evento_id = ?", (scanned['id'], nuovo['evento_id'])).fetchone()
+		assert applied['stato'] == 'applicato', applied
+		response_text = ('Compaiono altri quattro scheletri.\n'
+			'[INCONTRO DM: +1|Scheletri del corridoio laterale|1/4|4]')
+		post('/api/action', {'adventure_id': scanned['id'], 'action':'Thorin: prosegue.'})
+		pending = web.DB.conn.execute("SELECT evento_id FROM ricompense_avventura WHERE avventura_id = ? "
+			"AND descrizione = ? AND stato = 'previsto'", (scanned['id'], 'Scheletri del corridoio laterale')).fetchall()
+		assert len(pending) == 1 and pending[0]['evento_id'] != nuovo['evento_id'], pending
+		assert values() == [(259,16),(53,12),(53,12)], values()
 	finally:
 		server.shutdown()
 		thread.join()

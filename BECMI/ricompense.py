@@ -243,11 +243,13 @@ def _prepara(evento):
 	return eid, tipo, descrizione, cr, quantita, valore, pe, mo, oggetti
 
 
-def _registra(conn, avventura_id, evento):
+def _registra(conn, avventura_id, evento, incontro_comparso=None):
 	eid, tipo, desc, cr, quantita, valore, pe, mo, oggetti = _prepara(evento)
 	if not conn.execute('SELECT 1 FROM avventure WHERE id = ?', (avventura_id,)).fetchone():
 		raise ErroreRicompensa('Avventura inesistente')
 	dati = {'oggetti': oggetti, 'pe_totali': pe, 'mo_totali': mo}
+	if tipo == 'mostro' and incontro_comparso is not None:
+		dati['incontro_comparso'] = incontro_comparso
 	if tipo == 'oggetto':
 		dati['oggetto'] = evento['oggetto']
 	dettagli = json.dumps(dati, ensure_ascii=False)
@@ -308,12 +310,33 @@ def _risultato(conn, avventura_id, eid, duplicato):
 			'quote': quote, 'report': report}
 
 
-def salva_previsione(conn, avventura_id, evento):
+def salva_previsione(conn, avventura_id, evento, *, incontro_comparso=None):
 	"""Registra solo l'evento; una ripetizione restituisce duplicato."""
 	_testo(avventura_id, 'avventura_id')
 	with _transazione(conn):
-		creato = _registra(conn, avventura_id, evento)
+		creato = _registra(conn, avventura_id, evento, incontro_comparso)
 		return _risultato(conn, avventura_id, evento['id'], not creato)
+
+
+def conferma_comparsa(conn, avventura_id, evento):
+	"""Segna un incontro previsto come comparso, senza applicare la ricompensa."""
+	eid, _, _, cr, _, valore, pe, _, _ = _prepara(evento)
+	with _transazione(conn):
+		row = conn.execute("SELECT dettagli, cr FROM ricompense_avventura "
+			"WHERE avventura_id = ? AND evento_id = ? AND tipo = 'mostro' AND stato = 'previsto'",
+			(avventura_id, eid)).fetchone()
+		if row is None:
+			return False
+		dati = json.loads(row[0])
+		if dati.get('incontro_comparso') is True:
+			return False
+		dati['incontro_comparso'] = True
+		if row[1] is None and cr is not None:
+			dati['pe_totali'] = pe
+		return conn.execute("UPDATE ricompense_avventura SET dettagli = ?, cr = COALESCE(cr, ?), "
+			"valore = COALESCE(valore, ?) "
+			"WHERE avventura_id = ? AND evento_id = ? AND stato = 'previsto' AND dettagli = ?",
+			(json.dumps(dati, ensure_ascii=False), cr, valore, avventura_id, eid, row[0])).rowcount == 1
 
 
 def _completa_previsione(row, evento):

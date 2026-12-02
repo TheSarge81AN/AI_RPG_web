@@ -157,7 +157,15 @@ def adventure_lock_for(adventure_id):
 
 
 def safe_adventures():
-    return DB.carica_tutte_avventure()
+    adventures = DB.carica_tutte_avventure()
+    for adventure in adventures.values():
+        if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
+            continue
+        for message in adventure.get("storia", []):
+            if message["role"] == "model":
+                for part in message["parts"]:
+                    part["text"] = ricompense_web.pulisci_narrazione(part["text"])
+    return adventures
 
 
 DUPLICATE_ADVENTURE_ERROR = {
