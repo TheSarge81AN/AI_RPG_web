@@ -1573,12 +1573,15 @@ document.getElementById('newBtn').onclick = () => {
   document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });
   document.getElementById('adventureDialog').showModal();
 };
-document.getElementById('createAdv').onclick = async (event) => {
+const createAdventureButton = document.getElementById('createAdv');
+createAdventureButton.onclick = async (event) => {
   event.preventDefault();
+  if (createAdventureButton.disabled) return;
   const select = document.getElementById('advParty');
   const party = [...select.selectedOptions].map(o => o.value);
   if (!party.length) { alert('Seleziona almeno un personaggio.'); return; }
   const send = document.getElementById('sendBtn');
+  createAdventureButton.disabled = true;
   send.disabled = true;
   try {
     const result = await api('/api/adventure',{
@@ -1596,7 +1599,10 @@ document.getElementById('createAdv').onclick = async (event) => {
     document.getElementById('adventureDialog').close();
     await refresh();
   } catch(e) { alert(e.message); }
-  finally { send.disabled = false; }
+  finally {
+    createAdventureButton.disabled = false;
+    send.disabled = false;
+  }
 };
 
 document.getElementById('sendBtn').onclick = sendAction;

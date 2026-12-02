@@ -324,7 +324,7 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
     return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure, user)}
 
 
-def create_ironsworn_adventure(user, data):
+def create_ironsworn_adventure(user, data, adventure_id=None):
     names = []
     for raw in data.get("party") or []:
         name = str(raw).strip()
@@ -366,7 +366,7 @@ def create_ironsworn_adventure(user, data):
                                  else ironsworn_avventura.SCENARIO_PREDEFINITO[0])
         )
     adventure = {
-        "id": "adv_" + uuid.uuid4().hex[:12],
+        "id": adventure_id or "adv_" + uuid.uuid4().hex[:12],
         "titolo": title,
         "eroe": party[0]["nome"],
         "party": [pg["nome"] for pg in party],

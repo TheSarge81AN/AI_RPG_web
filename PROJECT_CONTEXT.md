@@ -32,6 +32,8 @@ python dnd-fork.py --join IP_HOST
 
 ## Interfaccia web
 
+`POST /api/adventure` usa un ID derivato da utente, motore, titolo inserito, ordine del party e modulo. Per BECMI include anche modalità e regole normalizzate. Le richieste con lo stesso ID vengono serializzate nel processo e riutilizzano l’avventura se appartiene al richiedente. La protezione si applica alle nuove avventure di entrambi i motori.
+
 Il file `dnd_web.py` espone l'interfaccia su `http://127.0.0.1:8765` in locale e si adatta a `PORT`/`0.0.0.0` su Render.
 
 ```bash
