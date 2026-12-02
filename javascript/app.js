@@ -209,10 +209,12 @@ document.addEventListener('keydown', event => {
 
 document.getElementById('commandsBtn').onclick = openCommandsDrawer;
 
-async function api(url, data, trackDatabaseActivity = Boolean(data)) {
+async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
   if (trackDatabaseActivity) setDatabaseActivity(true);
   try {
-    const res = await fetch(url, data ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)} : {});
+    const res = await fetch(url, data
+      ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}
+      : {signal});
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || 'Errore');
     return json;
@@ -231,7 +233,7 @@ async function updatePresence() {
   finally { presenceInFlight = false; }
 }
 
-let refreshing = false;
+let stateRefresh = null;
 let renderedAdventureId = null;
 let renderedStorySnapshot = '';
 let renderedStoryPageCount = 0;
@@ -771,16 +773,21 @@ function updateModuleOptions() {
 }
 
 async function refresh(force = false) {
-  if (refreshing || (!force && document.getElementById('gameView').hidden)) return;
-  refreshing = true;
+  if (stateRefresh || characterDialog.open || adventureDialog.open ||
+      (!force && document.getElementById('gameView').hidden)) return;
+  const controller = new AbortController();
+  stateRefresh = controller;
   try {
-    state = await api('/api/state');
+    const nextState = await api('/api/state', undefined, false, controller.signal);
+    if (controller.signal.aborted) return;
+    state = nextState;
     renderState();
   } catch (e) {
+    if (controller.signal.aborted) return;
     document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${e.message}`;
     throw e;
   } finally {
-    refreshing = false;
+    if (stateRefresh === controller) stateRefresh = null;
   }
 }
 
@@ -1461,6 +1468,18 @@ async function saveDiaryNote() {
 }
 
 const characterDialog = document.getElementById('characterDialog');
+const adventureDialog = document.getElementById('adventureDialog');
+
+function openCreationDialog(dialog) {
+  dialog.showModal();
+  stateRefresh?.abort();
+  stateRefresh = null;
+}
+
+for (const dialog of [characterDialog, adventureDialog]) {
+  dialog.addEventListener('close', () => refresh().catch(reportPollingError));
+}
+
 const createCharButton = document.getElementById('createChar');
 const cancelCharButton = document.getElementById('cancelChar');
 const characterError = document.getElementById('characterError');
@@ -1536,7 +1555,7 @@ function openCharacterDialog() {
   becmiRollStatus.textContent = 'Usa ciascun risultato una sola volta.';
   becmiAssignments.replaceChildren();
   becmiMethod.onchange();
-  characterDialog.showModal();
+  openCreationDialog(characterDialog);
 }
 document.getElementById('newCharBtn').onclick = openCharacterDialog;
 cancelCharButton.onclick = () => characterDialog.close();
@@ -1580,7 +1599,6 @@ document.getElementById('characterForm').onsubmit = async (event) => {
     }
     characterDialog.close();
     document.getElementById('charName').value = '';
-    await refresh(true);
   } catch (error) {
     showCharacterError(error.message);
   } finally {
@@ -1597,9 +1615,13 @@ document.getElementById('newBtn').onclick = () => {
   updateModuleOptions();
   updatePartyOptions();
   document.querySelectorAll('#additionalRulesOptions input').forEach(input => { input.checked = false; });
-  document.getElementById('adventureDialog').showModal();
+  openCreationDialog(adventureDialog);
 };
 const createAdventureButton = document.getElementById('createAdv');
+const cancelAdventureButton = document.getElementById('cancelAdv');
+adventureDialog.addEventListener('cancel', event => {
+  if (createAdventureButton.disabled) event.preventDefault();
+});
 createAdventureButton.onclick = async (event) => {
   event.preventDefault();
   if (createAdventureButton.disabled) return;
@@ -1608,6 +1630,7 @@ createAdventureButton.onclick = async (event) => {
   if (!party.length) { alert('Seleziona almeno un personaggio.'); return; }
   const send = document.getElementById('sendBtn');
   createAdventureButton.disabled = true;
+  cancelAdventureButton.disabled = true;
   send.disabled = true;
   try {
     const result = await api('/api/adventure',{
@@ -1622,11 +1645,11 @@ createAdventureButton.onclick = async (event) => {
     autoSelectAdventure = true;
     engineMode = document.getElementById('advEngine').value;
     saveEngineMode();
-    document.getElementById('adventureDialog').close();
-    await refresh();
+    adventureDialog.close();
   } catch(e) { alert(e.message); }
   finally {
     createAdventureButton.disabled = false;
+    cancelAdventureButton.disabled = false;
     send.disabled = false;
   }
 };

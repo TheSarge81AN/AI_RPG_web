@@ -41,6 +41,7 @@ web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(guest['id'], 'iron-ui')
 web.AUTH_STORE.create_session(owner['id'])
+web.game.chiama_gemini = lambda *args, **kwargs: "Inizia una nuova avventura."
 
 script = """
 (async () => {
@@ -114,6 +115,68 @@ script = """
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'BECMI' && !document.getElementById('dndCharFields').hidden, 'creazione BECMI');
 	document.getElementById('characterDialog').close();
+	await refresh(true);
+	const nativeFetch = window.fetch;
+	let stateRequests = 0;
+	let holdNextRefresh = true;
+	let interruptedSignal;
+	window.fetch = (url, options) => {
+	  if (url === '/api/state') {
+		stateRequests++;
+		if (holdNextRefresh) {
+		  holdNextRefresh = false;
+		  interruptedSignal = options.signal;
+		  return new Promise((resolve, reject) => {
+			interruptedSignal.addEventListener('abort', () => reject(interruptedSignal.reason), {once:true});
+		  });
+		}
+	  }
+	  return nativeFetch(url, options);
+	};
+	const pending = refresh();
+	document.getElementById('newCharBtn').click();
+	check(interruptedSignal.aborted, 'refresh già in corso interrotto all’apertura');
+	await pending;
+	const raceOption = document.getElementById('charRace').options[0];
+	await refresh(true);
+	check(stateRequests === 1 && raceOption === document.getElementById('charRace').options[0],
+	  'select del personaggio stabile durante il refresh');
+	let closed = new Promise(resolve => characterDialog.addEventListener('close', resolve, {once:true}));
+	document.getElementById('cancelChar').click();
+	await closed;
+	check(stateRequests >= 2, 'refresh immediato dopo Annulla personaggio');
+	while (stateRefresh) await new Promise(resolve => setTimeout(resolve, 10));
+
+	document.getElementById('newCharBtn').click();
+	document.getElementById('charName').value = 'Viandante';
+	closed = new Promise(resolve => characterDialog.addEventListener('close', resolve, {once:true}));
+	document.getElementById('createChar').click();
+	await closed;
+	while (stateRefresh) await new Promise(resolve => setTimeout(resolve, 10));
+	check(state.my_characters.some(character => character.nome === 'Viandante'), 'personaggio visibile dopo il salvataggio');
+
+	document.getElementById('newBtn').click();
+	const beforeAdventureRefresh = stateRequests;
+	const partyOption = document.getElementById('advParty').options[0];
+	await refresh();
+	check(stateRequests === beforeAdventureRefresh && partyOption === document.getElementById('advParty').options[0],
+	  'select del party stabile durante il refresh');
+	closed = new Promise(resolve => adventureDialog.addEventListener('close', resolve, {once:true}));
+	document.getElementById('cancelAdv').click();
+	await closed;
+	check(stateRequests > beforeAdventureRefresh, 'refresh immediato dopo Annulla avventura');
+	while (stateRefresh) await new Promise(resolve => setTimeout(resolve, 10));
+
+	document.getElementById('newBtn').click();
+	document.getElementById('advTitle').value = 'Nuova prova';
+	document.getElementById('advParty').value = 'Viandante';
+	closed = new Promise(resolve => adventureDialog.addEventListener('close', resolve, {once:true}));
+	document.getElementById('createAdv').click();
+	await closed;
+	while (stateRefresh) await new Promise(resolve => setTimeout(resolve, 10));
+	check(state.adventures.some(adventure => adventure.id === activeId && adventure.titolo === 'Nuova prova'),
+	  'avventura aperta dopo il salvataggio');
+	window.fetch = nativeFetch;
 	document.body.dataset.testResult = 'PASS';
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;
