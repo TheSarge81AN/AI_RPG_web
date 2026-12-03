@@ -274,6 +274,14 @@ I test di regressione sono stati adeguati ai namespace introdotti dal refactorin
 
 Le opzioni 5e e la tabella PE per grado di sfida riutilizzano materiale dello SRD 5.2.1 secondo CC BY 4.0. Le ricompense sono adattate a soglie e progressione BECMI e a un'attribuzione automatica da parte del motore. Attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
+### Ironsworn
+
+Il motore Ironsworn è basato su [Ironsworn](https://shawn-tomkin.itch.io/ironsworn), creato da **Shawn Tomkin**. Il contenuto dello SRD, il testo delle carte asset e le tabelle degli oracoli sono disponibili secondo la [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Il testo integrale del manuale e dei materiali di gioco è pubblicato secondo la [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/). Queste licenze riguardano il testo. [Condizioni e attribuzione di Tomkin Press](https://tomkinpress.com/pages/licensing).
+
+### Datasworn
+
+[Datasworn](https://github.com/rsek/datasworn), mantenuto da **rsek**, è incluso come submodule in `vendor/datasworn`. La [documentazione della revisione usata](https://github.com/rsek/datasworn/blob/0e995ed485d7f6bf56e30342a4b91b8348282b4c/README.md#licensing) indica la [licenza MIT](https://opensource.org/license/mit) per gli schemi JSON, le definizioni dei tipi e gli strumenti interni. I contenuti di gioco seguono le licenze indicate nei rispettivi dati e nelle fonti. Il [ruleset Ironsworn Classic](https://github.com/rsek/datasworn/blob/0e995ed485d7f6bf56e30342a4b91b8348282b4c/datasworn/classic/classic.json), caricato dal motore, dichiara [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) e attribuisce il materiale a **Shawn Tomkin**.
+
 Il progetto contiene adattamenti di meccaniche e testi originali; non riproduce testi, tabelle, illustrazioni, loghi o impaginazione di fonti non distribuite con licenza aperta compatibile. È indipendente e non affiliato né approvato dai titolari delle fonti.
 
 ## Sostieni il progetto
