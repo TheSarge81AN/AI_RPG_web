@@ -1,5 +1,7 @@
 # 🐉 Avventure Fantasy - AI Dungeon Master
 
+**Origine del progetto.** AI_RPG_web è l’evoluzione web di [Dnd_ScatolaRossa](https://github.com/nghtcp/Dnd_ScatolaRossa), il progetto originale per terminale avviato da `nghtcp` a cui `TheSarge81AN` ha contribuito. L’app web supporta BECMI e Ironsworn.
+
 Un gioco di ruolo fantasy testuale con regole BECMI e procedure opzionali ispirate allo SRD 5.2.1, animato dall'intelligenza artificiale **Google Gemini** come Dungeon Master interattivo. Il progetto è indipendente e non affiliato ai titolari delle fonti citate.
 
 Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SDK ufficiale Google `google-genai`.
@@ -50,8 +52,8 @@ Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SD
 Clona il repository e installa la dipendenza Gemini:
 
 ```bash
-git clone https://github.com/nghtcp/Dnd_ScatolaRossa.git
-cd Dnd_ScatolaRossa
+git clone https://github.com/TheSarge81AN/AI_RPG_web.git
+cd AI_RPG_web
 python -m pip install -r requirements.txt
 ```
 
