@@ -275,3 +275,11 @@ I test di regressione sono stati adeguati ai namespace introdotti dal refactorin
 Le opzioni 5e e la tabella PE per grado di sfida riutilizzano materiale dello SRD 5.2.1 secondo CC BY 4.0. Le ricompense sono adattate a soglie e progressione BECMI e a un'attribuzione automatica da parte del motore. Attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 Il progetto contiene adattamenti di meccaniche e testi originali; non riproduce testi, tabelle, illustrazioni, loghi o impaginazione di fonti non distribuite con licenza aperta compatibile. È indipendente e non affiliato né approvato dai titolari delle fonti.
+
+## Sostieni il progetto
+
+Puoi dare un contributo facoltativo per sostenere lo sviluppo e i costi di hosting di AI_RPG_web. L’app resta accessibile gratuitamente.
+
+[Contribuisci con PayPal.Me (@Emanuele81an)](https://paypal.me/Emanuele81an)
+
+[<img src="imgs/qrcode-paypal.webp" width="220" alt="QR code PayPal per sostenere AI_RPG_web">](https://paypal.me/Emanuele81an)
