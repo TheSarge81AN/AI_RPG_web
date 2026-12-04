@@ -23,6 +23,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Verify Git submodules
+        run: |
+          git submodule update --init --recursive
+          git submodule status --recursive
 
       - name: Setup Python
         uses: actions/setup-python@v6
