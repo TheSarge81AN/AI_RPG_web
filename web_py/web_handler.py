@@ -1,6 +1,7 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
 import logging
 
+from db_backend import DatabaseUnavailable
 import web_py.web_main as core
 from character_creation import CARATTERISTICHE
 from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
@@ -90,6 +91,21 @@ class WebHandler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        try:
+            self.handle_get()
+        except DatabaseUnavailable:
+            self.database_unavailable()
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception:
+            logging.getLogger(__name__).exception("Richiesta GET non riuscita")
+            json_response(self, 500, {"error": "Errore durante il caricamento dei dati."})
+
+    def database_unavailable(self):
+        logging.getLogger(__name__).warning("Connessione al database non disponibile")
+        json_response(self, 503, {"error": "Database temporaneamente non disponibile. Riprova tra poco."})
+
+    def handle_get(self):
         path = urlsplit(self.path).path
         if path == "/health":
             json_response(self, 200, {"status": "ok"})
@@ -805,6 +821,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
 
             json_response(self, 404, {"error": "Endpoint non trovato"})
+        except DatabaseUnavailable:
+            self.database_unavailable()
         except (ValueError, TypeError) as exc:
             json_response(self, 400, {"error": str(exc)})
         except Exception as exc:

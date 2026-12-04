@@ -92,11 +92,8 @@ class WebAuthStore:
 	def _connect(self):
 		conn = db_backend.connect(self.db_path, timeout=10)
 		try:
-			yield conn
-			conn.commit()
-		except Exception:
-			conn.rollback()
-			raise
+			with conn:
+				yield conn
 		finally:
 			conn.close()
 

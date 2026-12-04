@@ -215,9 +215,26 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
     const res = await fetch(url, data
       ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}
       : {signal});
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Errore');
+    let json;
+    try { json = await res.json(); }
+    catch (error) {
+      if (signal?.aborted || error.name === 'AbortError') throw error;
+      throw new Error('Il server non ha restituito una risposta valida. Riprova tra poco.');
+    }
+    if (!json || typeof json !== 'object') {
+      throw new Error('Il server non ha restituito una risposta valida. Riprova tra poco.');
+    }
+    if (!res.ok) {
+      const error = new Error(json.error || 'Richiesta non riuscita.');
+      error.status = res.status;
+      throw error;
+    }
     return json;
+  } catch (error) {
+    if (error instanceof TypeError && !signal?.aborted) {
+      throw new Error('Connessione al server non disponibile. Riprova tra poco.');
+    }
+    throw error;
   } finally {
     if (trackDatabaseActivity) setDatabaseActivity(false);
   }
@@ -225,6 +242,8 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
 
 let authenticated = false;
 let presenceInFlight = false;
+let sessionChecked = false;
+let sessionCheckInFlight = false;
 
 async function updatePresence() {
   if (!authenticated || presenceInFlight) return;
@@ -242,16 +261,21 @@ const STORY_PAGE_LINE_LIMIT = 60;
 
 function showLogin(message = '') {
   authenticated = false;
+  stateRefresh?.abort();
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
   document.getElementById('rulesView').hidden = true;
   document.getElementById('loginView').hidden = false;
+  document.getElementById('sessionLoading').hidden = true;
+  document.getElementById('loginForm').hidden = false;
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
   selectedActors.clear();
   autoSelectAdventure = true;
   state = null;
+  document.getElementById('newCharBtn').disabled = true;
+  document.getElementById('newBtn').disabled = true;
   renderedAdventureId = null;
   renderedStorySnapshot = '';
   renderedStoryPageCount = 0;
@@ -260,7 +284,6 @@ function showLogin(message = '') {
 
 async function showGame(user) {
   authenticated = true;
-  await updatePresence();
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
@@ -268,7 +291,12 @@ async function showGame(user) {
   document.getElementById('gameView').hidden = false;
   document.getElementById('currentUser').textContent = user.username;
   document.getElementById('adminBtn').hidden = !user.is_admin;
-  await refresh();
+  try { await updatePresence(); }
+  catch (error) { reportPollingError(error); }
+  if (authenticated) {
+    try { await refresh(); }
+    catch (error) { reportPollingError(error); }
+  }
 }
 
 document.getElementById('loginForm').onsubmit = async event => {
@@ -782,6 +810,8 @@ async function refresh(force = false) {
     if (controller.signal.aborted) return;
     state = nextState;
     renderState();
+    document.getElementById('newCharBtn').disabled = false;
+    document.getElementById('newBtn').disabled = false;
   } catch (e) {
     if (controller.signal.aborted) return;
     document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${e.message}`;
@@ -1736,15 +1766,27 @@ async function sendAction() {
 }
 
 async function initialize() {
+  if (sessionChecked || sessionCheckInFlight) return;
+  sessionCheckInFlight = true;
   try {
     const session = await api('/api/session');
+    if (typeof session.authenticated !== 'boolean') throw new Error('Risposta di sessione non valida.');
+    sessionChecked = true;
     if (session.authenticated) await showGame(session.user);
     else showLogin();
-  } catch(e) { showLogin(e.message); }
+  } catch (error) {
+    if (error.status === 401) {
+      sessionChecked = true;
+      showLogin();
+    } else {
+      console.error('Verifica della sessione non riuscita:', error);
+      document.getElementById('sessionMessage').textContent = 'Servizio temporaneamente non disponibile. Nuovo tentativo in corso…';
+    }
+  } finally { sessionCheckInFlight = false; }
 }
 
 function reportPollingError(error) {
-  if (error.message === 'Accedi per continuare.') showLogin('La sessione è scaduta. Accedi di nuovo.');
+  if (error.status === 401) showLogin('La sessione è scaduta. Accedi di nuovo.');
   else {
     console.error('Aggiornamento della sessione non riuscito:', error);
     document.getElementById('status').textContent = error.message;
@@ -1753,6 +1795,10 @@ function reportPollingError(error) {
 
 initialize();
 window.setInterval(async () => {
+  if (!sessionChecked) {
+    await initialize();
+    return;
+  }
   try { await refresh(); }
   catch(e) { reportPollingError(e); }
 }, 2500);
