@@ -58,22 +58,18 @@ class ErroreRicompensa(ValueError):
 
 @contextmanager
 def _transazione(conn):
+	if getattr(conn, 'remote', False):
+		with conn.remote_transaction():
+			yield
+		return
 	# DatabaseConnection serializza la transazione intera, non solo ogni query.
 	lock = getattr(conn, '_lock', None)
 	with lock if lock is not None else nullcontext():
-		raw = getattr(conn, '_raw', conn)
-		remote = bool(getattr(conn, 'remote', False))
-		if remote:
-			status = int(raw.info.transaction_status)
-			if status not in (0, 2):
-				raise ErroreRicompensa('Transazione PostgreSQL non utilizzabile')
-			attiva = status == 2
-		else:
-			attiva = raw.in_transaction
+		attiva = getattr(conn, '_raw', conn).in_transaction
 		if attiva:
 			conn.execute('SAVEPOINT ricompense_operazione')
 		else:
-			conn.execute('BEGIN' if remote else 'BEGIN IMMEDIATE')
+			conn.execute('BEGIN IMMEDIATE')
 		try:
 			yield
 			if attiva:

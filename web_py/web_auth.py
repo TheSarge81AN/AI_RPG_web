@@ -92,11 +92,8 @@ class WebAuthStore:
 	def _connect(self):
 		conn = db_backend.connect(self.db_path, timeout=10)
 		try:
-			yield conn
-			conn.commit()
-		except Exception:
-			conn.rollback()
-			raise
+			with conn:
+				yield conn
 		finally:
 			conn.close()
 
@@ -405,28 +402,16 @@ class WebAuthStore:
 			""", (adventure_id, now, now - PRESENCE_TTL_SECONDS)).fetchone()
 		return row is not None
 
-	def online_member_counts(self, adventure_member=None):
+	def online_member_counts(self):
 		now = int(time.time())
-		params = (now, now - PRESENCE_TTL_SECONDS)
-		scope = ""
-		if adventure_member is not None:
-			scope = """
-				AND m.adventure_id = ?
-				AND EXISTS (
-					SELECT 1 FROM web_adventure_members viewer
-					WHERE viewer.adventure_id = m.adventure_id AND viewer.user_id = ?
-				)
-			"""
-			params += adventure_member
 		with self._connect() as conn:
-			rows = conn.execute(f"""
+			rows = conn.execute("""
 				SELECT m.adventure_id, COUNT(DISTINCT m.user_id) AS online_count
 				FROM web_adventure_members m
 				JOIN web_sessions s ON s.user_id = m.user_id
 				WHERE s.expires_at > ? AND s.last_seen_at > ?
-				{scope}
 				GROUP BY m.adventure_id
-			""", params).fetchall()
+			""", (now, now - PRESENCE_TTL_SECONDS)).fetchall()
 		return {row["adventure_id"]: row["online_count"] for row in rows}
 
 	def owns_character(self, user_id, character_name):

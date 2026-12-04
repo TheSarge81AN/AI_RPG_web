@@ -96,25 +96,13 @@ web_handler.PAGE = web_handler.PAGE.replace(
     '</body>',
     '<script>\n' + script + '\n</script>\n</body>'
 )
-with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
-	thread = threading.Thread(target=server.serve_forever, daemon=True)
-	thread.start()
-	try:
-		with tempfile.TemporaryDirectory() as profile:
-			run = subprocess.run([os.environ['TEST_BROWSER'], '--headless', '--disable-gpu', '--no-sandbox',
-				'--no-first-run', '--disable-background-networking', '--disable-dev-shm-usage',
-				'--user-data-dir=' + profile,
-				'--window-size=' + os.environ['TEST_WINDOW'], '--virtual-time-budget=20000', '--dump-dom',
-				f'http://127.0.0.1:{server.server_port}/'], capture_output=True, text=True,
-				encoding='utf-8', errors='replace', timeout=60)
-			if run.returncode != 0 or 'data-test-result="PASS"' not in run.stdout:
-				import re
-				result = re.search(r'data-test-result="([^"]*)"', run.stdout)
-				raise AssertionError(f"{os.environ['TEST_WINDOW']}: {result.group(1) if result else run.stderr}")
-	finally:
-		server.shutdown()
-		thread.join()
-		web.DB.chiudi()
+import sys
+sys.path.insert(0, 'tests')
+from web_browser_test_helper import run_browser_scenario
+try:
+    run_browser_scenario(web, web_handler, os.environ['TEST_BROWSER'], ['--window-size=' + os.environ['TEST_WINDOW']])
+finally:
+    web.DB.chiudi()
 '''
 
 

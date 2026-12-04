@@ -25,6 +25,9 @@ web.DB.salva_metadati_avventura({'id': 'legacy-ui', 'titolo': 'Avventura BECMI',
 web.DB.aggiungi_messaggio('legacy-ui', 'model', 'Cronaca BECMI\n[AZIONE PROPOSTA: Controllo la porta.]')
 web.AUTH_STORE.add_adventure_owner(owner['id'], 'legacy-ui')
 web.AUTH_STORE.add_member(owner['id'], 'legacy-ui')
+becmi_guest = web.AUTH_STORE.add_user('ospite-becmi', 'Ospite-password-123')
+web.AUTH_STORE.add_member(becmi_guest['id'], 'legacy-ui')
+web.AUTH_STORE.create_session(becmi_guest['id'])
 web.IRONSWORN_DB.crea(pgmod.crea_personaggio('Aela',
 	{'edge': 3, 'heart': 2, 'iron': 2, 'shadow': 1, 'wits': 1},
 	['path/alchemist', 'combat_talent/archer', 'companion/hound']), owner['id'])
@@ -47,6 +50,8 @@ script = """
 (async () => {
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   try {
+	check(testIntervals.get(pollMultiplayer) === 5000 && testIntervals.get(heartbeat) === 40000,
+	  'intervalli di polling e presenza');
 	await new Promise(resolve => setTimeout(resolve, 300));
 	const login = await api('/api/login', {username:'owner', password:'Owner-password-123'});
 	await showGame(login.user);
@@ -106,35 +111,6 @@ script = """
 	check(state.adventures.find(item => item.id === 'iron-ui').online_member_count === 1,
 	  'presenza: esclude i membri offline e conta una volta sola chi ha più sessioni');
 	check(Array.from(actorSelect.options, option => option.textContent).join(',') === 'Gruppo,Aela,Brenn', 'Gruppo prima dei propri personaggi');
-	const fetchBeforePolling = window.fetch;
-	let onlineCount = 1, statePolls = 0, heartbeats = 0;
-	window.fetch = async (url, options) => {
-	  if (url === '/api/presence') {
-		heartbeats++;
-		check(JSON.parse(options.body).adventure_id === 'iron-ui', 'presenza della partita attiva');
-		return Response.json({ok:true, online_member_count:onlineCount});
-	  }
-	  const response = await fetchBeforePolling(url, options);
-	  if (url !== '/api/state' || !response.ok) return response;
-	  statePolls++;
-	  const snapshot = await response.json();
-	  snapshot.adventures.find(item => item.id === 'iron-ui').online_member_count = onlineCount;
-	  return Response.json(snapshot);
-	};
-	const fastPoll = pollingTimers.get(2500);
-	const heartbeat = pollingTimers.get(40000);
-	await fastPoll();
-	await heartbeat();
-	check(statePolls === 0 && heartbeats === 1, 'in solitaria solo la richiesta di presenza');
-	onlineCount = 2;
-	await heartbeat();
-	await fastPoll();
-	check(statePolls === 2 && heartbeats === 2, 'aggiornamento della chat ripreso con due giocatori');
-	onlineCount = 1;
-	await heartbeat();
-	await fastPoll();
-	check(statePolls === 3 && heartbeats === 3, 'aggiornamento rapido sospeso tornando in solitaria');
-	window.fetch = fetchBeforePolling;
 	actorSelect.value = 'Brenn';
 	actorSelect.dispatchEvent(new Event('change'));
 	await refresh(true);
@@ -151,15 +127,15 @@ script = """
 	};
 	document.getElementById('action').value = 'Testo da conservare';
 	let accepted = document.querySelector('.accept-suggestion').onclick();
-	let values = await waitForDice();
-	check(values.map(input => input.max).join(',') === '6,10,10', 'dado azione e due dadi sfida');
+	let diceInputs = await waitForDice();
+	check(diceInputs.map(input => input.max).join(',') === '6,10,10', 'dado azione e due dadi sfida');
 	check(document.getElementById('manualDiceActor').textContent === 'Brenn', 'tiro del personaggio selezionato');
 	document.getElementById('manualDiceCancel').click();
 	await accepted;
 	check(document.querySelector('.accept-suggestion'), 'annullamento senza eseguire la proposta');
 	accepted = document.querySelector('.accept-suggestion').onclick();
-	values = await waitForDice();
-	[6, 3, 5].forEach((value, i) => { values[i].value = value; });
+	diceInputs = await waitForDice();
+	[6, 3, 5].forEach((value, i) => { diceInputs[i].value = value; });
 	manualDiceDialog.querySelector('button[type="submit"]').click();
 	await accepted;
 	check(document.getElementById('action').value === 'Testo da conservare', 'bozza conservata');
@@ -186,6 +162,16 @@ script = """
 	await sendAction();
 	check(document.getElementById('inventoryTitle').textContent.includes('Aela'), 'prefisso esplicito prioritario sul selettore');
 	check(actorSelect.value === 'Brenn', 'il prefisso vale per il singolo invio');
+	closeInventory();
+	document.querySelector('#party .inventory-button[data-character="Aela"]').click();
+	const ironEdit = {adventure_id:'iron-ui', character:'Aela'};
+	const {values: ironValues} = await api('/api/adventure/character-edit', {...ironEdit, operation:'load'});
+	await api('/api/adventure/character-edit', {...ironEdit, operation:'save', baseline:ironValues,
+	  changes:{inventario:['Lanterna Ironsworn']}});
+	await heartbeat();
+	check(document.body.classList.contains('inventory-open') &&
+	  document.getElementById('inventoryContent').textContent.includes('Lanterna Ironsworn'),
+	  'il heartbeat aggiorna l’inventario Ironsworn già aperto');
 	closeInventory();
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
@@ -252,7 +238,8 @@ script = """
 	document.getElementById('createChar').click();
 	await closed;
 	while (stateRefresh) await new Promise(resolve => setTimeout(resolve, 10));
-	check(state.my_characters.some(character => character.nome === 'Viandante'), 'personaggio visibile dopo il salvataggio');
+	check(state.my_characters.some(character => character.nome === 'Viandante'),
+	  'personaggio visibile dopo il salvataggio ' + document.getElementById('refreshError').textContent);
 
 	document.getElementById('newBtn').click();
 	const beforeAdventureRefresh = stateRequests;
@@ -275,6 +262,47 @@ script = """
 	while (stateRefresh) await new Promise(resolve => setTimeout(resolve, 10));
 	check(state.adventures.some(adventure => adventure.id === activeId && adventure.titolo === 'Nuova prova'),
 	  'avventura aperta dopo il salvataggio');
+
+	const backgroundRequests = [];
+	window.fetch = (url, options) => {
+	  if (url.startsWith('/api/')) backgroundRequests.push(url);
+	  return nativeFetch(url, options);
+	};
+	await pollMultiplayer();
+	await heartbeat();
+	check(backgroundRequests[0] === '/api/presence' && backgroundRequests[1]?.startsWith('/api/state?revision='),
+          'in solitario controlla presenza e revisione della partita durante il heartbeat');
+        backgroundRequests.splice(1);
+
+	selectAdventure('legacy-ui');
+	const snapshot = state;
+	const adventureButton = document.querySelector('.adv.active');
+	const raceOptionAfter = document.getElementById('charRace').options[0];
+	const actionInput = document.getElementById('action');
+	actionInput.value = 'Controllo il corridoio';
+	actionInput.focus();
+	const message = document.getElementById('messages').firstElementChild;
+	await pollMultiplayer();
+	check(backgroundRequests[1] === '/api/state?revision=' + snapshot.revision, 'polling condizionale in multiplayer');
+	check(state === snapshot && document.getElementById('messages').firstElementChild === message,
+	  'senza modifiche conserva lo stato e i messaggi');
+	check(actionInput === document.activeElement, 'il polling non sposta il cursore');
+
+	showInventory('Thorin');
+	const inventory = document.getElementById('inventoryContent');
+	check(!inventory.textContent.includes('Lanterna del faro'), 'inventario iniziale');
+	const edit = {adventure_id:'legacy-ui', character:'Thorin'};
+	const {values} = await api('/api/adventure/character-edit', {...edit, operation:'load'});
+	await api('/api/adventure/character-edit', {...edit, operation:'save', baseline:values,
+	  changes:{equip:[...values.equip, 'Lanterna del faro']}});
+	await pollMultiplayer();
+	check(state.revision !== snapshot.revision && inventory.textContent.includes('Lanterna del faro'),
+	  'la modifica raggiunge l’inventario già aperto');
+	check(document.getElementById('messages').textContent.includes('Correzione del creatore'),
+	  'la cronaca riceve la modifica');
+	check(document.querySelector('.adv.active') === adventureButton &&
+	  document.getElementById('charRace').options[0] === raceOptionAfter &&
+	  actionInput.value === 'Controllo il corridoio', 'liste, opzioni e bozza conservate durante l’aggiornamento');
 	window.fetch = nativeFetch;
 	document.body.dataset.testResult = 'PASS';
   } catch (error) {
@@ -288,44 +316,22 @@ web_handler.PAGE = web_handler.PAGE.replace(
     ' defer></script>', '></script>'
 )
 web_handler.PAGE = web_handler.PAGE.replace(
-    '<script src="/javascript/app.js',
-    '<script>const pollingTimers = new Map(); window.setInterval = (callback, delay) => pollingTimers.set(delay, callback);</script>'
-    '<script src="/javascript/app.js'
+    '<script src="/javascript/app.js?',
+    '<script>const testIntervals = new Map(); window.setInterval = (fn, delay) => testIntervals.set(fn, delay);</script>'
+    '<script src="/javascript/app.js?'
 )
 
 web_handler.PAGE = web_handler.PAGE.replace(
     '</body>',
     '<script>\n' + script + '\n</script>\n</body>'
 )
-with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
-	thread = threading.Thread(target=server.serve_forever, daemon=True)
-	thread.start()
-	try:
-		with tempfile.TemporaryDirectory() as profile:
-			run = subprocess.run([os.environ['TEST_BROWSER'], '--headless', '--disable-gpu', '--no-sandbox',
-				'--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile,
-				'--virtual-time-budget=10000', '--dump-dom', f'http://127.0.0.1:{server.server_port}/'],
-				capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace",)
-			if run.returncode != 0 or 'data-test-result="PASS"' not in run.stdout:
-				import re
-
-				result = re.search(r'data-test-result="([^"]+)"', run.stdout)
-				error = re.search(r'data-test-error="([^"]+)"', run.stdout)
-
-				diagnostic = (
-					f"returncode={run.returncode}\n"
-					f"STDOUT:\n{run.stdout[-4000:]}\n"
-					f"STDERR:\n{run.stderr[-2000:]}"
-				)
-
-				raise AssertionError(
-					f"{error.group(1) if error else (result.group(1) if result else 'nessun risultato')}\n"
-					f"{diagnostic}"
-				)
-	finally:
-		server.shutdown()
-		thread.join()
-		web.DB.chiudi()
+import sys
+sys.path.insert(0, 'tests')
+from web_browser_test_helper import run_browser_scenario
+try:
+    run_browser_scenario(web, web_handler, os.environ['TEST_BROWSER'])
+finally:
+    web.DB.chiudi()
 '''
 
 

@@ -533,14 +533,25 @@ applica_bottino_dm = web_actions.applica_bottino_dm
 applica_risposta_dm = web_actions.applica_risposta_dm
 perform_action = web_actions.perform_action
 
+def state_revision(data):
+    payload = json.dumps(data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def presence_snapshot():
+    online_adventures = AUTH_STORE.online_adventure_ids()
+    online_counts = AUTH_STORE.online_member_counts()
+    revision = state_revision([sorted(online_adventures), online_counts])
+    return online_adventures, online_counts, revision
+
+
 def build_api_state(user):
     with LOCK:
         adventures = safe_adventures()
         characters = safe_characters()
     owned_names = AUTH_STORE.character_names(user["id"])
     owned_name_keys = {name.casefold() for name in owned_names}
-    online_adventures = AUTH_STORE.online_adventure_ids()
-    online_counts = AUTH_STORE.online_member_counts()
+    online_adventures, online_counts, presence_revision = presence_snapshot()
     visible_character_keys = set(owned_name_keys)
     for adventure in adventures.values():
         if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
@@ -580,13 +591,15 @@ def build_api_state(user):
 
     return {
         "user": user,
+        "presence_revision": presence_revision,
         "adventures": adventure_data,
         "characters": [
             {**character_view(character), "owned_by_current_user": character["owned_by_current_user"]}
             for character in visible_characters
         ],
         "owned_characters": [
-            {**character_view(character), **web_characters.character_sheet_details(character, game)}
+            {**character_view(character), **web_characters.character_sheet_details(character, game),
+             "inventario": game.formatta_inventario(character.copy())}
             for name, character in characters.items() if name.casefold() in owned_name_keys
         ],
         "my_characters": [character_view(character) for name, character in characters.items()
