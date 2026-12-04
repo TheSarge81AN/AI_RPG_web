@@ -35,6 +35,7 @@ def test_posix_stops_group_even_when_browser_has_exited():
     process = Mock(pid=1234)
     process.poll.return_value = 0
     with patch.object(helper.os, 'name', 'posix'), patch.object(
+            helper.signal, 'SIGKILL', getattr(signal, 'SIGKILL', 9), create=True), patch.object(
             helper.os, 'killpg', create=True) as kill_group:
         helper._stop_browser(process)
     assert [call.args for call in kill_group.call_args_list] == [
