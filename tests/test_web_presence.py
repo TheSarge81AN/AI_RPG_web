@@ -76,7 +76,33 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200
 		status, response, _ = request('/api/join', player_cookie, {'adventure_id': 'online-test', 'character': visitor['nome']})
 		assert status == 200 and response['ok'], response
+		_, state, _ = request('/api/state', player_cookie)
+		assert state['adventures'][0]['online_member_count'] == 2, state
+		_, heartbeat, _ = request('/api/presence', player_cookie, {})
+		assert heartbeat['presence_revision'] == state['presence_revision']
+		poll_url = '/api/state?revision=' + state['revision']
+		status, unchanged, _ = request(poll_url, player_cookie)
+		assert status == 200 and unchanged == {'unchanged': True}, unchanged
+		status, _, _ = request(poll_url)
+		assert status == 401, status
+
+		visitor['equip'].append('Lanterna del faro')
+		web.DB.salva_personaggio(visitor)
+		status, changed, _ = request(poll_url, player_cookie)
+		assert status == 200 and changed['revision'] != state['revision'], changed
+		assert changed['presence_revision'] == state['presence_revision']
+		assert changed['adventures'] == state['adventures']
+		assert 'Lanterna del faro' in changed['owned_characters'][0]['inventario']
+		_, owner_state, _ = request('/api/state', owner_cookie2)
+		assert all('Lanterna del faro' not in sheet['inventario'] for sheet in owner_state['owned_characters'])
+
+		web.DB.aggiungi_messaggio('online-test', 'model', 'Si accende una lanterna.')
+		status, narrated, _ = request('/api/state?revision=' + changed['revision'], player_cookie)
+		assert status == 200 and narrated['revision'] != changed['revision']
+		assert narrated['adventures'][0]['storia'][-1]['text'] == 'Si accende una lanterna.'
 		request('/api/logout', owner_cookie2, {})
+		_, heartbeat, _ = request('/api/presence', player_cookie, {})
+		assert heartbeat['presence_revision'] != state['presence_revision']
 		_, state, _ = request('/api/state', player_cookie)
 		assert not state['adventures'], state['adventures']
 		status, _, _ = request('/api/presence', owner_cookie2, {})
