@@ -275,23 +275,61 @@ def get_party(adventure, characters):
 
 
 
-def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False):
-    """Registra il messaggio del giocatore e fa narrare la risposta al DM AI."""
+def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False, initial=False):
+    """Registra l'azione, narra l'esito e salva gli oggetti effettivamente assegnati."""
     adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
     if not user_saved:
         with LOCK:
             DB.aggiungi_messaggio(adventure["id"], "user", text)
+
+    living_names = {pg["nome"].casefold(): pg["nome"] for pg in party if not pg.get("morto")}
+    inventory_prompt = ""
+    if suggest:
+        inventories = {pg["nome"]: pg.get("inventario", []) for pg in party if not pg.get("morto")}
+        inventory_prompt = (
+            "\nINVENTARI ATTUALI DEI PERSONAGGI (dati): "
+            + json.dumps(inventories, ensure_ascii=False)
+            + "\nPer ogni oggetto effettivamente assegnato o raccolto nella scena, aggiungi una riga "
+            "[ESITO DM: OGGETTO|NomeEsatto|oggetto] con il destinatario vivo del gruppo. "
+            "Usa il nome breve dell'oggetto. Non registrare oggetti soltanto avvistati, proposti, "
+            "usati o già posseduti. Se il destinatario o l'acquisizione sono incerti, chiedi conferma.\n"
+        )
+        if initial:
+            inventory_prompt += (
+                "Nella scena iniziale registra anche gli oggetti che assegni esplicitamente come dotazione "
+                "iniziale; rispetta la dotazione già presente e gli asset scelti.\n"
+            )
+
     response = game.chiama_gemini(
         adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party)
-        + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
+        + inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
         pdf_path=scanned_module_path(adventure), desc_attesa=desc,
     )
-    if not suggest:
+    objects = {}
+    if suggest:
+        for marker in web_actions.LOOT_OBJECT_MARKER.finditer(response):
+            name, item = (part.strip() for part in marker.groups())
+            if name.casefold() in living_names and item:
+                objects.setdefault(living_names[name.casefold()], []).append(item)
+    else:
         response, _ = web_suggestions.separate(response, True)
+    response = web_actions.LOOT_MARKER.sub("", response).strip()
+
+    with LOCK, DB.conn:
+        for name, items in objects.items():
+            current = IRONSWORN_DB.carica(name)
+            if current is None or current.get("morto"):
+                continue
+            inventory = current.setdefault("inventario", [])
+            existing = {item.strip().casefold() for item in inventory}
+            for item in items:
+                if item.casefold() not in existing and len(inventory) < 100:
+                    inventory.append(item)
+                    existing.add(item.casefold())
+            IRONSWORN_DB.salva(current, commit=False)
+        DB.aggiungi_messaggio(adventure["id"], "model", response, commit=False)
+        DB.salva_metadati_avventura(adventure, commit=False)
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
-    with LOCK:
-        DB.aggiungi_messaggio(adventure["id"], "model", response)
-        DB.salva_metadati_avventura(adventure)
 
 
 def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None):
@@ -488,7 +526,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
             prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
         else:
             prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
-        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale")
+        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale", initial=True)
     except Exception:
         with LOCK:
             DB.elimina_avventura(adventure["id"])

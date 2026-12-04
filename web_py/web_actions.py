@@ -395,6 +395,9 @@ def aggiorna_ambiente_web(adventure, response):
     state.update(luce_ambientale=light, ambiente_nome=name, ambiente_manuale=manual)
     if light:
         adventure["buio_totale"] = False
+LOOT_OBJECT_MARKER = re.compile(
+    r"\[ESITO DM:\s*OGGETTO\|([^|\]\r\n]{1,60})\|([^|\]\r\n]{1,200})\]", re.IGNORECASE
+)
 LOOT_MARKER = re.compile(r"\[ESITO DM:\s*(?:TESORO|OGGETTO|ACQUISTO)\b[^\]\r\n]*\]", re.IGNORECASE)
 PAGAMENTO_ESPRESSO = re.compile(
     r"\b(?:pag\w*|spend\w*|porg\w*|consegn\w*|vers\w*|don\w*|ced\w*|offr\w*|compr\w*|acquist\w*|estragg\w*|estrae|estra[ir]\w*)\b"
@@ -470,7 +473,7 @@ def applica_bottino_dm(response, party, adventure, allow_treasure=True, player_a
             report.append(f"Tesoro di {total} MO ripartito (resto a {leader['nome']}): " + '; '.join(entries) + '.')
     seen = set()
     for marker in objects:
-        match = re.fullmatch(r"\[ESITO DM:\s*OGGETTO\|([^|\]\r\n]{1,60})\|([^|\]\r\n]{1,200})\]", marker.group(), re.IGNORECASE)
+        match = LOOT_OBJECT_MARKER.fullmatch(marker.group())
         if not match:
             report.append("Oggetto non registrato: indicazione del DM non valida; verifica e correggi manualmente.")
             continue

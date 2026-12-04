@@ -20,6 +20,13 @@ prompts = []
 def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa=""):
 	prompts.append((storia[-1]["parts"][0]["text"], system_prompt))
 	response = "Il vento freddo soffia sulle Terre del Ferro."
+	if "come dotazione iniziale" in system_prompt and "Aela" in storia[-1]["parts"][0]["text"]:
+		response += "\nAela parte con un arco.\n[ESITO DM: OGGETTO|Aela|Arco]"
+	if storia[-1]["parts"][0]["text"] == "[Aela] Raccolgo la spada dal cadavere":
+		response += ("\nAela raccoglie la spada.\n[ESITO DM: OGGETTO|Aela|Spada]"
+			"\n[ESITO DM: OGGETTO|aela|arco]\n[ESITO DM: OGGETTO|Brenn|Pugnale]")
+	if "fuori gioco" in storia[-1]["parts"][0]["text"]:
+		response += "\n[ESITO DM: OGGETTO|Aela|Scudo]"
 	if "adattando mossa e statistica" in system_prompt:
 		response += "\n[AZIONE PROPOSTA: /mossa face_danger edge]"
 	elif "un'azione in prima persona" in system_prompt:
@@ -74,16 +81,24 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		adv = data['adventure']['id']
 		assert data['adventure']['schede_ironsworn'][0]['nome'] == 'Aela'
 		assert len(data['adventure']['storia']) == 2
+		assert 'Aela parte con un arco.' in data['adventure']['storia'][-1]['text']
+		assert web.IRONSWORN_DB.carica('Aela')['inventario'] == ['Arco']
 		assert set(web.safe_characters()) == dnd_before
 		calls = len(prompts)
 		status, duplicate, _ = request('/api/adventure', a, {'motore': 'ironsworn', 'party': ['aela']})
 		assert status == 409 and 'stessi personaggi' in duplicate['error'], duplicate
 		assert len(prompts) == calls
 
-		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': 'Alzo la torcia'})
+		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': 'Raccolgo la spada dal cadavere'})
 		assert status == 200 and len(data['adventure']['storia']) == 4, data
 		message = data['adventure']['storia'][-1]
 		assert '/mossa' not in message['text'] and message['suggestion']['label'] == 'Face Danger', message
+		assert 'Aela raccoglie la spada.' in message['text'] and 'ESITO DM' not in message['text'], message
+		assert 'Arco' in prompts[-1][1]
+		assert web.IRONSWORN_DB.carica('Aela')['inventario'] == ['Arco', 'Spada']
+		assert not web.IRONSWORN_DB.carica('Brenn').get('inventario')
+		status, state, _ = request('/api/state', a)
+		assert status == 200 and state['ironsworn']['characters'][0]['inventario'] == ['Arco', 'Spada'], state
 		suggestion = message['suggestion']
 		move = {'adventure_id': adv, 'action': suggestion['action'], 'suggestion_id': suggestion['id']}
 		assert request('/api/action', a, {**move, 'action': '/mossa gather_information wits'})[0] == 409
@@ -125,7 +140,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		edit = {'adventure_id': adv, 'character': 'Aela', 'operation': 'load'}
 		assert request('/api/adventure/character-edit', b, edit)[0] == 403
 		status, data, _ = request('/api/adventure/character-edit', a, edit)
-		assert status == 200 and data['engine'] == 'ironsworn' and data['values']['inventario'] == [], data
+		assert status == 200 and data['engine'] == 'ironsworn' and data['values']['inventario'] == ['Arco', 'Spada'], data
 		save = {**edit, 'operation': 'save', 'baseline': data['values']}
 		assert request('/api/adventure/character-edit', a, {**save, 'changes': {'health': 6}})[0] == 400
 		assert request('/api/adventure/character-edit', a, {**save, 'changes': {'health': 4, 'inventario': ['Lanterna']}})[0] == 200
