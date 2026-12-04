@@ -16,6 +16,8 @@ from IRONSWORN import ironsworn_tracce as tracce
 AIUTO = (
     "Comandi Ironsworn:\n"
     "/scheda — mostra la scheda\n"
+    "/inventario o /zaino — mostra l'equipaggiamento del personaggio selezionato\n"
+    "/modalita interattiva|classica — nella web app, scegli i tiri manuali o automatici\n"
     "/mosse — elenca le mosse\n"
     "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
     "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — subisci danno fisico (Endure Harm)\n"
@@ -92,6 +94,12 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             return AIUTO
         if cmd == "scheda":
             return pgmod.riepilogo(pg)
+        if cmd in ("inventario", "zaino"):
+            if args:
+                raise ValueError(f"Usa /{cmd} oppure Nome: /{cmd}.")
+            inventario = pg.get("inventario", [])
+            contenuto = "\n".join(f"• {oggetto}" for oggetto in inventario) or "Inventario vuoto."
+            return f"Inventario — {attore}\n{contenuto}"
         if cmd == "mosse":
             return mosse.elenca_mosse_testo()
         if cmd == "morte":

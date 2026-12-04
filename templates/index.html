@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=10">
+  <link rel="stylesheet" href="/css/app.css?v=15">
   <title>Avventure Fantasy</title>
   
 </head>
@@ -44,7 +44,7 @@
       <label><input type="radio" name="engineMode" value="ironsworn"><span>Ironsworn</span></label>
     </div>
     <div class="panel">
-      <div class="panel-heading"><h2>Partita</h2><div class="party-heading-actions"><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button><button id="rewardsBtn" class="secondary" type="button" title="Ricompense conquistate" aria-label="Mostra ricompense conquistate" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7 7 3c1.7.7 2.6.1 5 .1s3.3.6 5-.1l-2 4M8 7h8M9 7C6.5 9.5 4 12.5 4 17c0 3 2 4 8 4s8-1 8-4c0-4.5-2.5-7.5-5-10"/><path d="M12 10v8m2-6.5c-.6-.7-1.3-1-2-1-1 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-1 1.5-2 1.5-.8 0-1.6-.3-2-1"/></svg></button></div></div>
+      <div class="panel-heading"><h2>Partita</h2><div class="party-heading-actions"><button id="editPartyBtn" class="secondary" type="button" title="Modifica personaggi del party" aria-label="Modifica personaggi del party" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l4-.8L20 7a2.1 2.1 0 0 0-3-3L5 16zM14.5 6.5l3 3"/></svg></button><button id="rewardsBtn" class="secondary" type="button" title="Ricompense conquistate" aria-label="Mostra ricompense conquistate" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7 7 3c1.7.7 2.6.1 5 .1s3.3.6 5-.1l-2 4M8 7h8M9 7C6.5 9.5 4 12.5 4 17c0 3 2 4 8 4s8-1 8-4c0-4.5-2.5-7.5-5-10"/><path d="M12 10v8m2-6.5c-.6-.7-1.3-1-2-1-1 0-2 .6-2 1.5 0 2 4 1 4 3 0 .9-1 1.5-2 1.5-.8 0-1.6-.3-2-1"/></svg></button><button id="partyDiceToggle" type="button" aria-pressed="false" aria-label="Tiri manuali" disabled></button></div></div>
       <div id="partyAdventureTitle" class="party-title">Nessuna avventura selezionata</div>
       <button id="diaryBtn" class="secondary" type="button" style="width:100%;margin:0 0 8px" disabled>Gestisci diario</button>
       <div id="party"></div>
@@ -164,7 +164,9 @@
     <label>Titolo</label><input id="advTitle" placeholder="Opzionale">
     <label>Personaggi</label><select id="advParty" multiple size="5"></select>
     <label>Modulo PDF</label><select id="advModule"><option value="">Scenario predefinito</option></select>
-    <div id="advDndOnly"><label>Modalita</label><select id="advMode"><option value="interattiva">Interattiva - dadi reali</option><option value="classica">Classica - autodadi</option></select>
+    <label for="advMode">Modalità di lancio</label>
+    <select id="advMode"><option value="interattiva">Manuale · tira il giocatore</option><option value="classica">Automatica · tira l’app</option></select>
+    <div id="advDndOnly">
     <fieldset id="additionalRules" class="rules-options">
       <legend>Regole aggiuntive opzionali</legend>
       <div id="additionalRulesOptions" aria-describedby="additionalRulesNote"></div>
@@ -173,6 +175,19 @@
     <div style="display:flex;gap:8px;margin-top:14px">
       <button id="cancelAdv" value="cancel" class="secondary">Annulla</button>
       <button value="ok" id="createAdv">Inizia</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="manualDiceDialog" aria-labelledby="manualDiceTitle">
+  <form method="dialog" class="manual-dice-form">
+    <h2 id="manualDiceTitle">Tiro manuale</h2>
+    <p id="manualDiceActor"></p>
+    <a id="manualDiceSimulator" target="_blank" rel="noopener noreferrer">Apri il simulatore di dadi</a>
+    <div id="manualDiceFields"></div>
+    <div class="manual-dice-actions">
+      <button id="manualDiceCancel" type="button" class="secondary">Annulla</button>
+      <button type="submit" value="confirm">Conferma tiro</button>
     </div>
   </form>
 </dialog>
@@ -403,6 +418,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=9" defer></script>
+<script src="/javascript/app.js?v=18" defer></script>
 </body>
 </html>

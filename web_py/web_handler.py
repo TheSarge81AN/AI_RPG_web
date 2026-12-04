@@ -2,6 +2,7 @@
 import logging
 
 import web_py.web_main as core
+from web_py import web_characters, web_suggestions
 from character_creation import CARATTERISTICHE
 from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
 
@@ -250,12 +251,20 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/presence":
-                if self.require_auth() is None:
+                user = self.require_auth()
+                if user is None:
                     return
+                adventure_id = data.get("adventure_id")
+                if adventure_id is not None and not isinstance(adventure_id, str):
+                    raise ValueError("Avventura non valida.")
                 if not AUTH_STORE.update_presence(self.session_token()):
                     json_response(self, 401, {"error": "Accedi per continuare."})
                     return
-                json_response(self, 200, {"ok": True})
+                result = {"ok": True}
+                if adventure_id:
+                    counts = AUTH_STORE.online_member_counts((adventure_id, user["id"]))
+                    result["online_member_count"] = counts.get(adventure_id, 0)
+                json_response(self, 200, result)
                 return
 
             if path.startswith("/api/admin/"):
@@ -386,7 +395,8 @@ class WebHandler(BaseHTTPRequestHandler):
                     return
                 with LOCK:
                     adventures = safe_adventures()
-                    affected_ids = {aid for aid, item in adventures.items() if adventure_engine(item) == ironsworn_fork.MOTORE_DND and any(
+                    engine = adventure_engine(adventures.get(adventure_id, {}))
+                    affected_ids = {aid for aid, item in adventures.items() if adventure_engine(item) == engine and any(
                         member.casefold() == name.casefold() for member in (item.get("party") or [item.get("eroe", "")])
                     )}
                 affected_ids.add(adventure_id)
@@ -402,25 +412,24 @@ class WebHandler(BaseHTTPRequestHandler):
                         if not adventure:
                             json_response(self, 404, {"error": "Avventura non trovata."})
                             return
-                        if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
-                            json_response(self, 400, {"error": "La modifica è disponibile solo per le avventure BECMI."})
-                            return
+                        is_ironsworn = engine == ironsworn_fork.MOTORE_IRONSWORN
                         names = adventure.get("party") or [adventure.get("eroe", "")]
                         canonical = next((item for item in names if item.casefold() == name.casefold()), None)
                         if canonical is None:
                             json_response(self, 404, {"error": "Personaggio non presente nel party."})
                             return
-                        hero = safe_characters().get(canonical)
+                        hero = IRONSWORN_DB.carica(canonical) if is_ironsworn else safe_characters().get(canonical)
                         if hero is None:
                             json_response(self, 404, {"error": "Personaggio non presente nel party."})
                             return
-                        current_ids = {aid for aid, item in adventures.items() if any(
+                        current_ids = {aid for aid, item in adventures.items() if adventure_engine(item) == engine and any(
                             member.casefold() == canonical.casefold() for member in (item.get("party") or [item.get("eroe", "")])
                         )}
                         if not current_ids.issubset(affected_ids):
                             json_response(self, 409, {"error": "Il personaggio è stato assegnato a un'altra avventura. Riprova."})
                             return
-                        current = editable_character_view(hero)
+                        view = web_characters.editable_ironsworn_view if is_ironsworn else editable_character_view
+                        current = view(hero)
                         if operation == "save":
                             if data.get("baseline") != current:
                                 json_response(self, 409, {"error": "La scheda è cambiata nel frattempo. Chiudi e riaprila prima di salvare."})
@@ -428,9 +437,13 @@ class WebHandler(BaseHTTPRequestHandler):
                             changes = data.get("changes")
                             if not isinstance(changes, dict):
                                 raise ValueError("Seleziona almeno un campo modificabile valido.")
-                            updated = validate_character_edit(hero, changes, adventure)
-                            DB.salva_personaggio(updated, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(adventure))
-                            if any(field in changes for field in ("pf_attuali", "deceduto")):
+                            if is_ironsworn:
+                                updated = web_characters.validate_ironsworn_edit(hero, changes)
+                                IRONSWORN_DB.salva(updated)
+                            else:
+                                updated = validate_character_edit(hero, changes, adventure)
+                                DB.salva_personaggio(updated, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(adventure))
+                            if not is_ironsworn and any(field in changes for field in ("pf_attuali", "deceduto")):
                                 for aid in current_ids:
                                     related = adventures[aid]
                                     rules = related.setdefault("stato_dungeon", {}).setdefault("stato_regole_deterministiche", {})
@@ -438,8 +451,8 @@ class WebHandler(BaseHTTPRequestHandler):
                                     DB.salva_metadati_avventura(related)
                             fields = ", ".join(str(field) for field in changes)
                             DB.aggiungi_messaggio(adventure_id, "model", f"[Correzione del creatore: {hero['nome']} — campi aggiornati: {fields}.]")
-                            current = editable_character_view(updated)
-                json_response(self, 200, {"ok": True, "character": canonical, "values": current})
+                            current = view(updated)
+                json_response(self, 200, {"ok": True, "character": canonical, "values": current, "engine": engine})
                 return
 
             if path == "/api/ironsworn/character":
@@ -788,7 +801,17 @@ class WebHandler(BaseHTTPRequestHandler):
                 if len(action) > 4000:
                     json_response(self, 400, {"error": "L'azione non può superare 4000 caratteri."})
                     return
-                status, result = perform_action(adventure_id, action, user, actor.strip(), group)
+                suggestion_id = data.get("suggestion_id")
+                if suggestion_id is not None and not isinstance(suggestion_id, str):
+                    raise ValueError("Suggerimento non valido.")
+                manual_roll = data.get("manual_roll")
+                if manual_roll is not None and (
+                    not isinstance(manual_roll, dict) or not isinstance(manual_roll.get("id"), str)
+                    or not isinstance(manual_roll.get("values"), list) or not 1 <= len(manual_roll["values"]) <= 8
+                    or any(type(value) is not int or not 1 <= value <= 100 for value in manual_roll["values"])
+                ):
+                    raise ValueError("Valori dei dadi non validi.")
+                status, result = perform_action(adventure_id, action, user, actor.strip(), group, suggestion_id, manual_roll)
                 json_response(self, status, result)
                 return
 
@@ -920,7 +943,7 @@ class WebHandler(BaseHTTPRequestHandler):
         response = game.chiama_gemini(
             adventure["storia"], key,
             game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT
-            + ricompense_web.istruzioni([]),
+            + ricompense_web.istruzioni([]) + web_suggestions.BECMI_PROMPT,
             pdf_path=scanned_module_path(adventure),
             desc_attesa="sta generando la scena iniziale",
         )

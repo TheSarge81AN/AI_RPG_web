@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import zipfile
+from web_py import web_suggestions
 
 def configure(**dependencies):
     globals().update(dependencies)
@@ -112,7 +113,14 @@ def create_web_export(kind, adventure, party):
     elif kind == "map":
         _, path = capture_console(lambda: game.esporta_mappa_pdf_a4(adventure, party))
     else:
-        _, path = capture_console(lambda: game.esporta_cronaca_avventura(DB, adventure, party))
+        story = [
+            {**message, "parts": [
+                {**part, "text": web_suggestions.separate(part.get("text", ""), False)[0]}
+                for part in message["parts"]
+            ]} if message["role"] == "model" else message
+            for message in adventure.get("storia", [])
+        ]
+        _, path = capture_console(lambda: game.esporta_cronaca_avventura(DB, {**adventure, "storia": story}, party))
 
     paths = path if isinstance(path, list) else [path]
     allowed_directories = {
@@ -545,19 +553,25 @@ def group_action_message(action, group_names):
     return f"[Gruppo] {action}\n(Personaggi del giocatore che partecipano all'azione: {group_names}.)"
 
 
-def perform_action(adventure_id, action, user, actor="", group=False):
+def perform_action(adventure_id, action, user, actor="", group=False, suggestion_id=None, manual_roll=None):
     with adventure_lock_for(adventure_id):
         with LOCK:
             adventure = safe_adventures().get(adventure_id)
             if not adventure:
                 return 404, {"error": "Avventura non trovata."}
             is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
-        if is_ironsworn:
-            return perform_ironsworn_action(adventure, action, user, actor, group)
-        with LOCK:
-            party = get_party(adventure, safe_characters())
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+        if suggestion_id is not None:
+            suggestion = web_suggestions.latest(adventure, is_ironsworn)
+            if not suggestion or suggestion["id"] != suggestion_id or suggestion["action"] != action:
+                return 409, {"error": "La scena è cambiata. Scegli come procedere dalla narrazione aggiornata."}
+        if is_ironsworn:
+            return perform_ironsworn_action(adventure, action, user, actor, group, manual_roll)
+        if manual_roll is not None:
+            return 400, {"error": "Questo formato di tiro è riservato a Ironsworn."}
+        with LOCK:
+            party = get_party(adventure, safe_characters())
         direct_dm = re.match(r"^/(?:dm|info)(?=\s|$)", action, re.IGNORECASE)
         if direct_dm:
             question = action[direct_dm.end():].strip()
@@ -585,6 +599,7 @@ def perform_action(adventure_id, action, user, actor="", group=False):
             death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)
             response = applica_risposta_dm(response, party, adventure, death_saves_enabled, allow_rest=False, direct_dm=True)
             response = ricompense_web.pulisci_narrazione(response)
+            response, _ = web_suggestions.separate(response, False)
             adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
             with LOCK:
                 for hero in party:
@@ -768,7 +783,8 @@ def perform_action(adventure_id, action, user, actor="", group=False):
             reward_prompt = ricompense_web.prompt(DB.conn, adventure_id)
         response = game.chiama_gemini(
             adventure["storia"], key,
-            game.costruisci_system_prompt(party, adventure) + REST_PROMPT + LOOT_PROMPT + AMBIENTE_PROMPT + reward_prompt,
+            game.costruisci_system_prompt(party, adventure) + REST_PROMPT + LOOT_PROMPT + AMBIENTE_PROMPT
+            + reward_prompt + web_suggestions.BECMI_PROMPT,
             pdf_path=module_attachment,
             desc_attesa="sta valutando la scena",
         )

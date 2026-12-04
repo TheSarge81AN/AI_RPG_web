@@ -1,4 +1,5 @@
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ from rpg_core import normalizza_testo, normalizza_titolo
 from IRONSWORN import ironsworn_db
 from IRONSWORN import ironsworn_avventura
 from IRONSWORN import ironsworn_dati
+from IRONSWORN import ironsworn_dadi
 from IRONSWORN import ironsworn_fork
 from IRONSWORN import ironsworn_personaggio
 from BECMI import regole_aggiuntive
@@ -33,6 +35,7 @@ from web_py import web_auth
 from web_py import web_utils
 from web_py import web_characters
 from web_py import web_actions
+from web_py import web_suggestions
 
 strip_ansi_codes = web_utils.strip_ansi_codes
 json_response = web_utils.json_response
@@ -272,22 +275,26 @@ def get_party(adventure, characters):
 
 
 
-def ironsworn_narrate(adventure, party, key, text, desc):
+def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False):
     """Registra il messaggio del giocatore e fa narrare la risposta al DM AI."""
     adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
-    with LOCK:
-        DB.aggiungi_messaggio(adventure["id"], "user", text)
+    if not user_saved:
+        with LOCK:
+            DB.aggiungi_messaggio(adventure["id"], "user", text)
     response = game.chiama_gemini(
-        adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party),
+        adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party)
+        + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
         pdf_path=scanned_module_path(adventure), desc_attesa=desc,
     )
+    if not suggest:
+        response, _ = web_suggestions.separate(response, True)
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
     with LOCK:
         DB.aggiungi_messaggio(adventure["id"], "model", response)
         DB.salva_metadati_avventura(adventure)
 
 
-def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False):
+def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
@@ -301,6 +308,11 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
 
     command = ironsworn_avventura.tipo_comando(action)
     action = web_sicurezza.pulisci_azione_utente(action)
+    is_manual = ironsworn_avventura.modalita_dadi(adventure) == "interattiva"
+    if manual_roll is not None and not is_manual:
+        return 409, {"error": "La modalità di lancio è cambiata. Ripeti il comando."}
+    if manual_roll is not None and command in ironsworn_avventura.COMANDI_DM:
+        return 400, {"error": "Questo comando non richiede un tiro manuale."}
     if command in ironsworn_avventura.COMANDI_DM:
         question = action.strip()[len(command) + 1:].strip()
         if not question:
@@ -311,12 +323,14 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         ironsworn_narrate(
             adventure, party, key,
             f"[Domanda fuori gioco - {user['username']}] {question}\n(Rispondi direttamente, senza far avanzare la scena.)",
-            "sta rispondendo alla domanda",
+            "sta rispondendo alla domanda", suggest=False,
         )
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     requested, action = ironsworn_avventura.separa_attore(action, names)
     if group and not requested and not selected_actor and not action.startswith("/"):
+        if manual_roll is not None:
+            return 400, {"error": "Questo comando non richiede un tiro manuale."}
         if not alive_owned:
             return 403, cemetery_error if owned else not_yours_error
         key = api_key_active()
@@ -336,35 +350,74 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         actor = next((name for name in names if name in alive_owned), None)
         if actor is None:
             return 403, cemetery_error if owned else not_yours_error
-    AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
-
     command = ironsworn_avventura.tipo_comando(action)
+    if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si"):
+        return 400, {"error": "Questo comando non richiede un tiro manuale."}
+    if command == "modalita":
+        mode = action.split(maxsplit=1)[-1].lower()
+        if mode not in ("interattiva", "classica"):
+            return 400, {"error": "Usa /modalita interattiva oppure /modalita classica."}
+        with LOCK:
+            adventure["stato_dungeon"]["modalita_tiri_ironsworn"] = mode
+            DB.salva_metadati_avventura(adventure)
+        text = "Tiri manuali del giocatore." if mode == "interattiva" else "Tiri automatici del motore."
+        return 200, {"ok": True, "slash": True, "output": text, "adventure": adventure_view(adventure, user)}
     narrative = command is None or command in ironsworn_avventura.COMANDI_NARRATIVI
     key = api_key_active() if narrative else None
     if narrative and not key:
         return 400, {"error": "Chiave Gemini non configurata."}
     if command is None:
+        AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
         ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", "sta valutando la scena")
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
-    output = ironsworn_avventura.esegui(adventure, party, actor, action)
-    with LOCK:
-        for pg in party:
-            IRONSWORN_DB.salva(pg)
-        DB.salva_metadati_avventura(adventure)
+    actor_pg = next(pg for pg in party if pg["nome"] == actor)
+    values = manual_roll["values"] if manual_roll is not None else []
+    rng = ironsworn_dadi.DadiManuali(values) if is_manual else None
+    roll_id = None
+    if rng is not None:
+        story = adventure["storia"]
+        snapshot = [adventure_id, user["id"], actor_pg, action, adventure["stato_dungeon"], len(story), story[-1:]]
+        roll_id = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+        if manual_roll is not None and manual_roll["id"] != roll_id:
+            return 409, {"error": "La partita è cambiata o il tiro è già stato registrato. Ripeti il comando."}
+    try:
+        output = ironsworn_avventura.esegui(adventure, party, actor, action, rng)
+    except ironsworn_dadi.DadiRichiesti as exc:
+        return 200, {"ok": True, "roll_required": {"id": roll_id, "faces": exc.facce, "actor": actor}}
+    if rng is not None and rng.usati != len(values):
+        return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
+    AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
+    message = f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
+    user_saved = bool(values and narrative)
+    with LOCK, DB.conn:
+        if values:
+            adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id
+        IRONSWORN_DB.salva(actor_pg, commit=False)
+        DB.salva_metadati_avventura(adventure, commit=False)
+        if user_saved:
+            DB.aggiungi_messaggio(adventure_id, "user", message, commit=False)
     if narrative:
         try:
             ironsworn_narrate(
                 adventure, party, key,
-                f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}",
-                "sta narrando l'esito",
+                message, "sta narrando l'esito", user_saved=user_saved,
             )
         except Exception:
             pass
-    return 200, {"ok": True, "output": output, "slash": True, "adventure": adventure_view(adventure, user)}
+    result = {
+        "ok": True, "output": output, "slash": True, "show_output": command != "mossa",
+        "adventure": adventure_view(adventure, user),
+    }
+    if command == "scheda":
+        result["sheet_actor"] = actor
+    return 200, result
 
 
 def create_ironsworn_adventure(user, data, adventure_id=None):
+    mode = data.get("modalita", "classica")
+    if mode not in ("interattiva", "classica"):
+        return 400, {"error": "Modalità di lancio non valida."}
     names = []
     for raw in data.get("party") or []:
         name = str(raw).strip()
@@ -418,6 +471,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
         "stato_dungeon": {
             "motore": ironsworn_fork.MOTORE_IRONSWORN,
             "modalita_gioco": "interattiva",
+            "modalita_tiri_ironsworn": mode,
             "regole_aggiuntive": [],
         },
     }
@@ -545,7 +599,7 @@ def build_api_state(user):
         ],
         "ironsworn": {
             "characters": [
-                ironsworn_character_view(pg)
+                {**ironsworn_character_view(pg), "inventario": pg.get("inventario", [])}
                 for pg in IRONSWORN_DB.elenca(user["id"])
                 if not pg.get("morto")
             ],

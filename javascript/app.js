@@ -11,6 +11,12 @@ try {
 let activeDiaryAdventureId = null;
 let databaseActivityOperations = 0;
 const PALETTE_NAMES = new Set(['red', 'forest', 'arcane', 'midnight']);
+const IRONSWORN_STAT_ICONS = Object.freeze({edge:'⚡', heart:'♥', iron:'⚔', shadow:'☾', wits:'💡'});
+
+function ironswornStatIcon(key) {
+  if (!Object.hasOwn(IRONSWORN_STAT_ICONS, key)) return '';
+  return `<span class="ironsworn-stat-icon" data-stat-icon="${key}" aria-hidden="true">${IRONSWORN_STAT_ICONS[key]}</span>`;
+}
 
 async function loadAppVersion() {
   const response = await fetch('/app.webmanifest', {cache:'no-cache'});
@@ -100,6 +106,9 @@ const IRONSWORN_COMMANDS = [
   ...COMMON_COMMANDS,
   {label:'/help', value:'/help', description:'Mostra la guida ai comandi Ironsworn.'},
   {label:'/scheda', value:'/scheda', description:'Mostra la scheda del personaggio selezionato.'},
+  {label:'/modalita [tipo]', value:'/modalita ', description:'Usa interattiva per i tiri manuali o classica per i tiri automatici.'},
+  {label:'/inventario', value:'/inventario', description:'Mostra l’equipaggiamento del personaggio selezionato.'},
+  {label:'/zaino', value:'/zaino', description:'Mostra lo stesso inventario di /inventario.'},
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
@@ -130,7 +139,9 @@ function openDrawer(title, content, inventoryName = null, drawerCommand = null) 
   activeDrawerCommand = drawerCommand;
   drawerRequestId += 1;
   document.getElementById('inventoryTitle').textContent = title;
-  document.getElementById('inventoryContent').replaceChildren(document.createTextNode(content));
+  document.getElementById('inventoryContent').replaceChildren(
+    content instanceof Node ? content : document.createTextNode(content)
+  );
   document.body.classList.add('inventory-open');
   document.getElementById('inventoryPanel').setAttribute('aria-hidden', 'false');
   document.getElementById('inventoryClose').focus();
@@ -226,10 +237,10 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
 let authenticated = false;
 let presenceInFlight = false;
 
-async function updatePresence() {
+async function updatePresence(adventureId) {
   if (!authenticated || presenceInFlight) return;
   presenceInFlight = true;
-  try { await api('/api/presence', {}, false); }
+  try { return await api('/api/presence', {adventure_id:adventureId}, false); }
   finally { presenceInFlight = false; }
 }
 
@@ -601,8 +612,9 @@ function renderIronsworn() {
   }
   const stats = document.getElementById('ironswornStats');
   if (!stats.children.length) {
-    stats.innerHTML = options.statistiche.map((s, i) =>
-      `<label>${escapeHtml(s.nome)}</label><select data-stat="${escapeHtml(s.key)}">` +
+    stats.innerHTML = options.statistiche.map(s =>
+      `<label for="ironsworn-stat-${escapeHtml(s.key)}">${ironswornStatIcon(s.key)}${escapeHtml(s.nome)}</label>` +
+      `<select id="ironsworn-stat-${escapeHtml(s.key)}" data-stat="${escapeHtml(s.key)}">` +
       [...new Set(options.valori)].sort((a, b) => b - a).map(v => `<option value="${v}">${v}</option>`).join('') + '</select>'
     ).join('');
     [...stats.querySelectorAll('select')].forEach((select, i) => { select.value = options.valori[i]; });
@@ -643,8 +655,83 @@ function updateCharEngineFields() {
   document.getElementById('ironswornCharFields').hidden = !ironsworn;
 }
 
+const DICE_SIMULATOR_URL = 'https://dice-simulator.com/app/';
+const DICE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3.5 7.3 8.5 5 8.5-5M12 12.3V22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="16" cy="8" r="1" fill="currentColor"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg>';
+
 function requestsDiceRoll(text) {
   return /\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}\b(?:dado|dadi|tiro|tiri)\b|\b(?:tira(?:te)?|lancia(?:te)?|effettua(?:te)?|esegui(?:te)?|fai|fate)\b.{0,100}(?:\d*d\d+)\b|\b(?:dado|dadi)\b.{0,60}\b(?:tira|lancia|effettua|esegui|fai|fate)\b/i.test(text);
+}
+
+function openDicePopup(event) {
+  const link = event.currentTarget;
+  if (!link.hasAttribute('href')) return;
+  const width = Math.min(1000, window.screen.availWidth);
+  const height = Math.min(350, window.screen.availHeight);
+  const popup = window.open(link.href, 'dndDicePopup', `popup=yes,width=${width},height=${height},resizable=yes,scrollbars=yes`);
+  if (popup) {
+    event.preventDefault();
+    popup.focus();
+  }
+}
+
+const partyDiceToggle = document.getElementById('partyDiceToggle');
+partyDiceToggle.innerHTML = DICE_ICON + '<span aria-hidden="true">—</span>';
+let changingPartyDice = false;
+partyDiceToggle.onclick = async () => {
+  const adventure = activeOnlineAdventure();
+  if (!adventure || partyDiceToggle.disabled) return;
+  const mode = adventure.modalita === 'interattiva' ? 'classica' : 'interattiva';
+  changingPartyDice = true;
+  renderPartyDice(adventure);
+  try {
+    const result = await api('/api/action', {
+      adventure_id:adventure.id, action:`/modalita ${mode}`, actor:actionActor.value
+    });
+    const cachedAdventure = state?.adventures.find(item => item.id === adventure.id);
+    if (cachedAdventure && result.adventure?.id === adventure.id) {
+      stateRefresh?.abort();
+      cachedAdventure.modalita = result.adventure.modalita;
+    }
+  } catch (error) {
+    document.getElementById('output').textContent = error.message;
+  } finally {
+    changingPartyDice = false;
+    renderPartyDice(activeOnlineAdventure());
+  }
+};
+
+const manualDiceDialog = document.getElementById('manualDiceDialog');
+const manualDiceSimulator = document.getElementById('manualDiceSimulator');
+manualDiceSimulator.href = DICE_SIMULATOR_URL;
+manualDiceSimulator.addEventListener('click', openDicePopup);
+document.getElementById('manualDiceCancel').onclick = () => manualDiceDialog.close();
+
+function requestManualDice(roll) {
+  const fields = document.getElementById('manualDiceFields');
+  document.getElementById('manualDiceActor').textContent = roll.actor;
+  const actionRoll = roll.faces.length === 3 && roll.faces[0] === 6;
+  fields.innerHTML = roll.faces.map((faces, index) => {
+    const label = actionRoll && index === 0 ? 'Dado azione (d6)'
+      : faces === 10 && roll.faces.length > 1 ? `Dado sfida ${index + 1 - Number(actionRoll)} (d10)` : `Dado d${faces}`;
+    return `<label>${label}<input type="number" inputmode="numeric" min="1" max="${faces}" step="1" required></label>`;
+  }).join('');
+  manualDiceDialog.returnValue = '';
+  return new Promise(resolve => {
+    manualDiceDialog.addEventListener('close', () => resolve(manualDiceDialog.returnValue === 'confirm'
+      ? [...fields.querySelectorAll('input')].map(input => input.valueAsNumber) : null), {once:true});
+    manualDiceDialog.showModal();
+  });
+}
+
+function renderPartyDice(adventure) {
+  const playerRolls = adventure?.modalita === 'interattiva';
+  const automatic = adventure?.motore === 'ironsworn';
+  partyDiceToggle.disabled = !adventure || changingPartyDice || actionActor.disabled;
+  partyDiceToggle.setAttribute('aria-pressed', String(playerRolls));
+  partyDiceToggle.title = !adventure ? 'Dadi: nessuna avventura selezionata'
+    : playerRolls ? 'Tiri manuali attivi. Passa ai tiri automatici.'
+    : 'Tiri manuali disattivi. Passa ai tiri del giocatore.';
+  partyDiceToggle.lastElementChild.textContent = !adventure ? '—' : playerRolls ? 'PG' : automatic ? 'Auto' : 'DM';
 }
 
 function estimateStoryLines(text, container) {
@@ -1038,7 +1125,8 @@ function renderActive(allowAutoScroll = true) {
     engineInfo.title = engineInfo.textContent;
   }
   const isIronsworn = adv?.motore === 'ironsworn';
-  document.getElementById('editPartyBtn').hidden = !adv?.can_delete || isIronsworn;
+  renderPartyDice(adv);
+  document.getElementById('editPartyBtn').hidden = !adv?.can_delete;
   document.getElementById('rewardsBtn').hidden = !adv?.can_delete || isIronsworn;
   if (!adv) {
     title.textContent = 'Nessuna avventura selezionata';
@@ -1067,9 +1155,14 @@ function renderActive(allowAutoScroll = true) {
     const isModel = m.role === 'model';
     const showDiceLink = isModel && m.isFinalFragment !== false && (m.diceRequested ?? requestsDiceRoll(m.text));
     const diceLink = showDiceLink
-      ? '<a class="message-dice-link" href="https://dice-simulator.com/app/" target="_blank" rel="noopener noreferrer" title="Apri i dadi online in un popup" aria-label="Apri i dadi online in un popup"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 9 5v10l-9 5-9-5V7l9-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m3.5 7.3 8.5 5 8.5-5M12 12.3V22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="16" cy="8" r="1" fill="currentColor"/><circle cx="12" cy="17" r="1" fill="currentColor"/></svg></a>'
+      ? `<a class="message-dice-link" href="${DICE_SIMULATOR_URL}" target="_blank" rel="noopener noreferrer" title="Apri i dadi online in un popup" aria-label="Apri i dadi online in un popup">${DICE_ICON}</a>`
       : '';
-    return `<div class="message ${isModel ? 'model' : 'user'}">${escapeHtml(m.text)}${showDiceLink ? ` ${diceLink}` : ''}</div>`;
+    const suggestion = m.isFinalFragment !== false && m.suggestion;
+    const statIcon = suggestion && ironswornStatIcon(suggestion.stat);
+    const statName = statIcon && state.ironsworn.options.statistiche.find(stat => stat.key === suggestion.stat)?.nome;
+    const label = suggestion && escapeHtml(statName ? `${suggestion.label} con ${statName}` : suggestion.label);
+    const suggestionHtml = suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="Accetta la proposta: ${label}" aria-label="Accetta la proposta: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
+    return `<div class="message ${isModel ? 'model' : 'user'}">${escapeHtml(m.text)}${showDiceLink ? ` ${diceLink}` : ''}${suggestionHtml}</div>`;
   }).join('');
   const pagination = document.getElementById('storyPagination');
   pagination.hidden = pages.length <= 1;
@@ -1082,17 +1175,9 @@ function renderActive(allowAutoScroll = true) {
     renderedAdventureId = adv.id;
     renderedStorySnapshot = storySnapshot;
     renderedStoryPageCount = pages.length;
-    messages.querySelectorAll('.message-dice-link').forEach(link => {
-      link.addEventListener('click', event => {
-        const width = Math.min(1000, window.screen.availWidth);
-        const height = Math.min(350, window.screen.availHeight);
-        const popup = window.open(link.href, 'dndDicePopup', `popup=yes,width=${width},height=${height},resizable=yes,scrollbars=yes`);
-        if (popup) {
-          event.preventDefault();
-          popup.focus();
-        }
-      });
-    });
+    const accept = messages.querySelector('.accept-suggestion');
+    if (accept) accept.onclick = () => sendAction(adv.storia.at(-1).suggestion);
+    messages.querySelectorAll('.message-dice-link').forEach(link => link.addEventListener('click', openDicePopup));
     if (allowAutoScroll && (adventureChanged || storyChanged && wasOnLatestPage || wasAtBottom)) {
       requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
     }
@@ -1101,8 +1186,11 @@ function renderActive(allowAutoScroll = true) {
     renderCharacterMarkup(party, adv.party.map(name => {
       const c = adv.schede_ironsworn.find(x => x.nome.toLocaleLowerCase() === name.toLocaleLowerCase());
       if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda Ironsworn non trovata.</span></div>`;
-      return `<div class="hero"><strong>${escapeHtml(c.nome)}</strong><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
+      const safeName = escapeHtml(c.nome);
+      const actions = c.owned_by_current_user ? partyCharacterActions(safeName) : '';
+      return `<div class="hero${c.owned_by_current_user ? '' : ' other-player'}"><div class="party-hero-head"><strong>${safeName}</strong>${actions}</div><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
     }).join(''));
+    bindPartyCharacterActions(party);
     return;
   }
   renderCharacterMarkup(party, adv.party.map(name => {
@@ -1110,9 +1198,7 @@ function renderActive(allowAutoScroll = true) {
     if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda personaggio non trovata nel database.</span></div>`;
     const safeName = escapeHtml(c.nome);
     const ownerClass = c.owned_by_current_user ? '' : ' other-player';
-    const actions = c.owned_by_current_user
-      ? `<div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="character-sheet sheet-icon" type="button" title="Visualizza scheda" aria-label="Visualizza scheda di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg></button>${magicButton(c)}</div>`
-      : '';
+    const actions = c.owned_by_current_user ? partyCharacterActions(safeName, magicButton(c)) : '';
     const levelButton = c.owned_by_current_user && c.livello_disponibile
       ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">&#8593;</button>` : '';
     return `<div class="hero${ownerClass}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
@@ -1120,13 +1206,21 @@ function renderActive(allowAutoScroll = true) {
   party.querySelectorAll('.level-up-button').forEach(button => {
     button.onclick = () => advanceCharacterLevel(button);
   });
+  bindPartyCharacterActions(party);
+  party.querySelectorAll('.magic-button').forEach(button => {
+    button.onclick = () => showMagic(button.dataset.magicCharacter);
+  });
+}
+
+function bindPartyCharacterActions(party) {
   bindCharacterSheets(party);
   party.querySelectorAll('.inventory-button').forEach(button => {
     button.onclick = () => showInventory(button.dataset.character);
   });
-  party.querySelectorAll('.magic-button').forEach(button => {
-    button.onclick = () => showMagic(button.dataset.magicCharacter);
-  });
+}
+
+function partyCharacterActions(safeName, extra = '') {
+  return `<div class="hero-actions"><button class="inventory-button" type="button" title="Visualizza inventario" aria-label="Visualizza inventario di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 6V5a3.5 3.5 0 0 1 7 0v1M7 7h10a3 3 0 0 1 3 3v9H4v-9a3 3 0 0 1 3-3Z" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 12h8v4H8zM7 10v8M17 10v8" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="character-sheet sheet-icon" type="button" title="Visualizza scheda" aria-label="Visualizza scheda di ${safeName}" data-character="${safeName}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></svg></button>${extra}</div>`;
 }
 
 let rewardsLoadSequence = 0;
@@ -1188,9 +1282,17 @@ const EDIT_CHARACTER_FIELDS = [
   ['incantesimi_memorizzati', 'Incantesimi preparati (uno per riga)', 'list'],
   ['slot_usati', 'Slot usati (JSON, es. {"1": 1})', 'json']
 ];
+const EDIT_IRONSWORN_FIELDS = [
+  ['edge', 'Agilità', 'number'], ['heart', 'Cuore', 'number'], ['iron', 'Ferro', 'number'],
+  ['shadow', 'Ombra', 'number'], ['wits', 'Astuzia', 'number'],
+  ['health', 'Salute', 'number'], ['spirit', 'Spirito', 'number'], ['supply', 'Scorte', 'number'],
+  ['slancio', 'Slancio', 'number'], ['morto', 'Stato', 'death'],
+  ['inventario', 'Inventario (una voce per riga)', 'list']
+];
 let editPartyAdventureId = null;
 let editPartyBaseline = null;
 let editPartyLoadSequence = 0;
+let editPartyFields = EDIT_CHARACTER_FIELDS;
 
 async function loadEditableCharacter() {
   const sequence = ++editPartyLoadSequence;
@@ -1207,7 +1309,8 @@ async function loadEditableCharacter() {
     }, false);
     if (sequence !== editPartyLoadSequence || !document.getElementById('editPartyDialog').open) return;
     editPartyBaseline = result.values;
-    EDIT_CHARACTER_FIELDS.forEach(([field, title, type]) => {
+    editPartyFields = result.engine === 'ironsworn' ? EDIT_IRONSWORN_FIELDS : EDIT_CHARACTER_FIELDS;
+    editPartyFields.forEach(([field, title, type]) => {
       const label = document.createElement('label');
       label.htmlFor = `edit-field-${field}`;
       label.textContent = title;
@@ -1245,7 +1348,7 @@ document.getElementById('editPartyForm').onsubmit = async event => {
   const error = document.getElementById('editPartyError');
   try {
     const changes = {};
-    for (const [field, , type] of EDIT_CHARACTER_FIELDS) {
+    for (const [field, , type] of editPartyFields) {
       const raw = document.getElementById(`edit-field-${field}`).value;
       let value;
       if (type === 'number') {
@@ -1343,7 +1446,24 @@ function bindCharacterSheets(container) {
   });
 }
 
+function showIronswornSheet(character) {
+  const content = document.createDocumentFragment();
+  const stats = document.createElement('dl');
+  stats.className = 'ironsworn-sheet-stats';
+  stats.innerHTML = state.ironsworn.options.statistiche.map(({key, nome}) =>
+    `<div><dt>${ironswornStatIcon(key)}${escapeHtml(nome)}</dt><dd>${escapeHtml(character.statistiche[key])}</dd></div>`
+  ).join('');
+  content.append(character.origine, stats, character.riepilogo.split('\n').slice(1).join('\n'));
+  openDrawer(`Scheda — ${character.nome}`, content);
+}
+
 function showCharacterSheet(name) {
+  const adventure = state?.adventures.find(item => item.id === activeId);
+  const ironsworn = adventure?.schede_ironsworn?.find(item => item.nome === name && item.owned_by_current_user);
+  if (ironsworn && engineMode === 'ironsworn') {
+    showIronswornSheet(ironsworn);
+    return;
+  }
   const character = state?.owned_characters?.find(item => item.nome === name);
   if (!character) return;
   const stats = character.caratteristiche;
@@ -1367,6 +1487,13 @@ function showCharacterSheet(name) {
 async function showInventory(name) {
   if (document.body.classList.contains('inventory-open') && activeInventoryName === name && activeDrawerCommand === '/inventario') {
     closeInventory();
+    return;
+  }
+  if (engineMode === 'ironsworn') {
+    const character = state?.ironsworn?.characters.find(item => item.nome === name);
+    if (character) {
+      openDrawer(`Inventario — ${name}`, character.inventario?.join('\n') || 'Inventario vuoto.', name, '/inventario');
+    }
     return;
   }
   await showCharacterDrawer(name, `Inventario - ${name}`, '/inventario', 'Caricamento inventario...', 'Inventario vuoto.');
@@ -1618,6 +1745,7 @@ document.getElementById('characterForm').onsubmit = async (event) => {
 document.getElementById('newBtn').onclick = () => {
   if (!charactersForEngine(engineMode).length) { alert('Crea prima almeno un personaggio.'); return; }
   document.getElementById('advEngine').value = engineMode;
+  document.getElementById('advMode').value = engineMode === 'ironsworn' ? 'classica' : 'interattiva';
   document.getElementById('advEngineLabel').textContent = engineMode === 'ironsworn' ? 'Ironsworn' : 'BECMI';
   updateModuleOptions();
   updatePartyOptions();
@@ -1698,10 +1826,11 @@ async function downloadExport(command) {
   return filename;
 }
 
-async function sendAction() {
+async function sendAction(suggestion) {
   if (!activeId) { alert('Seleziona un\'avventura.'); return; }
   const actionInput = document.getElementById('action');
-  const action = actionInput.value.trim();
+  const proposed = suggestion?.action;
+  const action = proposed || actionInput.value.trim();
   if (!action) return;
   const send = document.getElementById('sendBtn');
   if (send.disabled) return;
@@ -1715,14 +1844,28 @@ async function sendAction() {
       openDrawer('Esportazione', `Download avviato: ${filename}`);
       return;
     }
-    const result = await api('/api/action',{
+    const payload = {
       adventure_id:activeId, action, actor:actionActor.value,
-      group:!actionActor.disabled && actionActor.value === ''
-    });
-    actionInput.value = '';
+      group:!actionActor.disabled && actionActor.value === '',
+      suggestion_id:proposed ? suggestion.id : undefined
+    };
+    let result = await api('/api/action', payload);
+    let values = [];
+    while (result.roll_required) {
+      document.getElementById('output').textContent = '';
+      const rolled = await requestManualDice(result.roll_required);
+      if (!rolled) return;
+      values = values.concat(rolled);
+      document.getElementById('output').textContent = 'Il Dungeon Master sta valutando...';
+      result = await api('/api/action', {...payload, manual_roll:{id:result.roll_required.id, values}});
+    }
+    if (!proposed) actionInput.value = '';
     document.getElementById('output').textContent = '';
     await refresh();
-    if (result.slash === true && typeof result.output === 'string') {
+    const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
+    if (sheet) {
+      showIronswornSheet(sheet);
+    } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
       const command = action.trim().split(/\s+/, 1)[0];
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.');
     } else if (typeof result.rule_result === 'string') {
@@ -1751,18 +1894,32 @@ function reportPollingError(error) {
   }
 }
 
+function activeOnlineAdventure() {
+  return state?.adventures.find(item => item.id === activeId && item.joined);
+}
+
+async function syncPresence() {
+  const adventure = activeOnlineAdventure();
+  const selectedId = activeId;
+  const presence = await updatePresence(adventure?.id);
+  if (!presence || document.hidden || selectedId !== activeId) return;
+  const current = activeOnlineAdventure();
+  if (!current || presence.online_member_count !== current.online_member_count) await refresh();
+}
+
 initialize();
 window.setInterval(async () => {
+  if (!authenticated || document.hidden || (state && (activeOnlineAdventure()?.online_member_count ?? 0) <= 1)) return;
   try { await refresh(); }
   catch(e) { reportPollingError(e); }
 }, 2500);
 window.setInterval(async () => {
-  try { await updatePresence(); }
+  try { await syncPresence(); }
   catch(e) { reportPollingError(e); }
-}, 10000);
+}, 40000);
 document.addEventListener('visibilitychange', async () => {
   if (!document.hidden && authenticated) {
-    try { await updatePresence(); await refresh(); }
+    try { await syncPresence(); }
     catch(e) { reportPollingError(e); }
   }
 });

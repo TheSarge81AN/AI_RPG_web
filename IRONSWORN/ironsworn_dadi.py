@@ -62,8 +62,44 @@ class EsitoAzione:
         }
 
 
+class DadiRichiesti(Exception):
+    def __init__(self, facce):
+        self.facce = facce
+
+
+class DadiManuali:
+    """Riproduce i valori forniti e chiede il prossimo gruppo di dadi quando serve."""
+
+    def __init__(self, valori):
+        self.valori = valori
+        self.usati = 0
+
+    def tira(self, *facce):
+        valori = self.valori[self.usati:self.usati + len(facce)]
+        if not valori:
+            raise DadiRichiesti(facce)
+        if len(valori) != len(facce) or any(
+            type(valore) is not int or not 1 <= valore <= massimo
+            for valore, massimo in zip(valori, facce)
+        ):
+            raise ValueError(f"Inserisci i valori di {', '.join(f'd{massimo}' for massimo in facce)}.")
+        self.usati += len(facce)
+        return tuple(valori)
+
+    def randint(self, minimo, massimo):
+        if minimo != 1:
+            raise ValueError("Intervallo del dado non supportato.")
+        return self.tira(massimo)[0]
+
+
+def _tira(rng, *facce):
+    if isinstance(rng, DadiManuali):
+        return rng.tira(*facce)
+    return tuple(rng.randint(1, massimo) for massimo in facce)
+
+
 def tira_sfida(rng) -> tuple[int, int]:
-    return rng.randint(1, 10), rng.randint(1, 10)
+    return _tira(rng, 10, 10)
 
 
 def tiro_azione(
@@ -74,10 +110,10 @@ def tiro_azione(
 ) -> EsitoAzione:
     """d6 + statistica + bonus (max 10) contro 2d10."""
     generatore = rng or random
-    dado = generatore.randint(1, 6)
+    dado, sfida_1, sfida_2 = _tira(generatore, 6, 10, 10)
     effettivo = 0 if slancio < 0 and dado == abs(slancio) else dado
     punteggio = min(10, effettivo + statistica + bonus)
-    sfida = tira_sfida(generatore)
+    sfida = (sfida_1, sfida_2)
     esito = valuta(punteggio, sfida)
     migliore = valuta(slancio, sfida) if slancio > punteggio else None
     esito_se_bruci = migliore if migliore and migliore != esito else None

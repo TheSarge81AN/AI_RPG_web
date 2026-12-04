@@ -1,6 +1,11 @@
 """Viste e validazione delle schede personaggio per l'interfaccia web."""
+from copy import deepcopy
+
 from BECMI import regole_sessione
 from IRONSWORN import ironsworn_fork
+from IRONSWORN import ironsworn_avventura, ironsworn_dadi, ironsworn_personaggio as pgmod
+from IRONSWORN.ironsworn_asset_it import DESCRIZIONI_ASSET
+from web_py import web_suggestions
 
 def character_view(character, game):
     return {
@@ -131,6 +136,48 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
     }
 
 
+def editable_ironsworn_view(pg):
+    return {
+        **pg["statistiche"], **pg["indicatori"], "slancio": pg["slancio"],
+        "morto": bool(pg.get("morto")), "inventario": pg.get("inventario", []),
+    }
+
+
+def validate_ironsworn_edit(pg, changes):
+    if not isinstance(changes, dict) or not changes or changes.keys() - editable_ironsworn_view(pg).keys():
+        raise ValueError("Seleziona almeno un campo Ironsworn modificabile.")
+    updated = deepcopy(pg)
+    for field, value in changes.items():
+        if field in pg["statistiche"]:
+            if type(value) is not int or value not in pgmod.ARRAY_STATISTICHE:
+                raise ValueError("Le statistiche devono usare i valori 3, 2, 2, 1, 1.")
+            updated["statistiche"][field] = value
+        elif field in pgmod.INDICATORI:
+            if type(value) is not int or not 0 <= value <= pgmod.INDICATORE_MAX:
+                raise ValueError("Gli indicatori devono essere interi tra 0 e 5.")
+            updated["indicatori"][field] = value
+        elif field == "slancio":
+            if type(value) is not int or not ironsworn_dadi.SLANCIO_MIN <= value <= pgmod.slancio_max(pg):
+                raise ValueError("Slancio fuori dai limiti della scheda.")
+            updated[field] = value
+        elif field == "morto":
+            if type(value) is not bool:
+                raise ValueError("Stato del personaggio non valido.")
+            updated[field] = value
+        elif field == "inventario":
+            if not isinstance(value, list) or len(value) > 100 or any(
+                not isinstance(item, str) or not item.strip() or len(item) > 200 or "\n" in item or "\r" in item
+                for item in value
+            ):
+                raise ValueError("Inserisci al massimo 100 oggetti, uno per riga, fino a 200 caratteri ciascuno.")
+            updated[field] = [item.strip() for item in value]
+    if sorted(updated["statistiche"].values()) != sorted(pgmod.ARRAY_STATISTICHE):
+        raise ValueError("Assegna i valori 3, 2, 2, 1, 1 alle cinque statistiche.")
+    if updated.get("morto") and updated["indicatori"]["health"] != 0:
+        raise ValueError("Per segnare il personaggio come deceduto, porta la Salute a 0.")
+    return updated
+
+
 def adventure_engine(adventure):
     return adventure.get("stato_dungeon", {}).get("motore", ironsworn_fork.MOTORE_DND)
 
@@ -143,15 +190,17 @@ def ironsworn_party(adventure, IRONSWORN_DB):
 def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
     assets = []
     for key, asset in ironsworn_dati.elenca_asset().items():
-        ability = next((item["text"] for item in asset["abilities"] if item.get("enabled")), "")
-        description = ironsworn_dati.pulisci_testo(ability or asset.get("requirement") or "").strip()
-        first_line = description.partition("\n")[0]
-        sentence, separator, _ = first_line.partition(". ")
+        description = DESCRIZIONI_ASSET.get(key)
+        if description is None:
+            ability = next((item["text"] for item in asset["abilities"] if item.get("enabled")), "")
+            first_line = ironsworn_dati.pulisci_testo(ability or asset.get("requirement") or "").strip().partition("\n")[0]
+            sentence, separator, _ = first_line.partition(". ")
+            description = sentence + ("." if separator else "")
         assets.append({
             "id": key,
             "nome": asset["name"],
             "categoria": asset["category"],
-            "descrizione": sentence + ("." if separator else ""),
+            "descrizione": description,
         })
     return {
         "statistiche": [
@@ -167,13 +216,27 @@ def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
 def adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati):
     party = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
     storia = adventure.get("storia", [])
+    is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+    story = []
+    for message in storia[-200:]:
+        if not message.get("parts"):
+            continue
+        role = message["role"]
+        text = "".join(part.get("text", "") for part in message["parts"])
+        if role == "model":
+            text, _ = web_suggestions.separate(text, is_ironsworn)
+        story.append({"role": role, "text": text})
+    suggestion = web_suggestions.latest(adventure, is_ironsworn)
+    if suggestion and story:
+        story[-1]["suggestion"] = suggestion
     return {
         "id": adventure["id"],
         "titolo": adventure["titolo"],
         "party": party,
         "data": adventure.get("data", ""),
         "modulo_pdf": adventure.get("modulo_pdf", ""),
-        "modalita": adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO),
+        "modalita": (ironsworn_avventura.modalita_dadi(adventure) if is_ironsworn
+                     else adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO)),
         "motore": adventure_engine(adventure),
         "motore_info": ironsworn_fork.INFO_MOTORI[adventure_engine(adventure)],
         "schede_ironsworn": [
@@ -181,14 +244,7 @@ def adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironswor
             for pg in (ironsworn_party(adventure, IRONSWORN_DB) if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN else [])
         ],
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
-        "storia": [
-            {
-                "role": message["role"],
-                "text": "".join(part.get("text", "") for part in message.get("parts", []))
-            }
-            for message in storia[-200:]
-            if message.get("parts")
-        ],
+        "storia": story,
     }
 
 

@@ -59,6 +59,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 409 and 'non è online' in response['error'], response
 		_, _, owner_cookie = request('/api/login', data={'username': 'owner', 'password': 'Owner-password-123'})
 		_, _, owner_cookie2 = request('/api/login', data={'username': 'owner', 'password': 'Owner-password-123'})
+		status, presence, _ = request('/api/presence', owner_cookie2, {'adventure_id': 'online-test'})
+		assert status == 200 and presence['online_member_count'] == 1, presence
+		status, presence, _ = request('/api/presence', player_cookie, {'adventure_id': 'online-test'})
+		assert status == 200 and presence['online_member_count'] == 0, presence
 		_, state, _ = request('/api/state', player_cookie)
 		assert [a['id'] for a in state['adventures']] == ['online-test'], state['adventures']
 		request('/api/logout', owner_cookie, {})
@@ -76,6 +80,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200
 		status, response, _ = request('/api/join', player_cookie, {'adventure_id': 'online-test', 'character': visitor['nome']})
 		assert status == 200 and response['ok'], response
+		status, presence, _ = request('/api/presence', owner_cookie2, {'adventure_id': 'online-test'})
+		assert status == 200 and presence['online_member_count'] == 2, presence
 		request('/api/logout', owner_cookie2, {})
 		_, state, _ = request('/api/state', player_cookie)
 		assert not state['adventures'], state['adventures']
