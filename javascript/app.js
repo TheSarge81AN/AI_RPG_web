@@ -1946,6 +1946,32 @@ async function downloadExport(command) {
   return filename;
 }
 
+function showProgressTracks(tracks, actor, adventureId, title) {
+  const content = document.createDocumentFragment();
+  if (!tracks.length) content.append('Nessuna traccia di progresso.');
+  for (const track of tracks) {
+    const row = document.createElement('section');
+    const name = document.createElement('strong');
+    name.textContent = track.name;
+    const details = document.createElement('p');
+    details.textContent = `${track.kind} · ${track.rank} · ${track.progress}/10${track.completed ? ' · Completata' : ''}`;
+    row.append(name, details);
+    if (track.can_mark) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = 'Segna progresso';
+      button.setAttribute('aria-label', `Segna progresso su ${track.name}`);
+      button.onclick = () => {
+        if (activeId === adventureId) return sendAction({action:`/segna ${track.id}`, actor});
+      };
+      row.append(button);
+    }
+    content.append(row);
+  }
+  openDrawer(title, content);
+}
+
 async function sendAction(suggestion) {
   if (!activeId) { alert('Seleziona un\'avventura.'); return; }
   const actionInput = document.getElementById('action');
@@ -1965,7 +1991,7 @@ async function sendAction(suggestion) {
       return;
     }
     const payload = {
-      adventure_id:activeId, action, actor:actionActor.value,
+      adventure_id:activeId, action, actor:suggestion?.actor || actionActor.value,
       group:!actionActor.disabled && actionActor.value === '',
       suggestion_id:proposed ? suggestion.id : undefined
     };
@@ -1983,7 +2009,9 @@ async function sendAction(suggestion) {
     document.getElementById('output').textContent = '';
     await refresh();
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
-    if (sheet) {
+    if (result.progress_tracks && activeId === payload.adventure_id) {
+      showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
+    } else if (sheet) {
       showIronswornSheet(sheet);
     } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
       const command = action.trim().split(/\s+/, 1)[0];

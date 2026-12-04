@@ -460,6 +460,27 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
     }
     if command == "scheda":
         result["sheet_actor"] = actor
+    if command in ("traccia", "tracce", "segna"):
+        tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
+        if command == "traccia":
+            tracks = tracks[-1:]
+        elif command == "segna":
+            tracks = [ironsworn_tracce.trova_traccia(tracks, shlex.split(action)[1])]
+        result["progress_tracks"] = [
+            {
+                "id": track["id"], "name": track["nome"], "kind": track["tipo"],
+                "rank": ironsworn_tracce.RANGHI[track["rango"]][0],
+                "progress": ironsworn_tracce.caselle_piene(track),
+                "completed": track["completata"],
+                "can_mark": not track["completata"] and track["tacche"] < ironsworn_tracce.TACCHE_TRACCIA
+                and (track["tipo"] != "voto" or track.get("proprietario") in ("", None, actor)),
+            }
+            for track in tracks
+        ]
+        result["track_actor"] = actor
+        result["track_title"] = {
+            "traccia": "Traccia creata", "tracce": "Tracce di progresso", "segna": "Progresso aggiornato",
+        }[command]
     return 200, result
 
 

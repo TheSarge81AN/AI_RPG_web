@@ -187,7 +187,10 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
         if cmd == "traccia":
             if len(args) < 3:
                 raise ValueError("Uso: /traccia <tipo> <rango> <nome>")
-            t = tracce.nuova_traccia(args[0].lower(), " ".join(args[2:]), args[1], attore)
+            nome = " ".join(args[2:])
+            if any(word.startswith("/") for word in nome.split()):
+                raise ValueError("Invia un comando alla volta. Dopo aver creato la traccia puoi segnare il progresso dal risultato.")
+            t = tracce.nuova_traccia(args[0].lower(), nome, args[1], attore)
             stato["tracce"].append(t)
             return f"Traccia creata: {tracce.descrivi(t)}"
         if cmd == "tracce":

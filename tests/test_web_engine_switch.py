@@ -173,6 +173,21 @@ script = """
 	  document.getElementById('inventoryContent').textContent.includes('Lanterna Ironsworn'),
 	  'il heartbeat aggiorna l’inventario Ironsworn già aperto');
 	closeInventory();
+	const trackInput = document.getElementById('action');
+	trackInput.value = '/traccia voto pericoloso Recuperare la mappa /segna Recuperare la mappa';
+	await sendAction();
+	check(document.getElementById('output').textContent.includes('un comando alla volta'), 'rifiuta due comandi incollati insieme');
+	trackInput.value = '/tracce';
+	await sendAction();
+	check(document.getElementById('inventoryContent').textContent.includes('Nessuna traccia'), 'nessuna traccia dal comando rifiutato');
+	closeInventory();
+	trackInput.value = '/traccia voto pericoloso Recuperare la mappa';
+	await sendAction();
+	const trackPanel = document.getElementById('inventoryContent');
+	check(trackPanel.querySelector('strong').textContent === 'Recuperare la mappa' && trackPanel.textContent.includes('0/10'), 'titolo e progresso della traccia');
+	await trackPanel.querySelector('button').onclick();
+	check(trackPanel.textContent.includes('2/10'), 'segna progresso dal pannello');
+	closeInventory();
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
 	const creationIcons = [...document.querySelectorAll('#ironswornStats [data-stat-icon]')];
