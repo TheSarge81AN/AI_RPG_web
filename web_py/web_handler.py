@@ -96,7 +96,7 @@ class WebHandler(BaseHTTPRequestHandler):
             self.handle_get()
         except DatabaseUnavailable:
             self.database_unavailable()
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         except Exception:
             logging.getLogger(__name__).exception("Richiesta GET non riuscita")

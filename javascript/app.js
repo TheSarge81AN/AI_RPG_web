@@ -1885,7 +1885,7 @@ async function pollMultiplayer() {
 async function heartbeat() {
   try {
     const presence = await updatePresence();
-    if (presence && (stateNeedsRefresh || state?.presence_revision !== presence.presence_revision)) {
+    if (presence && (activeId || stateNeedsRefresh || state?.presence_revision !== presence.presence_revision)) {
       await refresh(false, true);
     }
   }

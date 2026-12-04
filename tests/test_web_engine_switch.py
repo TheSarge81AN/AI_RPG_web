@@ -190,7 +190,9 @@ script = """
 	};
 	await pollMultiplayer();
 	await heartbeat();
-	check(backgroundRequests.join(',') === '/api/presence', 'in solitario esegue soltanto il controllo presenza');
+	check(backgroundRequests[0] === '/api/presence' && backgroundRequests[1]?.startsWith('/api/state?revision='),
+          'in solitario controlla presenza e revisione della partita durante il heartbeat');
+        backgroundRequests.splice(1);
 
 	selectAdventure('legacy-ui');
 	const snapshot = state;
@@ -243,35 +245,13 @@ web_handler.PAGE = web_handler.PAGE.replace(
     '</body>',
     '<script>\n' + script + '\n</script>\n</body>'
 )
-with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
-	thread = threading.Thread(target=server.serve_forever, daemon=True)
-	thread.start()
-	try:
-		with tempfile.TemporaryDirectory() as profile:
-			run = subprocess.run([os.environ['TEST_BROWSER'], '--headless', '--disable-gpu', '--no-sandbox',
-				'--no-first-run', '--disable-background-networking', '--user-data-dir=' + profile,
-				'--virtual-time-budget=10000', '--dump-dom', f'http://127.0.0.1:{server.server_port}/'],
-				capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace",)
-			if run.returncode != 0 or 'data-test-result="PASS"' not in run.stdout:
-				import re
-
-				result = re.search(r'data-test-result="([^"]+)"', run.stdout)
-				error = re.search(r'data-test-error="([^"]+)"', run.stdout)
-
-				diagnostic = (
-					f"returncode={run.returncode}\n"
-					f"STDOUT:\n{run.stdout[-4000:]}\n"
-					f"STDERR:\n{run.stderr[-2000:]}"
-				)
-
-				raise AssertionError(
-					f"{error.group(1) if error else (result.group(1) if result else 'nessun risultato')}\n"
-					f"{diagnostic}"
-				)
-	finally:
-		server.shutdown()
-		thread.join()
-		web.DB.chiudi()
+import sys
+sys.path.insert(0, 'tests')
+from web_browser_test_helper import run_browser_scenario
+try:
+    run_browser_scenario(web, web_handler, os.environ['TEST_BROWSER'])
+finally:
+    web.DB.chiudi()
 '''
 
 
