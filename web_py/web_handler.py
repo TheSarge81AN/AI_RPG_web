@@ -1,6 +1,8 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
 import logging
+from urllib.parse import parse_qs
 
+from db_backend import DatabaseUnavailable
 import web_py.web_main as core
 from character_creation import CARATTERISTICHE
 from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
@@ -90,7 +92,23 @@ class WebHandler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        try:
+            self.handle_get()
+        except DatabaseUnavailable:
+            self.database_unavailable()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except Exception:
+            logging.getLogger(__name__).exception("Richiesta GET non riuscita")
+            json_response(self, 500, {"error": "Errore durante il caricamento dei dati."})
+
+    def database_unavailable(self):
+        logging.getLogger(__name__).warning("Connessione al database non disponibile")
+        json_response(self, 503, {"error": "Database temporaneamente non disponibile. Riprova tra poco."})
+
+    def handle_get(self):
+        url = urlsplit(self.path)
+        path = url.path
         if path == "/health":
             json_response(self, 200, {"status": "ok"})
             return
@@ -167,7 +185,13 @@ class WebHandler(BaseHTTPRequestHandler):
         if user is None:
             return
         if path == "/api/state":
-            json_response(self, 200, build_api_state(user))
+            state = build_api_state(user)
+            revision = core.state_revision(state)
+            known_revision = parse_qs(url.query).get("revision", [None])[0]
+            if known_revision == revision:
+                json_response(self, 200, {"unchanged": True})
+            else:
+                json_response(self, 200, {**state, "revision": revision})
             return
         json_response(self, 404, {"error": "Endpoint non trovato"})
 
@@ -255,7 +279,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 if not AUTH_STORE.update_presence(self.session_token()):
                     json_response(self, 401, {"error": "Accedi per continuare."})
                     return
-                json_response(self, 200, {"ok": True})
+                _, _, revision = core.presence_snapshot()
+                json_response(self, 200, {"ok": True, "presence_revision": revision})
                 return
 
             if path.startswith("/api/admin/"):
@@ -805,6 +830,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
 
             json_response(self, 404, {"error": "Endpoint non trovato"})
+        except DatabaseUnavailable:
+            self.database_unavailable()
         except (ValueError, TypeError) as exc:
             json_response(self, 400, {"error": str(exc)})
         except Exception as exc:

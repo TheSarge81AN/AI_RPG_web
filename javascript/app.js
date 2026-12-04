@@ -215,9 +215,26 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
     const res = await fetch(url, data
       ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}
       : {signal});
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || 'Errore');
+    let json;
+    try { json = await res.json(); }
+    catch (error) {
+      if (signal?.aborted || error.name === 'AbortError') throw error;
+      throw new Error('Il server non ha restituito una risposta valida. Riprova tra poco.');
+    }
+    if (!json || typeof json !== 'object') {
+      throw new Error('Il server non ha restituito una risposta valida. Riprova tra poco.');
+    }
+    if (!res.ok) {
+      const error = new Error(json.error || 'Richiesta non riuscita.');
+      error.status = res.status;
+      throw error;
+    }
     return json;
+  } catch (error) {
+    if (error instanceof TypeError && !signal?.aborted) {
+      throw new Error('Connessione al server non disponibile. Riprova tra poco.');
+    }
+    throw error;
   } finally {
     if (trackDatabaseActivity) setDatabaseActivity(false);
   }
@@ -225,42 +242,53 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
 
 let authenticated = false;
 let presenceInFlight = false;
+let sessionChecked = false;
+let sessionCheckInFlight = false;
 
 async function updatePresence() {
   if (!authenticated || presenceInFlight) return;
   presenceInFlight = true;
-  try { await api('/api/presence', {}, false); }
+  try { return await api('/api/presence', {}, false); }
   finally { presenceInFlight = false; }
 }
 
 let stateRefresh = null;
+let stateNeedsRefresh = false;
 let renderedAdventureId = null;
 let renderedStorySnapshot = '';
+let renderedStoryMarkup = '';
 let renderedStoryPageCount = 0;
 let storyPageIndex = 0;
 const STORY_PAGE_LINE_LIMIT = 60;
 
 function showLogin(message = '') {
   authenticated = false;
+  stateRefresh?.abort();
+  closeInventory();
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
   document.getElementById('rulesView').hidden = true;
   document.getElementById('loginView').hidden = false;
+  document.getElementById('sessionLoading').hidden = true;
+  document.getElementById('loginForm').hidden = false;
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
   selectedActors.clear();
   autoSelectAdventure = true;
   state = null;
+  stateNeedsRefresh = false;
+  document.getElementById('newCharBtn').disabled = true;
+  document.getElementById('newBtn').disabled = true;
   renderedAdventureId = null;
   renderedStorySnapshot = '';
+  renderedStoryMarkup = '';
   renderedStoryPageCount = 0;
   storyPageIndex = 0;
 }
 
 async function showGame(user) {
   authenticated = true;
-  await updatePresence();
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
@@ -268,7 +296,12 @@ async function showGame(user) {
   document.getElementById('gameView').hidden = false;
   document.getElementById('currentUser').textContent = user.username;
   document.getElementById('adminBtn').hidden = !user.is_admin;
-  await refresh();
+  try { await updatePresence(); }
+  catch (error) { reportPollingError(error); }
+  if (authenticated) {
+    try { await refresh(); }
+    catch (error) { reportPollingError(error); }
+  }
 }
 
 document.getElementById('loginForm').onsubmit = async event => {
@@ -772,18 +805,33 @@ function updateModuleOptions() {
   if ([...moduleSelect.options].some(option => option.value === selectedModule)) moduleSelect.value = selectedModule;
 }
 
-async function refresh(force = false) {
-  if (stateRefresh || characterDialog.open || adventureDialog.open ||
+async function refresh(force = false, conditional = false) {
+  if (!authenticated || characterDialog.open || adventureDialog.open ||
       (!force && document.getElementById('gameView').hidden)) return;
+  if (stateRefresh) {
+    if (conditional) return;
+    stateRefresh.abort();
+  }
   const controller = new AbortController();
   stateRefresh = controller;
   try {
-    const nextState = await api('/api/state', undefined, false, controller.signal);
+    const url = conditional && state?.revision
+      ? `/api/state?revision=${encodeURIComponent(state.revision)}` : '/api/state';
+    const nextState = await api(url, undefined, false, controller.signal);
     if (controller.signal.aborted) return;
+    document.getElementById('refreshError').textContent = '';
+    stateNeedsRefresh = false;
+    if (nextState.unchanged) return;
+    const previousState = state;
     state = nextState;
-    renderState();
+    if (state.revision !== previousState?.revision || !state.revision) {
+      renderState(previousState);
+    }
+    document.getElementById('newCharBtn').disabled = false;
+    document.getElementById('newBtn').disabled = false;
   } catch (e) {
     if (controller.signal.aborted) return;
+    stateNeedsRefresh = true;
     document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${e.message}`;
     throw e;
   } finally {
@@ -793,10 +841,55 @@ async function refresh(force = false) {
 
 const renderedCharacterMarkup = new WeakMap();
 
-function renderState() {
+function sameSnapshot(first, second) {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
+
+function adventureListSnapshot(adventures) {
+  return adventures.map(({id, titolo, party, joined, members, can_delete}) =>
+    [id, titolo, party.length, joined, members, can_delete]);
+}
+
+function renderState(previous = null) {
   const modeAdventures = state.adventures.filter(a => a.motore === engineMode);
-  document.getElementById('status').textContent =
-    `${charactersForEngine(engineMode).length} personaggi | ${modeAdventures.length} sessioni | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'}`;
+  const characterCount = charactersForEngine(engineMode).length;
+  const status = document.getElementById('status');
+  const statusText = `${characterCount} personaggi | ${modeAdventures.length} sessioni | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'}`;
+  if (status.textContent !== statusText) status.textContent = statusText;
+  const previousAdventures = previous?.adventures.filter(a => a.motore === engineMode);
+  if (!previous || !sameSnapshot(adventureListSnapshot(previousAdventures), adventureListSnapshot(modeAdventures)) ||
+      characterCount !== (engineMode === 'ironsworn' ? previous.ironsworn.characters : previous.my_characters).length) {
+    renderAdventureButtons(modeAdventures);
+  }
+  if (!previous || !sameSnapshot(previous.ironsworn, state.ironsworn)) renderIronsworn();
+  const myCharactersChanged = !previous || !sameSnapshot(previous.my_characters, state.my_characters);
+  const ironswornCharactersChanged = !previous || !sameSnapshot(previous.ironsworn.characters, state.ironsworn.characters);
+  if (myCharactersChanged) renderMyCharacters();
+  if (myCharactersChanged || ironswornCharactersChanged) {
+    updatePartyOptions();
+    fillCharacterSelect(document.getElementById('joinCharacter'), joiningEngine);
+  }
+  if (!previous || !sameSnapshot(previous.races, state.races) || !sameSnapshot(previous.classes, state.classes)) {
+    renderClasses();
+  }
+  if (!previous || !sameSnapshot(previous.modules, state.modules) ||
+      !sameSnapshot(previous.modules_by_engine, state.modules_by_engine)) updateModuleOptions();
+  if (!previous || !sameSnapshot(previous.additional_rules, state.additional_rules)) renderRuleOptions();
+
+  if (!modeAdventures.some(a => a.id === activeId && a.joined)) {
+    activeId = autoSelectAdventure ? modeAdventures.find(a => a.joined)?.id || null : null;
+  }
+  renderAdventureList();
+  applyEngineMode();
+  const activeAdventure = modeAdventures.find(a => a.id === activeId);
+  if (!previous || !sameSnapshot(previousAdventures.find(a => a.id === activeId), activeAdventure) ||
+      renderedAdventureId !== activeId || !sameSnapshot(previous.characters, state.characters)) renderActive();
+  if (!previous || !sameSnapshot(previous.cemetery, state.cemetery) ||
+      !sameSnapshot(previous.ironsworn_cemetery, state.ironsworn_cemetery)) renderCemetery();
+  syncCharacterDrawer();
+}
+
+function renderAdventureButtons(modeAdventures) {
   const list = document.getElementById('adventureList');
   list.innerHTML = '';
   if (!modeAdventures.length) {
@@ -838,8 +931,9 @@ function renderState() {
     }
     list.appendChild(wrap);
   });
-  renderIronsworn();
+}
 
+function renderMyCharacters() {
   const chars = document.getElementById('characterList');
   renderCharacterMarkup(chars, state.my_characters.length ? state.my_characters.map(c =>
     `<div class="hero"><div class="party-hero-head"><button class="secondary character-sheet" type="button" data-character="${escapeHtml(c.nome)}">${escapeHtml(c.nome)}</button><button class="character-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div><span class="muted">Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')} | Liv. ${c.livello} | PF ${c.pf_attuali}/${c.pf_max}</span></div>`
@@ -848,7 +942,9 @@ function renderState() {
   chars.querySelectorAll('.character-delete').forEach(button => {
     button.onclick = () => deleteCharacter(button.dataset.character);
   });
+}
 
+function renderClasses() {
   const classSelect = document.getElementById('charClass');
   const previousClass = classSelect.value;
   const raceSelect = document.getElementById('charRace');
@@ -867,8 +963,9 @@ function renderState() {
   };
   updateClassOptions();
   raceSelect.onchange = updateClassOptions;
-  updateModuleOptions();
+}
 
+function renderRuleOptions() {
   const additionalRulesOptions = document.getElementById('additionalRulesOptions');
   const selectedRules = new Set([...additionalRulesOptions.querySelectorAll('input:checked')].map(input => input.value));
   additionalRulesOptions.replaceChildren();
@@ -891,17 +988,6 @@ function renderState() {
     label.append(checkbox, text);
     additionalRulesOptions.appendChild(label);
   });
-
-  updatePartyOptions();
-  fillCharacterSelect(document.getElementById('joinCharacter'), joiningEngine);
-  if (!state.adventures.some(a => a.id === activeId && a.joined && a.motore === engineMode)) {
-    activeId = autoSelectAdventure ? state.adventures.find(a => a.joined && a.motore === engineMode)?.id || null : null;
-  }
-  renderAdventureList();
-  applyEngineMode();
-  document.getElementById('refreshError').textContent = '';
-  renderActive();
-  renderCemetery();
 }
 
 function applyEngineMode() {
@@ -934,6 +1020,7 @@ function selectAdventure(id) {
   autoSelectAdventure = true;
   renderActive();
   renderAdventureList();
+  syncCharacterDrawer();
   closeSidebar();
 }
 
@@ -1046,6 +1133,7 @@ function renderActive(allowAutoScroll = true) {
     if (messages.innerHTML !== placeholder) messages.innerHTML = placeholder;
     renderedAdventureId = null;
     renderedStorySnapshot = '';
+    renderedStoryMarkup = '';
     renderedStoryPageCount = 0;
     storyPageIndex = 0;
     document.getElementById('storyPagination').hidden = true;
@@ -1077,10 +1165,11 @@ function renderActive(allowAutoScroll = true) {
     ? `Pagina ${storyPageIndex + 1} di ${pages.length}` : '';
   document.getElementById('storyPrevious').disabled = storyPageIndex === 0;
   document.getElementById('storyNext').disabled = storyPageIndex >= pages.length - 1;
-  if (adventureChanged || storyChanged || messages.innerHTML !== messageHtml) {
+  if (adventureChanged || storyChanged || renderedStoryMarkup !== messageHtml) {
     messages.innerHTML = messageHtml;
     renderedAdventureId = adv.id;
     renderedStorySnapshot = storySnapshot;
+    renderedStoryMarkup = messageHtml;
     renderedStoryPageCount = pages.length;
     messages.querySelectorAll('.message-dice-link').forEach(link => {
       link.addEventListener('click', event => {
@@ -1343,9 +1432,7 @@ function bindCharacterSheets(container) {
   });
 }
 
-function showCharacterSheet(name) {
-  const character = state?.owned_characters?.find(item => item.nome === name);
-  if (!character) return;
+function characterSheetText(character) {
   const stats = character.caratteristiche;
   const spells = character.incantesimi;
   const lines = [
@@ -1361,15 +1448,36 @@ function showCharacterSheet(name) {
       lines.push(`Cerchio ${circle}: ${spells.usati[circle] || 0}/${total} slot usati`);
     }
   }
-  openDrawer(`Scheda — ${name}`, lines.join('\n'));
+  return lines.join('\n');
 }
 
-async function showInventory(name) {
-  if (document.body.classList.contains('inventory-open') && activeInventoryName === name && activeDrawerCommand === '/inventario') {
+function showCharacterSheet(name) {
+  const character = state?.owned_characters?.find(item => item.nome === name);
+  if (character) openDrawer(`Scheda — ${name}`, characterSheetText(character), name, '/scheda');
+}
+
+function showInventory(name) {
+  if (activeInventoryName === name && activeDrawerCommand === '/inventario') {
     closeInventory();
     return;
   }
-  await showCharacterDrawer(name, `Inventario - ${name}`, '/inventario', 'Caricamento inventario...', 'Inventario vuoto.');
+  const character = state?.owned_characters?.find(item => item.nome === name);
+  if (character) openDrawer(`Inventario - ${name}`, character.inventario || 'Inventario vuoto.', name, '/inventario');
+}
+
+function syncCharacterDrawer() {
+  if (activeDrawerCommand !== '/scheda' && activeDrawerCommand !== '/inventario') return;
+  const character = state.owned_characters.find(item => item.nome === activeInventoryName);
+  const adventure = state.adventures.find(item => item.id === activeId && item.joined);
+  if (!character || (activeDrawerCommand === '/inventario' &&
+      !adventure?.party.some(name => name.toLocaleLowerCase() === character.nome.toLocaleLowerCase()))) {
+    closeInventory();
+    return;
+  }
+  const content = document.getElementById('inventoryContent');
+  const text = activeDrawerCommand === '/scheda'
+    ? characterSheetText(character) : character.inventario || 'Inventario vuoto.';
+  if (content.textContent !== text) content.textContent = text;
 }
 
 async function openDiary() {
@@ -1736,33 +1844,60 @@ async function sendAction() {
 }
 
 async function initialize() {
+  if (sessionChecked || sessionCheckInFlight) return;
+  sessionCheckInFlight = true;
   try {
     const session = await api('/api/session');
+    if (typeof session.authenticated !== 'boolean') throw new Error('Risposta di sessione non valida.');
+    sessionChecked = true;
     if (session.authenticated) await showGame(session.user);
     else showLogin();
-  } catch(e) { showLogin(e.message); }
+  } catch (error) {
+    if (error.status === 401) {
+      sessionChecked = true;
+      showLogin();
+    } else {
+      console.error('Verifica della sessione non riuscita:', error);
+      document.getElementById('sessionMessage').textContent = 'Servizio temporaneamente non disponibile. Nuovo tentativo in corso…';
+    }
+  } finally { sessionCheckInFlight = false; }
 }
 
 function reportPollingError(error) {
-  if (error.message === 'Accedi per continuare.') showLogin('La sessione è scaduta. Accedi di nuovo.');
+  if (error.status === 401) showLogin('La sessione è scaduta. Accedi di nuovo.');
   else {
     console.error('Aggiornamento della sessione non riuscito:', error);
-    document.getElementById('status').textContent = error.message;
+    document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${error.message}`;
   }
 }
 
+async function pollMultiplayer() {
+  if (!sessionChecked) {
+    await initialize();
+    return;
+  }
+  const multiplayer = state?.adventures.some(a => a.id === activeId && a.joined && a.online_member_count > 1);
+  if (state && !multiplayer) return;
+  try { await refresh(false, true); }
+  catch(e) { reportPollingError(e); }
+}
+
+async function heartbeat() {
+  try {
+    const presence = await updatePresence();
+    if (presence && (activeId || stateNeedsRefresh || state?.presence_revision !== presence.presence_revision)) {
+      await refresh(false, true);
+    }
+  }
+  catch(e) { reportPollingError(e); }
+}
+
 initialize();
-window.setInterval(async () => {
-  try { await refresh(); }
-  catch(e) { reportPollingError(e); }
-}, 2500);
-window.setInterval(async () => {
-  try { await updatePresence(); }
-  catch(e) { reportPollingError(e); }
-}, 10000);
+window.setInterval(pollMultiplayer, 5000);
+window.setInterval(heartbeat, 40000);
 document.addEventListener('visibilitychange', async () => {
   if (!document.hidden && authenticated) {
-    try { await updatePresence(); await refresh(); }
+    try { await updatePresence(); await refresh(false, true); }
     catch(e) { reportPollingError(e); }
   }
 });

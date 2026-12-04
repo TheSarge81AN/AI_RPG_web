@@ -2,11 +2,16 @@ import importlib
 import re
 import sqlite3
 import threading
+from contextlib import contextmanager
 from typing import Any, Sequence, Union
 
 
 class IntegrityError(Exception):
 	pass
+
+
+class DatabaseUnavailable(RuntimeError):
+	"""Il database remoto non è raggiungibile o ha chiuso la connessione."""
 
 
 class HybridRow(dict[str, Any]):
@@ -52,12 +57,16 @@ class DatabaseConnection:
 		self.remote = is_remote(location)
 		self._lock = threading.RLock()
 		self._raw: Any = None
+		self._closed = False
+		self._context_depth = 0
 		if self.remote:
 			try:
 				psycopg = importlib.import_module("psycopg")
 			except ImportError as exc:
 				raise RuntimeError("Per DB_LOCATION remoto installa la dipendenza psycopg[binary].") from exc
-			self._raw = psycopg.connect(location, connect_timeout=timeout)
+			self._driver = psycopg
+			self._timeout = timeout
+			self._connect_remote()
 			self._integrity_error = psycopg.IntegrityError
 		else:
 			self._raw = sqlite3.connect(location, timeout=timeout, check_same_thread=check_same_thread)
@@ -65,18 +74,66 @@ class DatabaseConnection:
 			self._raw.execute("PRAGMA foreign_keys = ON")
 			self._integrity_error = sqlite3.IntegrityError
 
+	def _connect_remote(self):
+		try:
+			self._raw = self._driver.connect(self.location, connect_timeout=self._timeout)
+		except self._driver.OperationalError as exc:
+			raise DatabaseUnavailable("Database temporaneamente non disponibile.") from exc
+
+	def ensure_connection(self):
+		"""Riapre una connessione guasta prima di una nuova operazione."""
+		with self._lock:
+			if self.remote and self._raw.closed:
+				if self._closed or self._context_depth:
+					raise DatabaseUnavailable("Connessione al database interrotta.")
+				self._connect_remote()
+
+	@contextmanager
+	def _remote_operation(self):
+		try:
+			yield
+		except (self._driver.OperationalError, self._driver.InterfaceError) as exc:
+			if not self._raw.closed:
+				raise
+			raise DatabaseUnavailable("Connessione al database interrotta.") from exc
+
+	@contextmanager
+	def remote_transaction(self):
+		"""Mantiene la stessa connessione per la transazione e gli eventuali savepoint."""
+		with self._lock:
+			self.ensure_connection()
+			self._context_depth += 1
+			try:
+				with self._remote_operation(), self._raw.transaction():
+					yield
+			finally:
+				self._context_depth -= 1
+
 	def execute(self, sql, parameters=()):
 		try:
 			with self._lock:
 				if not self.remote:
 					return self._raw.execute(sql, parameters)
+				self.ensure_connection()
 				statement = self._translate(sql)
-				cursor = self._raw.cursor()
-				cursor.execute(statement, parameters)
-				result = DatabaseCursor(cursor, remote=True)
-				if cursor.description and cursor.description[0].name == "id" and statement.lstrip().upper().startswith("INSERT"):
-					result.lastrowid = cursor.fetchone()[0]
-				return result
+				with self._remote_operation():
+					# Una lettura isolata non deve lasciare una transazione aperta fra richieste.
+					isolated_read = (not self._context_depth and self._raw.info.transaction_status == 0
+						and statement.upper().startswith("SELECT ")
+						and not re.search(r"\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b", statement, re.I))
+					cursor = self._raw.cursor()
+					try:
+						cursor.execute(statement, parameters)
+					except Exception:
+						if isolated_read:
+							self.rollback()
+						raise
+					if isolated_read:
+						self._raw.commit()
+					result = DatabaseCursor(cursor, remote=True)
+					if cursor.description and cursor.description[0].name == "id" and statement.upper().startswith("INSERT"):
+						result.lastrowid = cursor.fetchone()[0]
+					return result
 		except self._integrity_error as exc:
 			raise IntegrityError(str(exc)) from exc
 
@@ -85,9 +142,11 @@ class DatabaseConnection:
 			with self._lock:
 				if not self.remote:
 					return self._raw.executemany(sql, parameters)
-				cursor = self._raw.cursor()
-				cursor.executemany(self._translate(sql), parameters)
-				return DatabaseCursor(cursor, remote=True)
+				self.ensure_connection()
+				with self._remote_operation():
+					cursor = self._raw.cursor()
+					cursor.executemany(self._translate(sql), parameters)
+					return DatabaseCursor(cursor, remote=True)
 		except self._integrity_error as exc:
 			raise IntegrityError(str(exc)) from exc
 
@@ -136,14 +195,20 @@ class DatabaseConnection:
 
 	def commit(self):
 		with self._lock:
-			self._raw.commit()
+			if self.remote:
+				with self._remote_operation():
+					self._raw.commit()
+			else:
+				self._raw.commit()
 
 	def rollback(self):
 		with self._lock:
-			self._raw.rollback()
+			if not self.remote or not self._raw.closed:
+				self._raw.rollback()
 
 	def close(self):
 		with self._lock:
+			self._closed = True
 			self._raw.close()
 
 	def __enter__(self):
@@ -151,6 +216,9 @@ class DatabaseConnection:
 		try:
 			if not self.remote:
 				self._raw.__enter__()
+			else:
+				self.ensure_connection()
+				self._context_depth += 1
 			return self
 		except Exception:
 			self._lock.release()
@@ -161,11 +229,13 @@ class DatabaseConnection:
 			if not self.remote:
 				return self._raw.__exit__(exc_type, exc_value, traceback)
 			if exc_type is None:
-				self._raw.commit()
+				self.commit()
 			else:
-				self._raw.rollback()
+				self.rollback()
 			return False
 		finally:
+			if self.remote:
+				self._context_depth -= 1
 			self._lock.release()
 
 

@@ -1800,34 +1800,40 @@ def categorizza_inventario(equip: list):
     return armi, armature, zaino
 
 
-def mostra_inventario(eroe: dict):
+def formatta_inventario(eroe: dict) -> str:
     sincronizza_statistiche_becmi(eroe)
     armi, armature, zaino = categorizza_inventario(eroe.get("equip", []))
-    print(f"{CIANO}{GRASSETTO}=== INVENTARIO & EQUIPAGGIAMENTO: {eroe['nome'].upper()} ==={RESET}")
-    print(f"{DIM}{eroe['classe']} Livello {eroe['livello']} | CA: {eroe['ca']} | {eroe['attacco']}{RESET}")
-    print(f"\n{GIALLO}{GRASSETTO}💰 Borsello:{RESET} {VERDE}{GRASSETTO}{eroe.get('mo', 0)} Monete d'Oro (MO){RESET}")
+    righe = []
+    righe.append(f"{CIANO}{GRASSETTO}=== INVENTARIO & EQUIPAGGIAMENTO: {eroe['nome'].upper()} ==={RESET}")
+    righe.append(f"{DIM}{eroe['classe']} Livello {eroe['livello']} | CA: {eroe['ca']} | {eroe['attacco']}{RESET}")
+    righe.append(f"\n{GIALLO}{GRASSETTO}💰 Borsello:{RESET} {VERDE}{GRASSETTO}{eroe.get('mo', 0)} Monete d'Oro (MO){RESET}")
 
-    print(f"\n{ROSSO}{GRASSETTO}⚔️ Armi & Munizioni:{RESET}")
+    righe.append(f"\n{ROSSO}{GRASSETTO}⚔️ Armi & Munizioni:{RESET}")
     if armi:
         for it in armi:
-            print(f"  - {it}")
+            righe.append(f"  - {it}")
     else:
-        print(f"  {DIM}(Nessuna arma equipaggiata){RESET}")
+        righe.append(f"  {DIM}(Nessuna arma equipaggiata){RESET}")
 
-    print(f"\n{CIANO}{GRASSETTO}🛡️ Armatura & Protezione:{RESET}")
+    righe.append(f"\n{CIANO}{GRASSETTO}🛡️ Armatura & Protezione:{RESET}")
     if armature:
         for it in armature:
-            print(f"  - {it}")
+            righe.append(f"  - {it}")
     else:
-        print(f"  {DIM}(Nessuna armatura indossata, CA base 9){RESET}")
+        righe.append(f"  {DIM}(Nessuna armatura indossata, CA base 9){RESET}")
 
-    print(f"\n{VERDE}{GRASSETTO}🎒 Zaino & Attrezzatura da Avventura:{RESET}")
+    righe.append(f"\n{VERDE}{GRASSETTO}🎒 Zaino & Attrezzatura da Avventura:{RESET}")
     if zaino:
         for it in zaino:
-            print(f"  - {it}")
+            righe.append(f"  - {it}")
     else:
-        print(f"  {DIM}(Zaino vuoto){RESET}")
-    print(f"{DIM}" + "-" * 65 + f"{RESET}")
+        righe.append(f"  {DIM}(Zaino vuoto){RESET}")
+    righe.append(f"{DIM}" + "-" * 65 + f"{RESET}")
+    return "\n".join(righe)
+
+
+def mostra_inventario(eroe: dict):
+    print(formatta_inventario(eroe))
 
 
 def mostra_inventario_party(eroi_party: list):
