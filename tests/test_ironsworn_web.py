@@ -19,6 +19,13 @@ prompts = []
 
 def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa=""):
 	prompts.append((storia[-1]["parts"][0]["text"], system_prompt))
+	action = storia[-1]["parts"][0]["text"]
+	if action == "[Aela] Ho già giurato di recuperare la mappa.":
+		assert "giurato esplicitamente" in system_prompt
+		return "Registriamo il voto?\n[AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]"
+	if action == "[Aela] Scopro il covo dei ladri.":
+		track = next(line for line in system_prompt.splitlines() if "voto · Recuperare la mappa" in line)
+		return "Hai una pista decisiva. Segniamo il progresso?\n[AZIONE PROPOSTA: /segna " + track.split()[0] + "]"
 	response = "Il vento freddo soffia sulle Terre del Ferro."
 	if "come dotazione iniziale" in system_prompt and "Aela" in storia[-1]["parts"][0]["text"]:
 		response += "\nAela parte con un arco.\n[ESITO DM: OGGETTO|Aela|Arco]"
@@ -204,6 +211,30 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert suggestion['action'] == 'Controllo la porta.'
 		assert request('/api/action', a, {'adventure_id': created_adventure['id'], 'action': suggestion['action'],
 			'suggestion_id': suggestion['id']})[0] == 200
+
+		def proposed_track(action):
+			status, data, _ = request('/api/action', a, {'adventure_id': adv, 'actor': 'Aela', 'action': action})
+			assert status == 200, data
+			message = data['adventure']['storia'][-1]
+			assert 'AZIONE PROPOSTA' not in message['text'], message
+			proposal = message['suggestion']
+			return {'adventure_id': adv, 'actor': 'Aela', 'action': proposal['action'],
+				'suggestion_id': proposal['id']}
+
+		proposal = proposed_track('Ho già giurato di recuperare la mappa.')
+		def map_track():
+			return next((t for t in web.safe_adventures()[adv]['stato_dungeon']['ironsworn']['tracce']
+				if t['nome'] == 'Recuperare la mappa'), None)
+		assert map_track() is None
+		assert request('/api/action', a, proposal)[0] == 200
+		assert map_track()['tacche'] == 0
+		assert request('/api/action', a, proposal)[0] == 409
+		proposal = proposed_track('Scopro il covo dei ladri.')
+		assert map_track()['tacche'] == 0
+		assert request('/api/action', b, {**proposal, 'actor': 'Brenn'})[0] == 403
+		assert request('/api/action', a, proposal)[0] == 200
+		assert map_track()['tacche'] == 8
+		assert request('/api/action', a, proposal)[0] == 409
 
 		status, manual_game, _ = request('/api/adventure', a, {
 			'motore': 'ironsworn', 'titolo': 'Tiri manuali', 'party': ['Aela'], 'modalita': 'interattiva'

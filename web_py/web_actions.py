@@ -570,7 +570,7 @@ def perform_action(adventure_id, action, user, actor="", group=False, suggestion
             if not suggestion or suggestion["id"] != suggestion_id or suggestion["action"] != action:
                 return 409, {"error": "La scena è cambiata. Scegli come procedere dalla narrazione aggiornata."}
         if is_ironsworn:
-            return perform_ironsworn_action(adventure, action, user, actor, group, manual_roll)
+            return perform_ironsworn_action(adventure, action, user, actor, group, manual_roll, suggestion_id)
         if manual_roll is not None:
             return 400, {"error": "Questo formato di tiro è riservato a Ironsworn."}
         with LOCK:

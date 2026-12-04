@@ -27,6 +27,7 @@ from IRONSWORN import ironsworn_dati
 from IRONSWORN import ironsworn_dadi
 from IRONSWORN import ironsworn_fork
 from IRONSWORN import ironsworn_personaggio
+from IRONSWORN import ironsworn_tracce
 from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
 from BECMI import ricompense_web
@@ -332,7 +333,7 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
 
 
-def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None):
+def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None, suggestion_id=None):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
@@ -391,6 +392,12 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
     command = ironsworn_avventura.tipo_comando(action)
     if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si"):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
+    track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
+    if track_confirmation and command == "segna":
+        tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
+        track = ironsworn_tracce.trova_traccia(tracks, action.split()[1])
+        if track["tipo"] == "voto" and track.get("proprietario") not in ("", None, actor):
+            return 403, {"error": "Seleziona il personaggio che ha giurato il voto."}
     if command == "modalita":
         mode = action.split(maxsplit=1)[-1].lower()
         if mode not in ("interattiva", "classica"):
@@ -435,6 +442,10 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         DB.salva_metadati_avventura(adventure, commit=False)
         if user_saved:
             DB.aggiungi_messaggio(adventure_id, "user", message, commit=False)
+        if track_confirmation:
+            DB.aggiungi_messaggio(adventure_id, "model", output, commit=False)
+    if track_confirmation:
+        adventure["storia"].append({"role": "model", "parts": [{"text": output}]})
     if narrative:
         try:
             ironsworn_narrate(
