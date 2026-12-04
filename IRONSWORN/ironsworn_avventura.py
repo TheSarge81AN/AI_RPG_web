@@ -39,6 +39,11 @@ def stato_avventura(adventure: dict) -> dict:
     return stato
 
 
+def modalita_dadi(adventure: dict) -> str:
+    # Le vecchie avventure erano automatiche anche con modalita_gioco=interattiva.
+    return adventure.get("stato_dungeon", {}).get("modalita_tiri_ironsworn", "classica")
+
+
 def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
     stato = stato_avventura(adventure)
     return {
@@ -78,8 +83,7 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
     prompt = sessione.prompt_dm(_stato_sessione(adventure, personaggi))
     prompt += (
         "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano. "
-        "Termina chiedendo cosa fa il personaggio. Se l'azione attiva una mossa suggerisci il comando "
-        "esatto, per esempio `/mossa face_danger iron`. Quando un messaggio contiene "
+        "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo.\n"
     )
     prompt += _blocco_bestiario(adventure)

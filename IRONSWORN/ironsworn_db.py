@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Optional
 
 
@@ -41,8 +42,8 @@ class IronswornDatabase:
                 (self._chiave(pg["nome"]), pg["nome"], int(proprietario_id), json.dumps(pg, ensure_ascii=False)),
             )
 
-    def salva(self, pg: dict) -> None:
-        with self.conn:
+    def salva(self, pg: dict, *, commit=True) -> None:
+        with self.conn if commit else nullcontext():
             self.conn.execute(
                 "UPDATE personaggi_ironsworn SET dati = ? WHERE nome_chiave = ?",
                 (json.dumps(pg, ensure_ascii=False), self._chiave(pg["nome"])),

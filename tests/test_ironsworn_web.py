@@ -19,7 +19,12 @@ prompts = []
 
 def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa=""):
 	prompts.append((storia[-1]["parts"][0]["text"], system_prompt))
-	return "Il vento freddo soffia sulle Terre del Ferro."
+	response = "Il vento freddo soffia sulle Terre del Ferro."
+	if "adattando mossa e statistica" in system_prompt:
+		response += "\n[AZIONE PROPOSTA: /mossa face_danger edge]"
+	elif "un'azione in prima persona" in system_prompt:
+		response += "\n[AZIONE PROPOSTA: Controllo la porta.]"
+	return response
 
 web.game.chiama_gemini = fake_gemini
 alice = web.AUTH_STORE.add_user('alice', 'Alice-password-123')
@@ -77,8 +82,14 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': 'Alzo la torcia'})
 		assert status == 200 and len(data['adventure']['storia']) == 4, data
-		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/mossa face_danger edge'})
+		message = data['adventure']['storia'][-1]
+		assert '/mossa' not in message['text'] and message['suggestion']['label'] == 'Face Danger', message
+		suggestion = message['suggestion']
+		move = {'adventure_id': adv, 'action': suggestion['action'], 'suggestion_id': suggestion['id']}
+		assert request('/api/action', a, {**move, 'action': '/mossa gather_information wits'})[0] == 409
+		status, data, _ = request('/api/action', a, move)
 		assert status == 200 and data['slash'] and 'Face Danger' in data['output'], data
+		assert request('/api/action', a, move)[0] == 409
 		assert 'ESITO DEL MOTORE' in prompts[-1][0] and 'PERSONAGGI' in prompts[-1][1]
 		calls = len(prompts)
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/scheda'})
@@ -111,8 +122,25 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert 'partecipano all\'azione: Aela.' in prompts[-1][0], prompts[-1][0]
 		status, state, _ = request('/api/state', b)
 		assert not any(c['nome'] == 'Aela' for c in state['characters']), state
-		status, _, _ = request('/api/adventure/character-edit', a, {'adventure_id': adv, 'character': 'Aela', 'operation': 'load'})
-		assert status == 400
+		edit = {'adventure_id': adv, 'character': 'Aela', 'operation': 'load'}
+		assert request('/api/adventure/character-edit', b, edit)[0] == 403
+		status, data, _ = request('/api/adventure/character-edit', a, edit)
+		assert status == 200 and data['engine'] == 'ironsworn' and data['values']['inventario'] == [], data
+		save = {**edit, 'operation': 'save', 'baseline': data['values']}
+		assert request('/api/adventure/character-edit', a, {**save, 'changes': {'health': 6}})[0] == 400
+		assert request('/api/adventure/character-edit', a, {**save, 'changes': {'health': 4, 'inventario': ['Lanterna']}})[0] == 200
+		assert request('/api/adventure/character-edit', a, {**save, 'changes': {'health': 3}})[0] == 409
+		assert web.IRONSWORN_DB.carica('Aela')['inventario'] == ['Lanterna']
+		assert 'inventario' not in web.DB.carica_tutti_personaggi()['Aela']
+		calls = len(prompts)
+		for command in ('/inventario', '/zaino'):
+			status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': command, 'actor': 'Aela'})
+			assert status == 200 and data['slash'] and 'Inventario — Aela\n• Lanterna' == data['output'], data
+		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': 'Aela: /zaino'})
+		assert status == 403
+		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': '/inventario'})
+		assert status == 200 and data['output'] == 'Inventario — Brenn\nInventario vuoto.', data
+		assert len(prompts) == calls
 		status, data, _ = request('/api/character/delete', a, {'character': 'Aela'})
 		assert status == 200 and web.safe_adventures()[adv]['party'] == ['Aela', 'Brenn'], data
 		assert web.IRONSWORN_DB.carica('Aela') is not None
@@ -155,6 +183,50 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and reused['adventure']['id'] == created['adventure']['id']
 		assert request('/api/adventure', a, {**becmi, 'titolo': 'Voto  del Nord'})[0] == 409
 		assert len(prompts) == calls
+		created_adventure = created['adventure']
+		suggestion = created_adventure['storia'][-1]['suggestion']
+		assert created_adventure['storia'][-1]['text'].endswith('del Ferro.')
+		assert suggestion['action'] == 'Controllo la porta.'
+		assert request('/api/action', a, {'adventure_id': created_adventure['id'], 'action': suggestion['action'],
+			'suggestion_id': suggestion['id']})[0] == 200
+
+		status, manual_game, _ = request('/api/adventure', a, {
+			'motore': 'ironsworn', 'titolo': 'Tiri manuali', 'party': ['Aela'], 'modalita': 'interattiva'
+		})
+		assert status == 200 and manual_game['adventure']['modalita'] == 'interattiva', manual_game
+		manual_id = manual_game['adventure']['id']
+		def manual(action, roll=None, values=None):
+			payload = {'adventure_id': manual_id, 'action': action}
+			if roll:
+				payload['manual_roll'] = {'id': roll['id'], 'values': values}
+			return request('/api/action', a, payload)[:2]
+		calls = len(prompts)
+		action = 'Aela: /mossa face_danger edge'
+		status, data = manual(action)
+		roll = data['roll_required']
+		assert status == 200 and roll['faces'] == [6, 10, 10] and roll['actor'] == 'Aela', data
+		assert len(prompts) == calls and len(web.safe_adventures()[manual_id]['storia']) == 2
+		assert manual(action, roll, [7, 4, 8])[0] == 400
+		assert len(prompts) == calls
+		status, data = manual(action, roll, [6, 4, 8])
+		assert status == 200 and 'punteggio 9 vs 4 e 8' in data['output'], data
+		assert manual(action, roll, [6, 4, 8])[0] == 409
+		status, data = manual('/traccia viaggio problematico Costa')
+		assert status == 200, data
+		assert manual('/segna Costa 2')[0] == 200
+		status, data = manual('/completa Costa')
+		roll = data['roll_required']
+		assert status == 200 and roll['faces'] == [10, 10], data
+		status, data = manual('/completa Costa', roll, [1, 2])
+		assert status == 200 and 'vs 1 e 2' in data['output'] and 'd6' not in data['output'], data
+		status, data = manual('/danno 4 tabella')
+		roll = data['roll_required']
+		status, data = manual('/danno 4 tabella', roll, [1, 10, 10])
+		assert status == 200 and data['roll_required']['faces'] == [100], data
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 4
+		status, data = manual('/danno 4 tabella', roll, [1, 10, 10, 55])
+		assert status == 200 and 'd100 = 55' in data['output'], data
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 0
 	finally:
 		server.shutdown()
 		thread.join()

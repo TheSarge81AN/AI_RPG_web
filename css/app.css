@@ -84,6 +84,10 @@ aside { background:var(--paper); border-right:1px solid var(--line); overflow:au
 .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid var(--panel-heading-border); margin-bottom:12px; padding-bottom:8px; }
 .panel-heading h2 { border:0; margin:0; padding:0; }
 .party-heading-actions { display:flex; gap:6px; }
+#partyDiceToggle { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-height:32px; padding:4px 6px; border:1px solid var(--panel-border); border-radius:9px; background:var(--panel); color:var(--muted); font-size:11px; font-weight:700; text-decoration:none; white-space:nowrap; }
+#partyDiceToggle[aria-pressed="true"] { background:var(--button-bg); border-color:var(--button-border); color:var(--button-text); }
+#partyDiceToggle:focus-visible { outline:3px solid var(--focus-ring); outline-offset:2px; }
+#partyDiceToggle svg { width:21px; height:21px; }
 #editPartyBtn, #rewardsBtn { width:32px; height:32px; padding:5px; }
 #editPartyBtn[hidden], #rewardsBtn[hidden] { display:none; }
 #editPartyBtn svg, #rewardsBtn svg { width:19px; height:19px; }
@@ -113,6 +117,14 @@ label { display:block; font-size:12px; margin:8px 0 4px; color:var(--label); fon
 .message.model { border:1px solid var(--panel-heading-border); border-left:4px solid var(--red); padding:12px 15px; background:var(--model-message-bg); border-radius:4px 13px 13px 13px; box-shadow:0 3px 12px #0000000a; }
 .message-dice-link { display:inline-grid; vertical-align:middle; place-items:center; width:36px; height:36px; margin-left:8px; padding:4px; background:var(--button-bg); border:1px solid var(--button-border); border-radius:10px; color:var(--button-text); }
 .message-dice-link svg { width:23px; height:23px; }
+.action-suggestion { display:flex; align-items:center; gap:10px; margin-top:12px; white-space:normal; }
+.action-suggestion button { flex:none; min-width:44px; min-height:44px; padding:4px; font-size:1.35rem; }
+.action-suggestion small { display:block; color:var(--label); }
+.ironsworn-stat-icon { display:inline-grid; place-items:center; width:1.35em; line-height:1; vertical-align:middle; }
+label > .ironsworn-stat-icon, dt > .ironsworn-stat-icon { margin-inline-end:.3em; }
+.ironsworn-sheet-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(7.5rem,1fr)); gap:4px 12px; margin:8px 0; white-space:normal; }
+.ironsworn-sheet-stats > div { display:flex; align-items:center; gap:8px; }
+.ironsworn-sheet-stats dd { margin:0; font-weight:700; }
 .story-pagination { display:flex; align-items:center; justify-content:center; gap:12px; padding:8px 14px 12px; color:var(--muted); font-size:13px; }
 .story-pagination[hidden] { display:none; }
 .story-pagination button { min-width:90px; }
@@ -188,6 +200,10 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .rules-option span { line-height:1.45; }
 .rules-option strong { display:block; }
 dialog { color:var(--ink); background:var(--paper); border:1px solid var(--panel-border); border-radius:16px; box-shadow:0 24px 64px #0005; }
+#manualDiceDialog { width:min(390px,calc(100vw - 32px)); }
+#manualDiceFields { display:grid; gap:8px; margin:12px 0; }
+#manualDiceFields label { display:grid; gap:4px; }
+.manual-dice-actions { display:flex; flex-wrap:wrap; gap:8px; }
 dialog::backdrop { background:#11182099; backdrop-filter:blur(3px); }
 dialog h2 { color:var(--red); }
 #characterDialog { width:min(460px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; }

@@ -17,6 +17,7 @@ import wave
 import zlib
 import hashlib
 import logging
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Optional
 
@@ -458,7 +459,7 @@ class DnDDatabase:
             personaggi[pg["nome"]] = pg
         return personaggi
 
-    def salva_metadati_avventura(self, adv: dict):
+    def salva_metadati_avventura(self, adv: dict, *, commit=True):
         party_list = adv.get("party") or [adv.get("eroe", "Valen di Corvobianco")]
         party_str = json.dumps(party_list, ensure_ascii=False)
         eroe_principale = party_list[0]
@@ -467,7 +468,7 @@ class DnDDatabase:
             "torcia_attiva": adv.get("torcia_attiva", True)
         }
         st_dungeon_str = json.dumps(st_dungeon, ensure_ascii=False)
-        with self.conn:
+        with self.conn if commit else nullcontext():
             self.conn.execute("""
                 INSERT INTO avventure (id, titolo, eroe_nome, party_json, data_aggiornamento, modulo_pdf, modulo_testo, stato_dungeon_json)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -486,10 +487,10 @@ class DnDDatabase:
                 st_dungeon_str
             ))
 
-    def aggiungi_messaggio(self, avventura_id: str, ruolo: str, testo: str):
+    def aggiungi_messaggio(self, avventura_id: str, ruolo: str, testo: str, *, commit=True):
         if not testo or not testo.strip():
             return
-        with self.conn:
+        with self.conn if commit else nullcontext():
             self.conn.execute(
                 "INSERT INTO messaggi_storia (avventura_id, ruolo, testo) VALUES (?, ?, ?)",
                 (avventura_id, ruolo, testo)
