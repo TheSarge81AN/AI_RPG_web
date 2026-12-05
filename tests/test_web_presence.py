@@ -80,8 +80,18 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert state['adventures'][0]['online_member_count'] == 2, state
 		_, heartbeat, _ = request('/api/presence', player_cookie, {})
 		assert heartbeat['presence_revision'] == state['presence_revision']
+		web.DB.aggiungi_messaggio('online-test', 'model', 'Siete al faro.')
+		_, state, _ = request('/api/state', player_cookie)
 		poll_url = '/api/state?revision=' + state['revision']
-		status, unchanged, _ = request(poll_url, player_cookie)
+		statements = []
+		web.DB.conn._raw.set_trace_callback(statements.append)
+		try:
+			status, unchanged, _ = request(poll_url, player_cookie)
+		finally:
+			web.DB.conn._raw.set_trace_callback(None)
+		assert any("SELECT id FROM messaggi_storia WHERE avventura_id = 'online-test' ORDER BY id DESC LIMIT 1"
+				   in sql for sql in statements), statements
+		assert not any('SELECT id, ruolo, testo FROM messaggi_storia' in sql for sql in statements), statements
 		assert status == 200 and unchanged == {'unchanged': True}, unchanged
 		status, _, _ = request(poll_url)
 		assert status == 401, status
@@ -100,6 +110,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		status, narrated, _ = request('/api/state?revision=' + changed['revision'], player_cookie)
 		assert status == 200 and narrated['revision'] != changed['revision']
 		assert narrated['adventures'][0]['storia'][-1]['text'] == 'Si accende una lanterna.'
+		web.DB.rimuovi_ultimo_messaggio('online-test')
+		status, shortened, _ = request('/api/state?revision=' + narrated['revision'], player_cookie)
+		assert status == 200 and shortened['adventures'][0]['storia'][-1]['text'] == 'Siete al faro.'
+
 		request('/api/logout', owner_cookie2, {})
 		_, heartbeat, _ = request('/api/presence', player_cookie, {})
 		assert heartbeat['presence_revision'] != state['presence_revision']

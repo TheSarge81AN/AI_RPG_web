@@ -162,8 +162,8 @@ def adventure_lock_for(adventure_id):
 
 
 
-def safe_adventures():
-    adventures = DB.carica_tutte_avventure()
+def safe_adventures(*, storie_visibili=None):
+    adventures = DB.carica_tutte_avventure(storie_visibili=storie_visibili)
     for adventure in adventures.values():
         if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
             continue
@@ -668,12 +668,12 @@ def presence_snapshot():
 
 
 def build_api_state(user):
+    online_adventures, online_counts, presence_revision = presence_snapshot()
     with LOCK:
-        adventures = safe_adventures()
+        adventures = safe_adventures(storie_visibili=online_adventures)
         characters = safe_characters()
     owned_names = AUTH_STORE.character_names(user["id"])
     owned_name_keys = {name.casefold() for name in owned_names}
-    online_adventures, online_counts, presence_revision = presence_snapshot()
     visible_character_keys = set(owned_name_keys)
     for adventure in adventures.values():
         if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND

@@ -17,6 +17,7 @@ import wave
 import zlib
 import hashlib
 import logging
+from collections import OrderedDict
 from contextlib import nullcontext
 from datetime import datetime
 from typing import Optional
@@ -262,6 +263,7 @@ RANGHI_IMMORTALI = [
 class DnDDatabase:
     def __init__(self, db_path=DB_FILE):
         self.db_path = db_path
+        self._storie_polling = OrderedDict()
         self.conn = db_backend.connect(self.db_path, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode = WAL;")
         self._crea_schema()
@@ -557,19 +559,45 @@ class DnDDatabase:
         with self.conn:
             self.conn.execute("DELETE FROM avventure WHERE id = ?", (avventura_id,))
 
-    def carica_tutte_avventure(self) -> dict:
+    def _carica_storia(self, avventura_id, *, polling=False):
+        if polling:
+            ultimo = self.conn.execute(
+                "SELECT id FROM messaggi_storia WHERE avventura_id = ? ORDER BY id DESC LIMIT 1",
+                (avventura_id,),
+            ).fetchone()
+            if ultimo is None:
+                self._storie_polling.pop(avventura_id, None)
+                return []
+            cached = self._storie_polling.get(avventura_id)
+            if cached is not None and cached[0] == ultimo["id"]:
+                self._storie_polling.move_to_end(avventura_id)
+                return [
+                    {"role": ruolo, "parts": [{"text": testo}]} for ruolo, testo in cached[1]
+                ]
+
+        righe = self.conn.execute(
+            "SELECT id, ruolo, testo FROM messaggi_storia WHERE avventura_id = ? ORDER BY id ASC",
+            (avventura_id,),
+        ).fetchall()
+        messaggi = [(r["ruolo"], r["testo"]) for r in righe if r["testo"].strip()]
+        if polling and righe:
+            # Usa l'ID delle righe effettivamente lette, anche se nel frattempo è arrivato un messaggio.
+            self._storie_polling[avventura_id] = (righe[-1]["id"], tuple(messaggi))
+            self._storie_polling.move_to_end(avventura_id)
+            if len(self._storie_polling) > 32:
+                self._storie_polling.popitem(last=False)
+        return [{"role": ruolo, "parts": [{"text": testo}]} for ruolo, testo in messaggi]
+
+    def carica_tutte_avventure(self, *, storie_visibili=None) -> dict:
+        """Carica lo stato; con un insieme di ID visibili riusa le cronache nel polling web."""
         avventure = {}
         cur = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC")
         for r in cur.fetchall():
             adv_id = r["id"]
-            msg_cur = self.conn.execute(
-                "SELECT ruolo, testo FROM messaggi_storia WHERE avventura_id = ? ORDER BY id ASC",
-                (adv_id,)
+            storia = (
+                self._carica_storia(adv_id, polling=storie_visibili is not None)
+                if storie_visibili is None or adv_id in storie_visibili else []
             )
-            storia = []
-            for mr in msg_cur.fetchall():
-                if mr["testo"].strip():
-                    storia.append({"role": mr["ruolo"], "parts": [{"text": mr["testo"]}]})
 
             try:
                 party = json.loads(r["party_json"] or "[]")
