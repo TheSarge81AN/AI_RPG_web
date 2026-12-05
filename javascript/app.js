@@ -111,6 +111,7 @@ const IRONSWORN_COMMANDS = [
   {label:'/zaino', value:'/zaino', description:'Mostra lo stesso inventario di /inventario.'},
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
+  {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
   {label:'/voto [rango] [testo]', value:'/voto ', description:'Giura un voto con il personaggio selezionato.'},
@@ -1946,6 +1947,18 @@ async function downloadExport(command) {
   return filename;
 }
 
+function appendIronswornAction(content, label, action, actor, adventureId, accessibleLabel = label) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = label;
+  button.setAttribute('aria-label', accessibleLabel);
+  button.onclick = () => {
+    if (activeId === adventureId) return sendAction({action, actor});
+  };
+  content.append(button);
+}
+
 function showProgressTracks(tracks, actor, adventureId, title) {
   const content = document.createDocumentFragment();
   if (!tracks.length) content.append('Nessuna traccia di progresso.');
@@ -1954,18 +1967,14 @@ function showProgressTracks(tracks, actor, adventureId, title) {
     const name = document.createElement('strong');
     name.textContent = track.name;
     const details = document.createElement('p');
-    details.textContent = `${track.kind} · ${track.rank} · ${track.progress}/10${track.completed ? ' · Completata' : ''}`;
+    details.textContent = `${track.kind} · ${track.rank} · ${track.progress}/10${track.abandoned ? ' · Abbandonata' : track.completed ? ' · Completata' : ''}`;
     row.append(name, details);
-    if (track.can_mark) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'secondary';
-      button.textContent = 'Segna progresso';
-      button.setAttribute('aria-label', `Segna progresso su ${track.name}`);
-      button.onclick = () => {
-        if (activeId === adventureId) return sendAction({action:`/segna ${track.id}`, actor});
-      };
-      row.append(button);
+    if (track.vow_choice) {
+      details.textContent += ' · Fallimento: scelta in sospeso';
+      appendIronswornAction(row, 'Rinnova il voto', `/esitovoto ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
+      appendIronswornAction(row, 'Rinuncia al voto', `/esitovoto ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
+    } else if (track.can_mark) {
+      appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
     }
     content.append(row);
   }
@@ -2009,13 +2018,23 @@ async function sendAction(suggestion) {
     document.getElementById('output').textContent = '';
     await refresh();
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
-    if (result.progress_tracks && activeId === payload.adventure_id) {
+    if (result.momentum_choice && activeId === payload.adventure_id) {
+      const content = document.createDocumentFragment();
+      const summary = document.createElement('p');
+      summary.textContent = result.output;
+      content.append(summary);
+      appendIronswornAction(content, 'Brucia Slancio', `/slancio brucia ${result.momentum_choice}`, result.track_actor, payload.adventure_id);
+      appendIronswornAction(content, 'Mantieni il risultato', `/slancio mantieni ${result.momentum_choice}`, result.track_actor, payload.adventure_id);
+      openDrawer('Scelta dello Slancio', content);
+    } else if (result.progress_tracks && activeId === payload.adventure_id) {
       showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
     } else if (sheet) {
       showIronswornSheet(sheet);
     } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
       const command = action.trim().split(/\s+/, 1)[0];
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.');
+    } else if (action.startsWith('/slancio ') && !result.momentum_choice) {
+      closeInventory();
     } else if (typeof result.rule_result === 'string') {
       openDrawer('Esito deterministico /regola', result.rule_result);
     }

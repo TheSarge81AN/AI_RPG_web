@@ -265,6 +265,63 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and roll['faces'] == [10, 10], data
 		status, data = manual('/completa Costa', roll, [1, 2])
 		assert status == 200 and 'vs 1 e 2' in data['output'] and 'd6' not in data['output'], data
+		hero = web.IRONSWORN_DB.carica('Aela')
+		original_momentum = hero['slancio']
+		hero['slancio'] = 9
+		web.IRONSWORN_DB.salva(hero)
+		calls = len(prompts)
+		status, data = manual('/mossa face_danger wits')
+		status, data = manual('/mossa face_danger wits', data['roll_required'], [1, 5, 8])
+		assert status == 200 and 'Fallimento' in data['output'], data
+		assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela')['slancio'] == 9
+		assert manual('Proseguo subito.')[0] == 409
+		momentum = '/slancio brucia ' + data['momentum_choice']
+		status, data = manual(momentum)
+		assert status == 200 and 'd6 1' in data['output'] and 'Colpo forte' in data['output'], data
+		assert len(prompts) == calls + 1 and 'Colpo forte' in prompts[-1][0]
+		assert web.IRONSWORN_DB.carica('Aela')['slancio'] == 3
+		assert manual(momentum)[0] == 400
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['slancio'] = 9
+		web.IRONSWORN_DB.salva(hero)
+		_, data = manual('/mossa face_danger wits')
+		_, data = manual('/mossa face_danger wits', data['roll_required'], [1, 5, 8])
+		calls = len(prompts)
+		status, data = manual('/slancio mantieni ' + data['momentum_choice'])
+		assert status == 200 and 'Fallimento' in data['output'], data
+		assert len(prompts) == calls + 1 and web.IRONSWORN_DB.carica('Aela')['slancio'] == 9
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['slancio'] = original_momentum
+		web.IRONSWORN_DB.salva(hero)
+
+		for choice, closed in [('rinnova', False), ('rinuncia', True)]:
+			title = 'Voto da ' + choice
+			status, data = manual('/traccia voto pericoloso ' + title)
+			track_id = data['progress_tracks'][0]['id']
+			assert manual('/segna ' + track_id + ' 2')[0] == 200
+			command = '/completa ' + track_id
+			_, data = manual(command)
+			status, data = manual(command, data['roll_required'], [5, 5])
+			assert status == 200 and 'Fallimento' in data['output'], data
+			decision = data['progress_tracks'][0]['vow_choice']
+			assert decision and not data['progress_tracks'][0]['completed']
+			if choice == 'rinnova':
+				# Older saves closed a failed vow before offering the choice.
+				old = web.safe_adventures()[manual_id]
+				t = next(t for t in old['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
+				t['completata'] = True
+				web.DB.salva_metadati_avventura(old)
+			retry_calls = len(prompts)
+			assert manual(command)[1]['progress_tracks'][0]['vow_choice'] == decision
+			assert len(prompts) == retry_calls
+			resolve = f'/esitovoto {track_id} {choice} {decision}'
+			assert manual(resolve)[0] == 200
+			assert manual(resolve)[0] == 400
+			t = next(t for t in web.safe_adventures()[manual_id]['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
+			assert t['completata'] is closed and t['decisione_fallimento'] == choice, t
+			if not closed:
+				assert t['tacche'] == 4 and t['rango'] == 'formidable', t
+
 		status, data = manual('/danno 4 tabella')
 		roll = data['roll_required']
 		status, data = manual('/danno 4 tabella', roll, [1, 10, 10])

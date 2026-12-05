@@ -92,8 +92,40 @@ class DadiManuali:
         return self.tira(massimo)[0]
 
 
+class SlancioRichiesto(Exception):
+    def __init__(self, esito):
+        self.esito = esito
+
+
+class DadiConSlancio:
+    """Conserva i tre dadi d'azione e delega eventuali tiri successivi."""
+    def __init__(self, rng, scelta=None, valori=None):
+        self.rng = rng or random
+        self.scelta = scelta
+        self.valori = valori
+
+    def tira(self, *facce):
+        if self.valori is not None:
+            valori, self.valori = self.valori, None
+            return tuple(valori)
+        return _tira(self.rng, *facce)
+
+    def randint(self, minimo, massimo):
+        return self.rng.randint(minimo, massimo)
+
+    def risolvi(self, esito, slancio):
+        if esito.bruciabile and self.scelta is None:
+            raise SlancioRichiesto(esito)
+        if self.scelta == "brucia":
+            if not esito.bruciabile:
+                raise ValueError("Lo Slancio non migliora più questo tiro. Scegli Mantieni il risultato.")
+            return esito.brucia(slancio)
+        esito.esito_se_bruci = None
+        return esito
+
+
 def _tira(rng, *facce):
-    if isinstance(rng, DadiManuali):
+    if isinstance(rng, (DadiManuali, DadiConSlancio)):
         return rng.tira(*facce)
     return tuple(rng.randint(1, massimo) for massimo in facce)
 
@@ -117,8 +149,9 @@ def tiro_azione(
     esito = valuta(punteggio, sfida)
     migliore = valuta(slancio, sfida) if slancio > punteggio else None
     esito_se_bruci = migliore if migliore and migliore != esito else None
-    return EsitoAzione(dado, statistica + bonus, punteggio, sfida, esito, sfida[0] == sfida[1],
-                       esito_se_bruci=esito_se_bruci)
+    risultato = EsitoAzione(dado, statistica + bonus, punteggio, sfida, esito, sfida[0] == sfida[1],
+                            esito_se_bruci=esito_se_bruci)
+    return rng.risolvi(risultato, slancio) if isinstance(rng, DadiConSlancio) else risultato
 
 
 def tiro_azione_da_valori(
