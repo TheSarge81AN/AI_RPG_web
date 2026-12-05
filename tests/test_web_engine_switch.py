@@ -44,7 +44,17 @@ web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(guest['id'], 'iron-ui')
 web.AUTH_STORE.create_session(owner['id'])
-web.game.chiama_gemini = lambda *args, **kwargs: "Inizia una nuova avventura."
+def fake_gemini(story, *args, **kwargs):
+    action = story[-1]["parts"][0]["text"]
+    if action.endswith("Propongo un voto di prova."):
+        return "Una proposta.\n[AZIONE PROPOSTA: /traccia voto pericoloso Unire il villaggio]"
+    if action.endswith("Ho fatto un passo decisivo."):
+        tracks = web.safe_adventures()['iron-ui']['stato_dungeon']['ironsworn']['tracce']
+        track = next(t for t in tracks if t['nome'] == 'Unire il villaggio')
+        return f"Un traguardo.\n[AZIONE PROPOSTA: /segna {track['id']}]"
+    return "Inizia una nuova avventura."
+
+web.game.chiama_gemini = fake_gemini
 
 script = """
 (async () => {
@@ -203,6 +213,39 @@ script = """
 	await sendAction();
 	check(trackPanel.textContent.includes('2/10'), 'progresso salvato');
 	closeInventory();
+	actorSelect.value = 'Aela';
+	actorSelect.dispatchEvent(new Event('change'));
+	const latestMessage = () => state.adventures.find(item => item.id === activeId).storia.at(-1).text;
+	for (const [action, confirmation] of [
+	  ['Propongo un voto di prova.', 'Traccia creata: voto · Unire il villaggio (Pericoloso) 0/10'],
+	  ['Ho fatto un passo decisivo.', 'Progresso registrato: voto · Unire il villaggio (Pericoloso) 2/10'],
+	]) {
+	  trackInput.value = action;
+	  await sendAction();
+	  const proposal = document.querySelector('#messages .accept-suggestion');
+	  const storyBefore = latestMessage();
+	  const fetchBeforeConfirmation = window.fetch;
+	  let actionRequests = 0;
+	  window.fetch = (url, options) => {
+	    if (url === '/api/action') actionRequests++;
+	    return fetchBeforeConfirmation(url, options);
+	  };
+	  try {
+	    proposal.click();
+	    check(document.body.classList.contains('inventory-open') &&
+	      latestMessage() === storyBefore && actionRequests === 0, 'aprire il drawer non salva la proposta');
+	    trackPanel.querySelectorAll('button')[1].click();
+	    check(!document.body.classList.contains('inventory-open') &&
+	      latestMessage() === storyBefore && actionRequests === 0, 'annullare non modifica la cronaca');
+	    proposal.click();
+	    await trackPanel.querySelector('button').onclick();
+	    check(actionRequests === 1 && latestMessage() === confirmation, 'conferma in cronaca dopo il salvataggio');
+	  } finally {
+	    window.fetch = fetchBeforeConfirmation;
+	  }
+	  closeInventory();
+	}
+
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
 	const creationIcons = [...document.querySelectorAll('#ironswornStats [data-stat-icon]')];

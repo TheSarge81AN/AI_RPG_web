@@ -1250,7 +1250,8 @@ function renderActive(allowAutoScroll = true) {
     const statIcon = suggestion && ironswornStatIcon(suggestion.stat);
     const statName = statIcon && state.ironsworn.options.statistiche.find(stat => stat.key === suggestion.stat)?.nome;
     const label = suggestion && escapeHtml(statName ? `${suggestion.label} con ${statName}` : suggestion.label);
-    const suggestionHtml = suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="Accetta la proposta: ${label}" aria-label="Accetta la proposta: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
+    const suggestionAction = suggestion?.requires_confirmation ? 'Rivedi la proposta' : 'Accetta la proposta';
+    const suggestionHtml = suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="${suggestionAction}: ${label}" aria-label="${suggestionAction}: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
     return `<div class="message ${isModel ? 'model' : 'user'}">${escapeHtml(m.text)}${showDiceLink ? ` ${diceLink}` : ''}${suggestionHtml}</div>`;
   }).join('');
   const pagination = document.getElementById('storyPagination');
@@ -1266,7 +1267,11 @@ function renderActive(allowAutoScroll = true) {
     renderedStoryMarkup = messageHtml;
     renderedStoryPageCount = pages.length;
     const accept = messages.querySelector('.accept-suggestion');
-    if (accept) accept.onclick = () => sendAction(adv.storia.at(-1).suggestion);
+    if (accept) accept.onclick = () => {
+      const suggestion = adv.storia.at(-1).suggestion;
+      if (suggestion.requires_confirmation) return confirmTrackSuggestion(suggestion, adv.id);
+      return sendAction(suggestion);
+    };
     messages.querySelectorAll('.message-dice-link').forEach(link => link.addEventListener('click', openDicePopup));
     if (allowAutoScroll && (adventureChanged || storyChanged && wasOnLatestPage || wasAtBottom)) {
       requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
@@ -1957,6 +1962,26 @@ function appendIronswornAction(content, label, action, actor, adventureId, acces
     if (activeId === adventureId) return sendAction({action, actor});
   };
   content.append(button);
+}
+
+function confirmTrackSuggestion(suggestion, adventureId) {
+  const actor = actionActor.value;
+  const content = document.createDocumentFragment();
+  const summary = document.createElement('p');
+  summary.textContent = suggestion.label;
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.textContent = 'Conferma';
+  confirm.onclick = () => {
+    if (activeId === adventureId) return sendAction({...suggestion, actor});
+  };
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'secondary';
+  cancel.textContent = 'Annulla';
+  cancel.onclick = closeInventory;
+  content.append(summary, confirm, cancel);
+  openDrawer('Conferma modifica della traccia', content);
 }
 
 function showProgressTracks(tracks, actor, adventureId, title) {

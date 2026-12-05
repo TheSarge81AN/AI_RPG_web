@@ -112,6 +112,8 @@ def latest(adventure, ironsworn):
     if not suggestion and ironsworn and action:
         tracks = adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {}).get("tracce", [])
         suggestion = _track_suggestion(action, tracks)
+        if suggestion:
+            suggestion["requires_confirmation"] = True
         signature += json.dumps(tracks, sort_keys=True)
     if suggestion:
         suggestion["id"] = hashlib.sha256(signature.encode()).hexdigest()
