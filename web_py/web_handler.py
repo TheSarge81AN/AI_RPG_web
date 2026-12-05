@@ -4,7 +4,7 @@ from urllib.parse import parse_qs
 
 from db_backend import DatabaseUnavailable
 import web_py.web_main as core
-from web_py import web_characters, web_suggestions
+from web_py import web_characters, web_sponsorship, web_suggestions
 from character_creation import CARATTERISTICHE
 from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
 
@@ -154,6 +154,11 @@ class WebHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
+        if path == "/api/sponsorship":
+            with LOCK:
+                settings = core.SPONSORSHIP.get()
+            json_response(self, 200, settings if settings["enabled"] else {"enabled": False})
+            return
         if path == "/api/session":
             try:
                 user = AUTH_STORE.get_user(self.session_token())
@@ -178,7 +183,11 @@ class WebHandler(BaseHTTPRequestHandler):
                          "ultimo_messaggio": str(row["ultimo_messaggio"]) if row["ultimo_messaggio"] is not None else None}
                         for row in rows
                     ]
-                json_response(self, 200, {"users": AUTH_STORE.list_users(), "api_key": api_key_status(), "adventures": adventures})
+                    sponsorship = core.SPONSORSHIP.get()
+                json_response(self, 200, {
+                    "users": AUTH_STORE.list_users(), "api_key": api_key_status(), "adventures": adventures,
+                    "sponsorship": sponsorship,
+                })
             except (OSError, ValueError) as exc:
                 json_response(self, 500, {"error": str(exc)})
             return
@@ -258,6 +267,13 @@ class WebHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlsplit(self.path).path
         try:
+            if path == "/api/admin/sponsorship":
+                if self.require_admin():
+                    data = body_json(self, web_sponsorship.MAX_BODY_BYTES)
+                    with LOCK:
+                        settings = core.SPONSORSHIP.save(data)
+                    json_response(self, 200, {"ok": True, "sponsorship": settings})
+                return
             data = body_json(self)
 
             if path == "/api/login":

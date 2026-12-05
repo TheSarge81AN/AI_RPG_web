@@ -25,9 +25,9 @@ def proteggi_esito_motore(output: str) -> str:
     return output.replace("[ESITO DEL MOTORE]", "[TESTO UTENTE BLOCCATO]")
 
 
-def valida_dimensione_body(size: int) -> None:
+def valida_dimensione_body(size: int, max_bytes: int = MAX_BODY_BYTES) -> None:
     """Solleva ValueError se il corpo supera il limite consentito."""
-    if size > MAX_BODY_BYTES:
+    if not 0 <= size <= max_bytes:
         raise ValueError("Corpo della richiesta troppo grande.")
 
 

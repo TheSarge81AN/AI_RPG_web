@@ -22,7 +22,36 @@ script = """
   const check = (condition, message) => { if (!condition) throw new Error(message); };
   try {
 	await new Promise(resolve => setTimeout(resolve, 300));
+	const donationBox = document.getElementById('loginSponsorship');
+	await loadLoginSponsorship();
+	check(!donationBox.hidden && donationBox.getBoundingClientRect().top >=
+	  document.getElementById('loginForm').getBoundingClientRect().bottom, 'donazioni sotto le credenziali');
+	check(donationBox.getBoundingClientRect().right <= document.documentElement.clientWidth, 'box donazioni nel viewport');
 	const login = await api('/api/login', {username:'owner', password:'Owner-password-123'});
+	await showGame(login.user);
+	await openAdmin();
+	const donations = document.getElementById('adminSponsorshipForm');
+	const enabled = document.getElementById('adminSponsorshipEnabled');
+	const oldImage = document.getElementById('adminSponsorshipPreview').src;
+	check(enabled.checked && oldImage.startsWith('data:image/webp;'), 'impostazioni PayPal caricate');
+	enabled.checked = false;
+	await donations.onsubmit(new Event('submit'));
+	await showLogin();
+	await loadLoginSponsorship();
+	check(donationBox.hidden, 'il box disabilitato scompare al login');
+	await showGame(login.user);
+	await openAdmin();
+	enabled.checked = true;
+	document.getElementById('adminSponsorshipUrl').value = 'https://paypal.me/ProgettoTest';
+	const qrBytes = Uint8Array.from(atob(oldImage.split(',')[1]), character => character.charCodeAt(0));
+	const transfer = new DataTransfer();
+	transfer.items.add(new File([qrBytes], 'donazioni.webp', {type:'image/webp'}));
+	document.getElementById('adminSponsorshipQr').files = transfer.files;
+	await donations.onsubmit(new Event('submit'));
+	await showLogin();
+	await loadLoginSponsorship();
+	check(!donationBox.hidden && document.getElementById('sponsorshipLink').href === 'https://paypal.me/ProgettoTest' &&
+	  document.getElementById('sponsorshipQr').src === oldImage, 'link e QR aggiornati al login');
 	await showGame(login.user);
 	const messages = document.getElementById('messages');
 	const longText = 'contenuto'.repeat(100);

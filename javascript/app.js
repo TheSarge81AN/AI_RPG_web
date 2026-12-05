@@ -273,6 +273,26 @@ let renderedStoryPageCount = 0;
 let storyPageIndex = 0;
 const STORY_PAGE_LINE_LIMIT = 60;
 
+async function loadLoginSponsorship() {
+  const box = document.getElementById('loginSponsorship');
+  box.hidden = true;
+  try {
+    const settings = await api('/api/sponsorship');
+    if (!settings.enabled || authenticated) return;
+    document.getElementById('sponsorshipLink').href = settings.url;
+    showSponsorshipQr(document.getElementById('sponsorshipQr'), settings.qr);
+    box.hidden = false;
+  } catch {
+    // The donation panel is optional and must not interrupt login.
+  }
+}
+
+function showSponsorshipQr(image, qr) {
+  image.hidden = !qr;
+  if (qr) image.src = qr;
+  else image.removeAttribute('src');
+}
+
 function showLogin(message = '') {
   authenticated = false;
   stateRefresh?.abort();
@@ -284,6 +304,7 @@ function showLogin(message = '') {
   document.getElementById('loginView').hidden = false;
   document.getElementById('sessionLoading').hidden = true;
   document.getElementById('loginForm').hidden = false;
+  void loadLoginSponsorship();
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
   selectedActors.clear();
@@ -394,6 +415,7 @@ async function loadAdmin() {
   setDatabaseActivity(true);
   try {
     const result = await api('/api/admin');
+    fillSponsorshipSettings(result.sponsorship);
     list.replaceChildren();
     let rows = document.createDocumentFragment();
     for (const [index, username] of result.users.entries()) {
@@ -481,6 +503,59 @@ async function loadAdmin() {
     setDatabaseActivity(false);
   }
 }
+
+const sponsorshipFields = document.getElementById('adminSponsorshipFields');
+const sponsorshipFile = document.getElementById('adminSponsorshipQr');
+const sponsorshipRemove = document.getElementById('adminSponsorshipRemove');
+
+function fillSponsorshipSettings(settings) {
+  document.getElementById('adminSponsorshipEnabled').checked = settings.enabled;
+  document.getElementById('adminSponsorshipUrl').value = settings.url;
+  sponsorshipFile.value = '';
+  sponsorshipRemove.checked = false;
+  document.getElementById('adminSponsorshipRemoveRow').hidden = !settings.qr;
+  showSponsorshipQr(document.getElementById('adminSponsorshipPreview'), settings.qr);
+  sponsorshipFields.disabled = false;
+}
+
+sponsorshipFile.onchange = () => {
+  if (sponsorshipFile.files.length) sponsorshipRemove.checked = false;
+};
+sponsorshipRemove.onchange = () => {
+  if (sponsorshipRemove.checked) sponsorshipFile.value = '';
+};
+
+document.getElementById('adminSponsorshipForm').onsubmit = async event => {
+  event.preventDefault();
+  const message = document.getElementById('adminSponsorshipMessage');
+  sponsorshipFields.disabled = true;
+  message.textContent = 'Salvataggio…';
+  try {
+    const settings = {
+      enabled:document.getElementById('adminSponsorshipEnabled').checked,
+      url:document.getElementById('adminSponsorshipUrl').value.trim(),
+    };
+    const file = sponsorshipFile.files[0];
+    if (file) {
+      if (file.size > 256 * 1024) throw new Error('Il QR code può occupare al massimo 256 KB.');
+      settings.qr = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Impossibile leggere il QR code.'));
+        reader.readAsDataURL(file);
+      });
+    } else if (sponsorshipRemove.checked) {
+      settings.qr = '';
+    }
+    const result = await api('/api/admin/sponsorship', settings);
+    fillSponsorshipSettings(result.sponsorship);
+    message.textContent = 'Impostazioni donazioni salvate.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    sponsorshipFields.disabled = false;
+  }
+};
 
 document.getElementById('adminUserForm').onsubmit = async event => {
   event.preventDefault();

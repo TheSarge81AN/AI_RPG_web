@@ -45,6 +45,18 @@ body { margin:0; padding:var(--safe-top) env(safe-area-inset-right,0px) var(--sa
 #gameView { display:flex; flex-direction:column; width:100%; height:var(--app-height); min-height:0; overflow:hidden; }
 #gameView[hidden], #loginView[hidden], #adminView[hidden], #cemeteryView[hidden], #rulesView[hidden] { display:none; }
 .login-view { min-height:var(--app-height); display:grid; place-items:center; padding:20px; background:radial-gradient(ellipse at top,var(--red),var(--app-bg) 70%); }
+.login-stack { width:min(440px,100%); display:grid; gap:14px; }
+.login-card.sponsorship-card { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 22px; }
+.sponsorship-card h2 { margin:0 0 8px; color:var(--red); font-size:1.15rem; }
+.sponsorship-link { color:var(--red); font-weight:700; text-underline-offset:.2em; }
+.sponsorship-card img, #adminSponsorshipPreview { width:104px; height:auto; background:#fff; border-radius:6px; }
+.sponsorship-card img { max-width:32%; }
+#adminSponsorshipFields { border:0; padding:0; margin:0; min-width:0; }
+#adminSponsorshipFields button { margin-top:12px; }
+#adminSponsorshipFields img { margin-top:12px; }
+.sponsorship-toggle { display:flex; align-items:center; gap:8px; }
+.sponsorship-toggle input { width:auto; margin:0; }
+.login-card.sponsorship-card[hidden], .sponsorship-toggle[hidden] { display:none; }
 .login-card { width:min(440px,100%); padding:32px; background:var(--paper); border:1px solid var(--gold); border-radius:18px; box-shadow:0 24px 64px #0005; }
 .login-card h1 { margin:0 0 8px; color:var(--red); text-align:center; letter-spacing:-.04em; }
 .login-card p { color:var(--label); line-height:1.55; }

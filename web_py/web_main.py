@@ -37,7 +37,7 @@ from web_py import web_auth
 from web_py import web_utils
 from web_py import web_characters
 from web_py import web_actions
-from web_py import web_suggestions
+from web_py import web_suggestions, web_sponsorship
 
 strip_ansi_codes = web_utils.strip_ansi_codes
 json_response = web_utils.json_response
@@ -114,6 +114,7 @@ WEB_PASSWORD = os.environ.get("DnD_USER_PASSWORD", "")
 USERS_FILE = os.path.join(DATA_DIR, "utenti_web.json")
 DB = game.DnDDatabase(game.DB_FILE)
 IRONSWORN_DB = ironsworn_db.IronswornDatabase(DB.conn)
+SPONSORSHIP = web_sponsorship.SponsorshipStore(DB.conn, os.path.join(ROOT, "imgs", "qrcode-paypal.webp"))
 AUTH_STORE = web_auth.WebAuthStore(game.DB_FILE, USERS_FILE, WEB_USERNAME, WEB_PASSWORD)
 LOCK = threading.Lock()
 ADVENTURE_LOCKS_LOCK = threading.Lock()

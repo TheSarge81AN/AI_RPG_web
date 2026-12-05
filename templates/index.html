@@ -11,27 +11,36 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=15">
+  <link rel="stylesheet" href="/css/app.css?v=16">
   <title>Avventure Fantasy</title>
   
 </head>
 <body>
 <section id="loginView" class="login-view">
-  <div id="sessionLoading" class="login-card">
-    <h1>Avventure Fantasy</h1>
-    <p id="sessionMessage" role="status">Verifica della sessione…</p>
+  <div class="login-stack">
+    <div id="sessionLoading" class="login-card">
+      <h1>Avventure Fantasy</h1>
+      <p id="sessionMessage" role="status">Verifica della sessione…</p>
+    </div>
+    <form id="loginForm" class="login-card" hidden>
+      <h1>Avventure Fantasy</h1>
+      <p>Accedi con le credenziali fornite dall'amministratore per continuare l'avventura o unirti a una sessione.</p>
+      <label for="loginUsername">Nome utente</label>
+      <input id="loginUsername" name="username" autocomplete="username" minlength="3" maxlength="32" required>
+      <label for="loginPassword">Password</label>
+      <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+      <p id="loginMessage" role="alert"></p>
+      <div class="login-actions"><button id="loginSubmit" type="submit">Accedi</button></div>
+      <div class="palette-control login-palette-control"><label for="loginPalette">Aspetto</label><select class="palette-select" id="loginPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div>
+    </form>
+    <section id="loginSponsorship" class="login-card sponsorship-card" aria-labelledby="sponsorshipTitle" hidden>
+      <div>
+        <h2 id="sponsorshipTitle">Sostieni il progetto</h2>
+        <a id="sponsorshipLink" class="sponsorship-link" target="_blank" rel="noopener noreferrer">Dona con PayPal</a>
+      </div>
+      <img id="sponsorshipQr" alt="QR code per donare con PayPal" width="104" height="104" hidden>
+    </section>
   </div>
-  <form id="loginForm" class="login-card" hidden>
-    <h1>Avventure Fantasy</h1>
-    <p>Accedi con le credenziali fornite dall'amministratore per continuare l'avventura o unirti a una sessione.</p>
-    <label for="loginUsername">Nome utente</label>
-    <input id="loginUsername" name="username" autocomplete="username" minlength="3" maxlength="32" required>
-    <label for="loginPassword">Password</label>
-    <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
-    <p id="loginMessage" role="alert"></p>
-    <div class="login-actions"><button id="loginSubmit" type="submit">Accedi</button></div>
-    <div class="palette-control login-palette-control"><label for="loginPalette">Aspetto</label><select class="palette-select" id="loginPalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div>
-  </form>
 </section>
 <div id="gameView" hidden>
 <header>
@@ -248,6 +257,22 @@
       <p id="cleanupAdventuresMessage" class="admin-key-status" role="status"></p>
     </section>
     <section class="panel">
+      <h2>Donazioni PayPal</h2>
+      <form id="adminSponsorshipForm">
+        <fieldset id="adminSponsorshipFields" disabled>
+          <label class="sponsorship-toggle"><input id="adminSponsorshipEnabled" type="checkbox">Mostra il box donazioni al login</label>
+          <label for="adminSponsorshipUrl">Link PayPal.Me</label>
+          <input id="adminSponsorshipUrl" type="url" maxlength="160" placeholder="https://paypal.me/tuonome">
+          <label for="adminSponsorshipQr">Carica QR code (PNG, JPEG o WebP, massimo 256 KB)</label>
+          <input id="adminSponsorshipQr" type="file" accept="image/png,image/jpeg,image/webp">
+          <img id="adminSponsorshipPreview" alt="QR code attualmente salvato" width="104" height="104" hidden>
+          <label id="adminSponsorshipRemoveRow" class="sponsorship-toggle" hidden><input id="adminSponsorshipRemove" type="checkbox">Rimuovi il QR code</label>
+          <button type="submit">Salva impostazioni</button>
+        </fieldset>
+        <p id="adminSponsorshipMessage" class="admin-key-status" role="status"></p>
+      </form>
+    </section>
+    <section class="panel">
       <h2>Chiave API Gemini</h2>
       <p class="muted">La chiave salvata qui ha priorità su <code>GEMINI_API_KEY</code> e viene scritta nel file locale protetto.</p>
       <label for="adminApiKey">Nuova chiave API</label>
@@ -422,6 +447,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=24" defer></script>
+<script src="/javascript/app.js?v=25" defer></script>
 </body>
 </html>
