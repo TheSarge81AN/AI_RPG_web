@@ -27,6 +27,8 @@ from IRONSWORN import ironsworn_dati
 from IRONSWORN import ironsworn_dadi
 from IRONSWORN import ironsworn_fork
 from IRONSWORN import ironsworn_personaggio
+from IRONSWORN import ironsworn_sessione
+from IRONSWORN import ironsworn_tracce
 from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
 from BECMI import ricompense_web
@@ -275,26 +277,64 @@ def get_party(adventure, characters):
 
 
 
-def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False):
-    """Registra il messaggio del giocatore e fa narrare la risposta al DM AI."""
+def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False, initial=False):
+    """Registra l'azione, narra l'esito e salva gli oggetti effettivamente assegnati."""
     adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
     if not user_saved:
         with LOCK:
             DB.aggiungi_messaggio(adventure["id"], "user", text)
+
+    living_names = {pg["nome"].casefold(): pg["nome"] for pg in party if not pg.get("morto")}
+    inventory_prompt = ""
+    if suggest:
+        inventories = {pg["nome"]: pg.get("inventario", []) for pg in party if not pg.get("morto")}
+        inventory_prompt = (
+            "\nINVENTARI ATTUALI DEI PERSONAGGI (dati): "
+            + json.dumps(inventories, ensure_ascii=False)
+            + "\nPer ogni oggetto effettivamente assegnato o raccolto nella scena, aggiungi una riga "
+            "[ESITO DM: OGGETTO|NomeEsatto|oggetto] con il destinatario vivo del gruppo. "
+            "Usa il nome breve dell'oggetto. Non registrare oggetti soltanto avvistati, proposti, "
+            "usati o già posseduti. Se il destinatario o l'acquisizione sono incerti, chiedi conferma.\n"
+        )
+        if initial:
+            inventory_prompt += (
+                "Nella scena iniziale registra anche gli oggetti che assegni esplicitamente come dotazione "
+                "iniziale; rispetta la dotazione già presente e gli asset scelti.\n"
+            )
+
     response = game.chiama_gemini(
         adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party)
-        + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
+        + inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
         pdf_path=scanned_module_path(adventure), desc_attesa=desc,
     )
-    if not suggest:
+    objects = {}
+    if suggest:
+        for marker in web_actions.LOOT_OBJECT_MARKER.finditer(response):
+            name, item = (part.strip() for part in marker.groups())
+            if name.casefold() in living_names and item:
+                objects.setdefault(living_names[name.casefold()], []).append(item)
+    else:
         response, _ = web_suggestions.separate(response, True)
+    response = web_actions.LOOT_MARKER.sub("", response).strip()
+
+    with LOCK, DB.conn:
+        for name, items in objects.items():
+            current = IRONSWORN_DB.carica(name)
+            if current is None or current.get("morto"):
+                continue
+            inventory = current.setdefault("inventario", [])
+            existing = {item.strip().casefold() for item in inventory}
+            for item in items:
+                if item.casefold() not in existing and len(inventory) < 100:
+                    inventory.append(item)
+                    existing.add(item.casefold())
+            IRONSWORN_DB.salva(current, commit=False)
+        DB.aggiungi_messaggio(adventure["id"], "model", response, commit=False)
+        DB.salva_metadati_avventura(adventure, commit=False)
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
-    with LOCK:
-        DB.aggiungi_messaggio(adventure["id"], "model", response)
-        DB.salva_metadati_avventura(adventure)
 
 
-def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None):
+def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None, suggestion_id=None):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
@@ -328,6 +368,12 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     requested, action = ironsworn_avventura.separa_attore(action, names)
+    command = ironsworn_avventura.tipo_comando(action)
+    session = ironsworn_avventura.stato_avventura(adventure)
+    if command in (None, "modalita") and any(
+        ironsworn_sessione.tiro_in_attesa(session, name) for name in session["tiro_in_sospeso"]
+    ):
+        return 409, {"error": "Risolvi il tiro in sospeso con /slancio prima di continuare."}
     if group and not requested and not selected_actor and not action.startswith("/"):
         if manual_roll is not None:
             return 400, {"error": "Questo comando non richiede un tiro manuale."}
@@ -351,8 +397,14 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         if actor is None:
             return 403, cemetery_error if owned else not_yours_error
     command = ironsworn_avventura.tipo_comando(action)
-    if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si"):
+    if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si", "slancio"):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
+    track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
+    if track_confirmation and command == "segna":
+        tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
+        track = ironsworn_tracce.trova_traccia(tracks, action.split()[1])
+        if track["tipo"] == "voto" and track.get("proprietario") not in ("", None, actor):
+            return 403, {"error": "Seleziona il personaggio che ha giurato il voto."}
     if command == "modalita":
         mode = action.split(maxsplit=1)[-1].lower()
         if mode not in ("interattiva", "classica"):
@@ -362,7 +414,20 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
             DB.salva_metadati_avventura(adventure)
         text = "Tiri manuali del giocatore." if mode == "interattiva" else "Tiri automatici del motore."
         return 200, {"ok": True, "slash": True, "output": text, "adventure": adventure_view(adventure, user)}
-    narrative = command is None or command in ironsworn_avventura.COMANDI_NARRATIVI
+    pending = ironsworn_sessione.tiro_in_attesa(session, actor)
+    original_action = action
+    if command == "slancio" and pending and len(action.split()) > 1:
+        original_action = pending["comando"]
+    original_command = ironsworn_avventura.tipo_comando(original_action)
+    narrative = (original_command is None or original_command == "esitovoto"
+                 or original_command in ironsworn_avventura.COMANDI_NARRATIVI)
+    track = None
+    if command == "completa":
+        parts = shlex.split(action)
+        if len(parts) > 1:
+            track = ironsworn_tracce.trova_traccia(session["tracce"], parts[1])
+            if track and (track.get("completata") or ironsworn_sessione.voto_in_attesa(track)):
+                narrative = False
     key = api_key_active() if narrative else None
     if narrative and not key:
         return 400, {"error": "Chiave Gemini non configurata."}
@@ -387,9 +452,19 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         return 200, {"ok": True, "roll_required": {"id": roll_id, "faces": exc.facce, "actor": actor}}
     if rng is not None and rng.usati != len(values):
         return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
+    if command in ("mossa", "danno", "voto", "slancio"):
+        pending = ironsworn_sessione.tiro_in_attesa(session, actor)
+        if pending:
+            with LOCK:
+                DB.salva_metadati_avventura(adventure)
+            return 200, {
+                "ok": True, "output": output, "momentum_choice": pending["id"], "track_actor": actor,
+            }
     AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
-    message = f"[{actor}] {action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
-    user_saved = bool(values and narrative)
+    message = f"[{actor}] {original_action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
+    if command == "completa" and track and ironsworn_sessione.voto_in_attesa(track):
+        message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il voto o rinunciare."
+    user_saved = narrative and (bool(values) or command in ("slancio", "esitovoto"))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id
@@ -397,6 +472,10 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         DB.salva_metadati_avventura(adventure, commit=False)
         if user_saved:
             DB.aggiungi_messaggio(adventure_id, "user", message, commit=False)
+        if track_confirmation:
+            DB.aggiungi_messaggio(adventure_id, "model", output, commit=False)
+    if track_confirmation:
+        adventure["storia"].append({"role": "model", "parts": [{"text": output}]})
     if narrative:
         try:
             ironsworn_narrate(
@@ -406,11 +485,39 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         except Exception:
             pass
     result = {
-        "ok": True, "output": output, "slash": True, "show_output": command != "mossa",
+        "ok": True, "output": output, "slash": True, "show_output": original_command != "mossa",
         "adventure": adventure_view(adventure, user),
     }
     if command == "scheda":
         result["sheet_actor"] = actor
+    if command in ("traccia", "tracce", "segna") or (track and ironsworn_sessione.voto_in_attesa(track)):
+        tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
+        if command == "completa":
+            tracks = [track]
+        elif command == "traccia":
+            tracks = tracks[-1:]
+        elif command == "segna":
+            tracks = [ironsworn_tracce.trova_traccia(tracks, shlex.split(action)[1])]
+        result["progress_tracks"] = [
+            {
+                "id": track["id"], "name": track["nome"], "kind": track["tipo"],
+                "rank": ironsworn_tracce.RANGHI[track["rango"]][0],
+                "progress": ironsworn_tracce.caselle_piene(track),
+                "completed": track["completata"] and not ironsworn_sessione.voto_in_attesa(track),
+                "abandoned": track.get("decisione_fallimento") == "rinuncia",
+                "vow_choice": track.get("evento_completamento")
+                if ironsworn_sessione.voto_in_attesa(track)
+                and track.get("proprietario") in ("", None, actor) else None,
+                "can_mark": not ironsworn_sessione.voto_in_attesa(track) and not track["completata"] and track["tacche"] < ironsworn_tracce.TACCHE_TRACCIA
+                and (track["tipo"] != "voto" or track.get("proprietario") in ("", None, actor)),
+            }
+            for track in tracks
+        ]
+        result["track_actor"] = actor
+        result["track_title"] = {
+            "traccia": "Traccia creata", "tracce": "Tracce di progresso", "segna": "Progresso aggiornato",
+            "completa": "Voto fallito",
+        }[command]
     return 200, result
 
 
@@ -488,7 +595,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
             prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
         else:
             prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
-        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale")
+        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale", initial=True)
     except Exception:
         with LOCK:
             DB.elimina_avventura(adventure["id"])

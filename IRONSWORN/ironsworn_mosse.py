@@ -84,6 +84,7 @@ def risolvi_azione(
     risultato.note.append(f"+{usato} ({valore})" + (f" {bonus:+d}" if bonus else ""))
     if brucia and esito.bruciabile:
         esito = esito.brucia(pg["slancio"])
+    if esito.slancio_bruciato:
         risultato.effetti.append(f"Slancio bruciato ({pgmod.brucia_slancio(pg)} → {pg['slancio']})")
     risultato.bruciabile = esito.bruciabile
     risultato.esito = esito.per_registrazione()
@@ -94,31 +95,6 @@ def risolvi_azione(
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
 
-    return risultato
-
-
-def applica_bruciatura(pg: dict, registrazione: dict) -> RisultatoMossa:
-    """Applica la bruciatura dello slancio a un tiro azione già effettuato, senza nuovo dado."""
-    esito_registrato = registrazione.get("esito") or {}
-    if not esito_registrato.get("bruciabile", False):
-        raise ValueError("Non c'è un tiro bruciabile in sospeso per questo personaggio.")
-
-    slancio = pg["slancio"]
-    nuovo = dadi.tiro_azione_da_valori(
-        esito_registrato["punteggio"],
-        esito_registrato["sfida"],
-        slancio,
-    )
-    pgmod.brucia_slancio(pg)
-
-    risultato = RisultatoMossa(registrazione["mossa"], registrazione["nome"])
-    risultato.esito = nuovo.per_registrazione()
-    risultato.effetti.append(f"Slancio bruciato → {pg['slancio']}")
-    risultato.testo = dati.pulisci_testo(
-        (dati.trova_mossa(registrazione["mossa"])[1].get("outcomes") or {})
-        .get(dadi.CHIAVE_DATASWORN[nuovo.esito], {})
-        .get("text", "")
-    )
     return risultato
 
 
@@ -214,6 +190,8 @@ def risolvi_endure_harm(
     forza, salute = pg["statistiche"]["iron"], ind["health"]
     usato, valore = ("iron", forza) if forza >= salute else ("health", salute)
     esito = dadi.tiro_azione(valore, 0, pg["slancio"], rng)
+    if esito.slancio_bruciato:
+        risultato.effetti.append(f"Slancio bruciato ({pgmod.brucia_slancio(pg)} → {pg['slancio']})")
     risultato.esito = esito.per_registrazione()
     risultato.note.append(f"+{usato} ({valore})")
     risultato.testo = dati.pulisci_testo(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import shlex
 import uuid
+from copy import deepcopy
 from typing import Optional
 
 from IRONSWORN import ironsworn_dati as dati
@@ -21,14 +22,16 @@ AIUTO = (
     "/mosse — elenca le mosse\n"
     "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
     "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — subisci danno fisico (Endure Harm)\n"
-    "/mossa <nome> [statistica] [+bonus] [brucia] — tira una mossa con tiro azione\n"
+    "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro azione\n"
+    "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
     "/voto <rango> <testo> — giura un voto (problematico, pericoloso, formidabile, estremo, epico)\n"
     "/traccia <tipo> <rango> <nome> — crea una traccia (viaggio, combattimento, legame, altro)\n"
     "/tracce — elenca le tracce\n"
     "/segna <traccia> [n] — segna progresso\n"
-    "/completa <traccia> [mossa] — tiro progresso (default: fulfill_your_vow)"
+    "/completa <traccia> [mossa] — tiro progresso (default: fulfill_your_vow)\n"
+    "/esitovoto <traccia> rinnova|rinuncia — scegli dopo un voto fallito"
 )
 
 
@@ -56,8 +59,6 @@ def _formatta(r: mosse.RisultatoMossa) -> str:
             f"{dado}punteggio {e['punteggio']} vs {e['sfida'][0]} e {e['sfida'][1]}: "
             f"{mosse.dadi.NOMI_ESITO[e['esito']]}{' (coincidenza)' if e['coincidenza'] else ''}"
         )
-    if r.bruciabile:
-        righe.append("Puoi bruciare lo slancio per migliorare l'esito (ripeti con 'brucia').")
     righe.extend(f"• {x}" for x in r.effetti)
     if r.testo:
         righe.append(r.testo)
@@ -70,7 +71,7 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
         b = a.lower()
         if b == "brucia":
             brucia = True
-        elif b[0] in "+-" and b[1:].isdigit():
+        elif b.startswith(("+", "-")) and b[1:].isdigit():
             bonus += int(b)
         elif b in dati.STATISTICHE or b in pgmod.INDICATORI:
             scelta = b
@@ -79,8 +80,58 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
     return " ".join(nome), scelta, bonus, brucia
 
 
+def tiro_in_attesa(stato, attore):
+    pending = stato.get("tiro_in_sospeso", {}).get(attore, {})
+    return pending if "comando" in pending else None
+
+
+def voto_in_attesa(traccia):
+    esito = traccia.get("esito_completamento") or {}
+    return (traccia["tipo"] == "voto" and not traccia.get("decisione_fallimento")
+            and esito.get("mossa") == "quest/fulfill_your_vow"
+            and (esito.get("esito") or {}).get("esito") == mosse.dadi.FALLIMENTO)
+
+
 def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Random] = None) -> str:
-    """Interpreta un comando /... e restituisce il testo da mostrare. Solleva ValueError su input errato."""
+    """Tiene in sospeso un tiro migliorabile fino alla scelta dello Slancio."""
+    parti = shlex.split(testo.strip())
+    cmd = parti[0].lower() if parti else ""
+    pending = tiro_in_attesa(stato, attore)
+    if cmd == "/slancio":
+        if not pending:
+            raise ValueError("Non hai un tiro in attesa di una scelta sullo Slancio.")
+        if len(parti) == 1:
+            return pending["riepilogo"]
+        if (len(parti) not in (2, 3) or parti[1] not in ("brucia", "mantieni")
+                or (len(parti) == 3 and parti[2] != pending["id"])):
+            raise ValueError("Scelta non valida o tiro già risolto. Usa /slancio per controllare.")
+        replay = mosse.dadi.DadiConSlancio(rng, parti[1], pending["dadi"])
+        risultato = _esegui_comando(stato, attore, pending["comando"], replay)
+        stato["tiro_in_sospeso"].pop(attore)
+        return risultato
+    if cmd not in {"/help", "/aiuto", "/scheda", "/inventario", "/zaino", "/mosse", "/tracce"} and any(
+        tiro_in_attesa(stato, nome) for nome in stato.get("tiro_in_sospeso", {})
+    ):
+        raise ValueError("Risolvi il tiro in sospeso con /slancio prima di continuare.")
+    if cmd in ("/mossa", "/voto", "/danno"):
+        try:
+            return _esegui_comando(stato, attore, testo, mosse.dadi.DadiConSlancio(rng))
+        except mosse.dadi.SlancioRichiesto as exc:
+            e = exc.esito
+            riepilogo = (
+                f"d6 {e.dado_azione} → punteggio {e.punteggio} vs {e.sfida[0]} e {e.sfida[1]}: {e.descrizione}.\n"
+                f"Bruciando lo Slancio ottieni: {mosse.dadi.NOMI_ESITO[e.esito_se_bruci]}.\n"
+                "Scegli se bruciare lo Slancio o mantenere il risultato."
+            )
+            stato.setdefault("tiro_in_sospeso", {})[attore] = {
+                "id": uuid.uuid4().hex, "comando": testo,
+                "dadi": [e.dado_azione, *e.sfida], "riepilogo": riepilogo,
+            }
+            return riepilogo
+    return _esegui_comando(stato, attore, testo, rng)
+
+
+def _esegui_comando(stato, attore, testo, rng):
     rng = rng or None
     parti = shlex.split(testo.strip())
     if not parti or not parti[0].startswith("/"):
@@ -119,26 +170,16 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
                     su_zero = a
                 else:
                     raise ValueError(f"Opzione sconosciuta: {a}")
-            risultato = mosse.risolvi_endure_harm(pg, int(args[0]), scelta_forte, su_zero, rng)
+            aggiornato = deepcopy(pg)
+            risultato = mosse.risolvi_endure_harm(aggiornato, int(args[0]), scelta_forte, su_zero, rng)
+            pg.update(aggiornato)
             stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
             return _formatta(risultato)
         if cmd == "mossa":
             nome, scelta, bonus, brucia = _parse_mossa(args)
-            pending = stato.get("tiro_in_sospeso", {}).get(attore)
-
-            if brucia and pending:
-                risultato = mosse.applica_bruciatura(pg, pending)
-                stato.setdefault("tiro_in_sospeso", {}).pop(attore, None)
-                stato["registro"].append(
-                    {"attore": attore, **risultato.per_registrazione()}
-                )
-                return _formatta(risultato)
-
-            risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, brucia, rng)
-
-            if risultato.bruciabile:
-                stato.setdefault("tiro_in_sospeso", {})[attore] = risultato.per_registrazione()
-
+            if brucia:
+                raise ValueError("Tira la mossa e scegli dopo con /slancio brucia.")
+            risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, rng=rng)
             stato["registro"].append(
                 {"attore": attore, **risultato.per_registrazione()}
             )
@@ -173,8 +214,6 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
 
             t = tracce.nuova_traccia("voto", testo, rango, attore)
             t["chiave_voto"] = chiave
-            stato["tracce"].append(t)
-
             risultato = mosse.risolvi_azione(
                 pg,
                 "swear_an_iron_vow",
@@ -183,11 +222,15 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
                 False,
                 rng,
             )
+            stato["tracce"].append(t)
             return f"Voto giurato: {tracce.descrivi(t)}\n" + _formatta(risultato)
         if cmd == "traccia":
             if len(args) < 3:
                 raise ValueError("Uso: /traccia <tipo> <rango> <nome>")
-            t = tracce.nuova_traccia(args[0].lower(), " ".join(args[2:]), args[1], attore)
+            nome = " ".join(args[2:])
+            if any(word.startswith("/") for word in nome.split()):
+                raise ValueError("Invia un comando alla volta. Dopo aver creato la traccia puoi segnare il progresso dal risultato.")
+            t = tracce.nuova_traccia(args[0].lower(), nome, args[1], attore)
             stato["tracce"].append(t)
             return f"Traccia creata: {tracce.descrivi(t)}"
         if cmd == "tracce":
@@ -198,9 +241,34 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             t = tracce.trova_traccia(stato["tracce"], args[0])
             if t is None:
                 raise ValueError("Traccia non trovata o ambigua.")
+            if voto_in_attesa(t) or t.get("completata"):
+                raise ValueError("Questa traccia non può ricevere progresso.")
             volte = int(args[1]) if len(args) > 1 and args[1].isdigit() else 1
             tracce.segna_progresso(t, volte)
             return tracce.descrivi(t)
+        if cmd == "esitovoto":
+            if len(args) not in (2, 3) or args[1] not in ("rinnova", "rinuncia"):
+                raise ValueError("Uso: /esitovoto <traccia> rinnova|rinuncia")
+            t = tracce.trova_traccia(stato["tracce"], args[0])
+            if not t or not voto_in_attesa(t) or (len(args) == 3 and args[2] != t.get("evento_completamento")):
+                raise ValueError("Non c'è un fallimento in attesa di una scelta per questo voto.")
+            if t.get("proprietario") and t["proprietario"] != attore:
+                raise ValueError("Seleziona il personaggio che ha giurato il voto.")
+            t["decisione_fallimento"] = args[1]
+            t["completata"] = args[1] == "rinuncia"
+            if args[1] == "rinnova":
+                ranghi = list(tracce.RANGHI)
+                t["rango"] = ranghi[min(ranghi.index(t["rango"]) + 1, len(ranghi) - 1)]
+                t["tacche"] = min(4, t["tacche"])
+                return f"Voto rinnovato: {tracce.descrivi(t)}"
+            stress = list(tracce.RANGHI).index(t["rango"]) + 1
+            perso = min(stress, pg["indicatori"]["spirit"])
+            spirito = pgmod.cambia_indicatore(pg, "spirit", -perso)
+            nota = f"Spirito −{perso} → {spirito}."
+            if stress > perso:
+                slancio = pgmod.cambia_slancio(pg, -(stress - perso))
+                nota += f" Slancio −{stress - perso} → {slancio}."
+            return f"Voto abbandonato: {t['nome']}. {nota}\nOra tira /mossa endure_stress."
         if cmd == "completa":
             if not args:
                 raise ValueError("Uso: /completa <traccia> [mossa]")
@@ -209,6 +277,8 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
             if t is None:
                 raise ValueError("Traccia non trovata o ambigua.")
 
+            if voto_in_attesa(t):
+                return "Il tiro del voto è già fallito. Scegli se rinnovare l'impegno o rinunciare."
             if t.get("completata"):
                 return (
                     "Questa traccia è già stata completata; "
@@ -228,13 +298,19 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
                 rng,
             )
 
-            t["completata"] = True
+            t.pop("decisione_fallimento", None)
+            fallimento_voto = (t["tipo"] == "voto" and risultato.mossa == "quest/fulfill_your_vow"
+                               and risultato.esito["esito"] == mosse.dadi.FALLIMENTO)
+            t["completata"] = not fallimento_voto
             t["evento_completamento"] = uuid.uuid4().hex
             t["esito_completamento"] = risultato.per_registrazione()
             stato["registro"].append(
                 {"attore": attore, **risultato.per_registrazione()}
             )
-            return _formatta(risultato)
+            output = _formatta(risultato)
+            if fallimento_voto:
+                output += "\nScegli se rinnovare l'impegno o rinunciare al voto."
+            return output
     except KeyError as e:
         raise ValueError(str(e.args[0])) from e
     raise ValueError(f"Comando sconosciuto: /{cmd}. Usa /help.")

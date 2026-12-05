@@ -1,9 +1,11 @@
 """Azioni proposte dal DM, separate dal testo visibile."""
 
 import hashlib
+import json
 import re
+import shlex
 
-from IRONSWORN import ironsworn_dati
+from IRONSWORN import ironsworn_avventura, ironsworn_dati, ironsworn_tracce
 
 
 _MARKER = re.compile(r"\[AZIONE PROPOSTA:[ \t]*([^\]\r\n]{1,280})\]", re.I)
@@ -21,7 +23,15 @@ BECMI_PROMPT = (
 IRONSWORN_PROMPT = (
     "\nQuando proponi una prossima mossa, descrivi in italiano cosa potrebbe fare il personaggio. "
     "Aggiungi il comando solo nella riga [AZIONE PROPOSTA: /mossa face_danger iron], adattando mossa e statistica. "
-    "Proponi al massimo una mossa. Evita bonus e consumo di slancio.\n"
+    "Proponi al massimo un comando. Evita bonus e consumo di slancio.\n"
+    "Se il giocatore ha già giurato esplicitamente un voto nella cronaca e il voto manca dalle TRACCE, "
+    "dai priorità alla proposta [AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]. "
+    "Adatta rango e titolo al voto effettivo e chiedi conferma. Non inventare voti. "
+    "Proponi /traccia anche per obiettivi distinti da seguire, come un viaggio o un combattimento. "
+    "Se un traguardo significativo fa avanzare una traccia aperta, proponi "
+    "[AZIONE PROPOSTA: /segna ID] con l'ID esatto dalle TRACCE e spiega quale risultato hai riconosciuto. "
+    "Un indizio decisivo può far avanzare il voto esistente: non creare una traccia per l'indizio. "
+    "Non proporre due volte il progresso per lo stesso risultato. Le proposte richiedono conferma.\n"
 )
 
 
@@ -66,13 +76,43 @@ def _validate(action, ironsworn):
     return None
 
 
+def _track_suggestion(action, tracks):
+    try:
+        parts = shlex.split(action)
+    except ValueError:
+        return None
+    if len(parts) == 2 and parts[0] == "/segna":
+        track = next((item for item in tracks if item["id"] == parts[1] and not item["completata"]), None)
+        if track:
+            return {"action": f'/segna {track["id"]}', "label": f'Segna progresso su «{track["nome"]}»'}
+    if len(parts) >= 4 and parts[0] == "/traccia" and parts[1] in ironsworn_tracce.TIPI:
+        kind = parts[1]
+        name = " ".join(parts[3:]).strip()
+        if not 1 <= len(name) <= 120 or any(char in name for char in "[]<>"):
+            return None
+        try:
+            rank = ironsworn_tracce.normalizza_rango(parts[2])
+        except ValueError:
+            return None
+        if any(track["tipo"] == kind and track["nome"].casefold() == name.casefold() for track in tracks):
+            return None
+        label = f'Registra la traccia «{name}» ({kind}, {ironsworn_tracce.RANGHI[rank][0]})'
+        return {"action": f"/traccia {kind} {rank} {shlex.quote(name)}", "label": label}
+    return None
+
+
 def latest(adventure, ironsworn):
     story = adventure.get("storia", [])
     if not story or story[-1]["role"] != "model":
         return None
     text = "".join(part.get("text", "") for part in story[-1].get("parts", []))
     _, action = separate(text, ironsworn)
+    signature = f"{len(story)}\n{text}"
     suggestion = _validate(action, ironsworn)
+    if not suggestion and ironsworn and action:
+        tracks = adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {}).get("tracce", [])
+        suggestion = _track_suggestion(action, tracks)
+        signature += json.dumps(tracks, sort_keys=True)
     if suggestion:
-        suggestion["id"] = hashlib.sha256(f"{len(story)}\n{text}".encode()).hexdigest()
+        suggestion["id"] = hashlib.sha256(signature.encode()).hexdigest()
     return suggestion
