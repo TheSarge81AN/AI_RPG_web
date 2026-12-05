@@ -821,6 +821,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 suggestion_id = data.get("suggestion_id")
                 if suggestion_id is not None and not isinstance(suggestion_id, str):
                     raise ValueError("Suggerimento non valido.")
+                reject_suggestion = data.get("reject_suggestion", False)
+                if type(reject_suggestion) is not bool:
+                    raise ValueError("Decisione sulla proposta non valida.")
                 manual_roll = data.get("manual_roll")
                 if manual_roll is not None and (
                     not isinstance(manual_roll, dict) or not isinstance(manual_roll.get("id"), str)
@@ -828,7 +831,10 @@ class WebHandler(BaseHTTPRequestHandler):
                     or any(type(value) is not int or not 1 <= value <= 100 for value in manual_roll["values"])
                 ):
                     raise ValueError("Valori dei dadi non validi.")
-                status, result = perform_action(adventure_id, action, user, actor.strip(), group, suggestion_id, manual_roll)
+                status, result = perform_action(
+                    adventure_id, action, user, actor.strip(), group, suggestion_id, manual_roll,
+                    reject_suggestion=reject_suggestion,
+                )
                 json_response(self, status, result)
                 return
 

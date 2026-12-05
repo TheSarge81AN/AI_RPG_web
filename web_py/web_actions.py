@@ -556,7 +556,10 @@ def group_action_message(action, group_names):
     return f"[Gruppo] {action}\n(Personaggi del giocatore che partecipano all'azione: {group_names}.)"
 
 
-def perform_action(adventure_id, action, user, actor="", group=False, suggestion_id=None, manual_roll=None):
+def perform_action(
+    adventure_id, action, user, actor="", group=False, suggestion_id=None, manual_roll=None, *,
+    reject_suggestion=False,
+):
     with adventure_lock_for(adventure_id):
         with LOCK:
             adventure = safe_adventures().get(adventure_id)
@@ -565,12 +568,19 @@ def perform_action(adventure_id, action, user, actor="", group=False, suggestion
             is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
         if not AUTH_STORE.is_member(user["id"], adventure_id):
             return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
+        if reject_suggestion and (suggestion_id is None or manual_roll is not None):
+            return 400, {"error": "Seleziona una proposta di modifica della traccia."}
         if suggestion_id is not None:
             suggestion = web_suggestions.latest(adventure, is_ironsworn)
             if not suggestion or suggestion["id"] != suggestion_id or suggestion["action"] != action:
                 return 409, {"error": "La scena è cambiata. Scegli come procedere dalla narrazione aggiornata."}
+            if reject_suggestion and not suggestion.get("requires_confirmation"):
+                return 400, {"error": "Puoi rifiutare solo una proposta di modifica della traccia."}
         if is_ironsworn:
-            return perform_ironsworn_action(adventure, action, user, actor, group, manual_roll, suggestion_id)
+            return perform_ironsworn_action(
+                adventure, action, user, actor, group, manual_roll, suggestion_id,
+                reject_suggestion=reject_suggestion,
+            )
         if manual_roll is not None:
             return 400, {"error": "Questo formato di tiro è riservato a Ironsworn."}
         with LOCK:

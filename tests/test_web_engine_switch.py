@@ -246,6 +246,25 @@ script = """
 	  closeInventory();
 	}
 
+	trackInput.value = 'Ho fatto un passo decisivo.';
+	await sendAction();
+	const duplicate = state.adventures.find(item => item.id === activeId).storia.at(-1).suggestion;
+	document.querySelector('#messages .accept-suggestion').click();
+	const reject = [...trackPanel.querySelectorAll('button')].find(button => button.textContent === 'Rifiuta proposta');
+	await reject.onclick();
+	check(!document.body.classList.contains('inventory-open') &&
+	  !document.querySelector('#messages .accept-suggestion'), 'rifiutare chiude il drawer e scarta la proposta');
+	check(latestMessage() ===
+	  'Proposta di avanzamento rifiutata. Progresso attuale: voto · Unire il villaggio (Pericoloso) 2/10',
+	  'il rifiuto mostra il valore salvato, senza ripetere l’avanzamento');
+	let rejectedStatus;
+	try {
+	  await api('/api/action', {adventure_id:activeId, actor:'Aela', action:duplicate.action, suggestion_id:duplicate.id});
+	} catch (error) {
+	  rejectedStatus = error.status;
+	}
+	check(rejectedStatus === 409, 'la proposta rifiutata non può più essere approvata');
+
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
 	const creationIcons = [...document.querySelectorAll('#ironswornStats [data-stat-icon]')];

@@ -31,7 +31,8 @@ IRONSWORN_PROMPT = (
     "Se un traguardo significativo fa avanzare una traccia aperta, proponi "
     "[AZIONE PROPOSTA: /segna ID] con l'ID esatto dalle TRACCE e spiega quale risultato hai riconosciuto. "
     "Un indizio decisivo può far avanzare il voto esistente: non creare una traccia per l'indizio. "
-    "Non proporre due volte il progresso per lo stesso risultato. Le proposte richiedono conferma.\n"
+    "Non proporre due volte il progresso per lo stesso risultato, anche se la proposta precedente è stata rifiutata. "
+    "Le proposte richiedono conferma.\n"
 )
 
 

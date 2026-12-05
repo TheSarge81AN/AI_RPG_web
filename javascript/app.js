@@ -1980,7 +1980,14 @@ function confirmTrackSuggestion(suggestion, adventureId) {
   cancel.className = 'secondary';
   cancel.textContent = 'Annulla';
   cancel.onclick = closeInventory;
-  content.append(summary, confirm, cancel);
+  const reject = document.createElement('button');
+  reject.type = 'button';
+  reject.className = 'secondary';
+  reject.textContent = 'Rifiuta proposta';
+  reject.onclick = () => {
+    if (activeId === adventureId) return sendAction({...suggestion, actor, reject: true});
+  };
+  content.append(summary, confirm, cancel, reject);
   openDrawer('Conferma modifica della traccia', content);
 }
 
@@ -2028,7 +2035,8 @@ async function sendAction(suggestion) {
     const payload = {
       adventure_id:activeId, action, actor:suggestion?.actor || actionActor.value,
       group:!actionActor.disabled && actionActor.value === '',
-      suggestion_id:proposed ? suggestion.id : undefined
+      suggestion_id:proposed ? suggestion.id : undefined,
+      reject_suggestion:suggestion?.reject || undefined
     };
     let result = await api('/api/action', payload);
     let values = [];
@@ -2043,7 +2051,7 @@ async function sendAction(suggestion) {
     if (!proposed) actionInput.value = '';
     const output = document.getElementById('output');
     output.textContent = '';
-    if (result.progress_marked) {
+    if (result.progress_marked || result.suggestion_rejected) {
       if (activeId === payload.adventure_id) {
         if (drawerRequestId === startingDrawer && document.body.classList.contains('inventory-open')) closeInventory();
         output.textContent = result.output;

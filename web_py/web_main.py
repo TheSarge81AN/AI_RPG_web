@@ -334,7 +334,10 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
 
 
-def perform_ironsworn_action(adventure, action, user, selected_actor="", group=False, manual_roll=None, suggestion_id=None):
+def perform_ironsworn_action(
+    adventure, action, user, selected_actor="", group=False, manual_roll=None, suggestion_id=None, *,
+    reject_suggestion=False,
+):
     adventure_id = adventure["id"]
     if not AUTH_STORE.is_member(user["id"], adventure_id):
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
@@ -405,6 +408,16 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
         track = ironsworn_tracce.trova_traccia(tracks, action.split()[1])
         if track["tipo"] == "voto" and track.get("proprietario") not in ("", None, actor):
             return 403, {"error": "Seleziona il personaggio che ha giurato il voto."}
+    if reject_suggestion:
+        if command == "segna":
+            summary = "Proposta di avanzamento rifiutata. Progresso attuale: " + ironsworn_tracce.descrivi(
+                track, mostra_id=False,
+            )
+        else:
+            summary = "Proposta di nuova traccia rifiutata."
+        with LOCK:
+            DB.aggiungi_messaggio(adventure_id, "model", summary)
+        return 200, {"ok": True, "suggestion_rejected": True, "output": summary}
     if command == "modalita":
         mode = action.split(maxsplit=1)[-1].lower()
         if mode not in ("interattiva", "classica"):
