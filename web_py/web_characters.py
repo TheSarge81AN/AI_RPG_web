@@ -1,4 +1,5 @@
 """Viste e validazione delle schede personaggio per l'interfaccia web."""
+import re
 from copy import deepcopy
 
 from BECMI import regole_sessione
@@ -225,6 +226,13 @@ def adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironswor
         text = "".join(part.get("text", "") for part in message["parts"])
         if role == "model":
             text, _ = web_suggestions.separate(text, is_ironsworn)
+            if is_ironsworn:
+                text = re.sub(
+                    r"\A(Traccia creata: )?[0-9a-f]{8} · (?=(?:voto|viaggio|combattimento|legame|altro) · [^\r\n]+"
+                    r" \((?:Problematico|Pericoloso|Formidabile|Estremo|Epico)\) (?:10|[0-9])/10(?: \[completata\])?\Z)",
+                    lambda match: match[1] or "Progresso registrato: ",
+                    text,
+                )
         story.append({"role": role, "text": text})
     suggestion = web_suggestions.latest(adventure, is_ironsworn)
     if suggestion and story:

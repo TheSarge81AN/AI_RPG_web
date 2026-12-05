@@ -232,7 +232,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 raise ValueError("Invia un comando alla volta. Dopo aver creato la traccia puoi segnare il progresso dal risultato.")
             t = tracce.nuova_traccia(args[0].lower(), nome, args[1], attore)
             stato["tracce"].append(t)
-            return f"Traccia creata: {tracce.descrivi(t)}"
+            return f"Traccia creata: {tracce.descrivi(t, mostra_id=False)}"
         if cmd == "tracce":
             return "\n".join(tracce.descrivi(t) for t in stato["tracce"]) or "Nessuna traccia."
         if cmd == "segna":
@@ -245,7 +245,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 raise ValueError("Questa traccia non può ricevere progresso.")
             volte = int(args[1]) if len(args) > 1 and args[1].isdigit() else 1
             tracce.segna_progresso(t, volte)
-            return tracce.descrivi(t)
+            return f"Progresso registrato: {tracce.descrivi(t, mostra_id=False)}"
         if cmd == "esitovoto":
             if len(args) not in (2, 3) or args[1] not in ("rinnova", "rinuncia"):
                 raise ValueError("Uso: /esitovoto <traccia> rinnova|rinuncia")

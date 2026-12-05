@@ -67,7 +67,8 @@ def trova_traccia(tracce: list[dict], riferimento: str) -> Optional[dict]:
     return trovate[0] if len(trovate) == 1 else None
 
 
-def descrivi(traccia: dict) -> str:
+def descrivi(traccia: dict, *, mostra_id: bool = True) -> str:
     stato = " [completata]" if traccia.get("completata") else ""
-    return (f"{traccia['id']} · {traccia['tipo']} · {traccia['nome']} "
+    prefisso = f"{traccia['id']} · " if mostra_id else ""
+    return (f"{prefisso}{traccia['tipo']} · {traccia['nome']} "
             f"({RANGHI[traccia['rango']][0]}) {caselle_piene(traccia)}/10{stato}")

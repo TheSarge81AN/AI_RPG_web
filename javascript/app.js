@@ -1989,6 +1989,7 @@ async function sendAction(suggestion) {
   if (!action) return;
   const send = document.getElementById('sendBtn');
   if (send.disabled) return;
+  const startingDrawer = drawerRequestId;
   send.disabled = true;
   document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
   try {
@@ -2015,7 +2016,16 @@ async function sendAction(suggestion) {
       result = await api('/api/action', {...payload, manual_roll:{id:result.roll_required.id, values}});
     }
     if (!proposed) actionInput.value = '';
-    document.getElementById('output').textContent = '';
+    const output = document.getElementById('output');
+    output.textContent = '';
+    if (result.progress_marked) {
+      if (activeId === payload.adventure_id) {
+        if (drawerRequestId === startingDrawer && document.body.classList.contains('inventory-open')) closeInventory();
+        output.textContent = result.output;
+        await refresh();
+      }
+      return;
+    }
     await refresh();
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
     if (result.momentum_choice && activeId === payload.adventure_id) {

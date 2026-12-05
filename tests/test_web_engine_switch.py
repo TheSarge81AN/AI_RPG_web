@@ -185,8 +185,23 @@ script = """
 	await sendAction();
 	const trackPanel = document.getElementById('inventoryContent');
 	check(trackPanel.querySelector('strong').textContent === 'Recuperare la mappa' && trackPanel.textContent.includes('0/10'), 'titolo e progresso della traccia');
+	const fetchBeforeProgress = window.fetch;
+	window.fetch = (url, options) => url === '/api/action'
+	  ? Promise.resolve(new Response(JSON.stringify({error:'Salvataggio non disponibile'}), {status:503}))
+	  : fetchBeforeProgress(url, options);
+	try {
+	  await trackPanel.querySelector('button').onclick();
+	  check(document.body.classList.contains('inventory-open'), 'pannello aperto se il salvataggio fallisce');
+	} finally {
+	  window.fetch = fetchBeforeProgress;
+	}
 	await trackPanel.querySelector('button').onclick();
-	check(trackPanel.textContent.includes('2/10'), 'segna progresso dal pannello');
+	check(!document.body.classList.contains('inventory-open'), 'pannello chiuso dopo il salvataggio');
+	check(document.getElementById('output').textContent ===
+	  'Progresso registrato: voto · Recuperare la mappa (Pericoloso) 2/10', 'conferma con il progresso aggiornato');
+	trackInput.value = '/tracce';
+	await sendAction();
+	check(trackPanel.textContent.includes('2/10'), 'progresso salvato');
 	closeInventory();
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');

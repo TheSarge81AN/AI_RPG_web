@@ -232,9 +232,16 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		proposal = proposed_track('Scopro il covo dei ladri.')
 		assert map_track()['tacche'] == 0
 		assert request('/api/action', b, {**proposal, 'actor': 'Brenn'})[0] == 403
-		assert request('/api/action', a, proposal)[0] == 200
+		status, data, _ = request('/api/action', a, proposal)
+		assert status == 200 and data['progress_marked']
+		confirmation = 'Progresso registrato: voto · Recuperare la mappa (Pericoloso) 2/10'
+		assert data['output'] == confirmation and data['adventure']['storia'][-1]['text'] == confirmation
 		assert map_track()['tacche'] == 8
 		assert request('/api/action', a, proposal)[0] == 409
+		web.DB.aggiungi_messaggio(adv, 'model', "5fa3f6a5 · voto · Recuperare la mappa (Pericoloso) 2/10")
+		_, state, _ = request('/api/state', a)
+		loaded = next(adventure for adventure in state['adventures'] if adventure['id'] == adv)
+		assert loaded['storia'][-1]['text'] == confirmation
 
 		status, manual_game, _ = request('/api/adventure', a, {
 			'motore': 'ironsworn', 'titolo': 'Tiri manuali', 'party': ['Aela'], 'modalita': 'interattiva'

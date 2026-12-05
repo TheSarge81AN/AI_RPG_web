@@ -498,6 +498,7 @@ def perform_ironsworn_action(adventure, action, user, selected_actor="", group=F
             tracks = tracks[-1:]
         elif command == "segna":
             tracks = [ironsworn_tracce.trova_traccia(tracks, shlex.split(action)[1])]
+            result["progress_marked"] = True
         result["progress_tracks"] = [
             {
                 "id": track["id"], "name": track["nome"], "kind": track["tipo"],
