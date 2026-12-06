@@ -350,6 +350,7 @@ class DnDDatabase:
                 self.conn.execute("ALTER TABLE avventure ADD COLUMN party_json TEXT DEFAULT '[]'")
             if "stato_dungeon_json" not in cols:
                 self.conn.execute("ALTER TABLE avventure ADD COLUMN stato_dungeon_json TEXT DEFAULT '{}'")
+            self._crea_revisione_cronaca(cols)
             cols_pg = self.conn.table_columns("personaggi")
             if "razza" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN razza TEXT NOT NULL DEFAULT 'Umano'")
@@ -373,6 +374,52 @@ class DnDDatabase:
                 self.conn.executemany("INSERT OR IGNORE INTO incantesimi_appresi (personaggio_id, nome) VALUES (?, ?)",
                                       [(row["id"], nome) for nome in appresi])
                 self.conn.execute("UPDATE personaggi SET appresi_inizializzati = 1 WHERE id = ?", (row["id"],))
+
+    def _crea_revisione_cronaca(self, colonne):
+        if self.conn.remote:
+            if "revisione_cronaca" not in colonne:
+                self.conn.execute(
+                    "ALTER TABLE avventure ADD COLUMN IF NOT EXISTS revisione_cronaca BIGINT NOT NULL DEFAULT 0"
+                )
+            self.conn.execute("""
+                CREATE OR REPLACE FUNCTION aggiorna_revisione_cronaca() RETURNS trigger AS $$
+                BEGIN
+                    IF TG_OP = 'INSERT' THEN
+                        UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                        WHERE id = NEW.avventura_id;
+                    ELSIF TG_OP = 'DELETE' THEN
+                        UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                        WHERE id = OLD.avventura_id;
+                    ELSE
+                        UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                        WHERE id IN (OLD.avventura_id, NEW.avventura_id);
+                    END IF;
+                    RETURN NULL;
+                END;
+                $$ LANGUAGE plpgsql
+            """)
+            self.conn.execute("""
+                CREATE OR REPLACE TRIGGER revisione_messaggi_storia
+                AFTER INSERT OR UPDATE OR DELETE ON messaggi_storia
+                FOR EACH ROW EXECUTE FUNCTION aggiorna_revisione_cronaca()
+            """)
+            return
+
+        if "revisione_cronaca" not in colonne:
+            self.conn.execute("ALTER TABLE avventure ADD COLUMN revisione_cronaca INTEGER NOT NULL DEFAULT 0")
+        for operazione, destinazioni in (
+            ("INSERT", "NEW.avventura_id"),
+            ("UPDATE", "OLD.avventura_id, NEW.avventura_id"),
+            ("DELETE", "OLD.avventura_id"),
+        ):
+            self.conn.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS revisione_messaggi_{operazione.lower()}
+                AFTER {operazione} ON messaggi_storia
+                BEGIN
+                    UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                    WHERE id IN ({destinazioni});
+                END
+            """)
 
     def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False):
         sincronizza_statistiche_becmi(eroe)
@@ -560,33 +607,58 @@ class DnDDatabase:
             self.conn.execute("DELETE FROM avventure WHERE id = ?", (avventura_id,))
 
     def _carica_storia(self, avventura_id, *, polling=False):
-        if polling:
-            ultimo = self.conn.execute(
-                "SELECT id FROM messaggi_storia WHERE avventura_id = ? ORDER BY id DESC LIMIT 1",
+        if not polling:
+            righe = self.conn.execute(
+                "SELECT ruolo, testo FROM messaggi_storia WHERE avventura_id = ? ORDER BY id ASC",
                 (avventura_id,),
-            ).fetchone()
-            if ultimo is None:
-                self._storie_polling.pop(avventura_id, None)
-                return []
-            cached = self._storie_polling.get(avventura_id)
-            if cached is not None and cached[0] == ultimo["id"]:
-                self._storie_polling.move_to_end(avventura_id)
-                return [
-                    {"role": ruolo, "parts": [{"text": testo}]} for ruolo, testo in cached[1]
-                ]
+            ).fetchall()
+            return None, [{"role": r["ruolo"], "parts": [{"text": r["testo"]}]}
+                          for r in righe if r["testo"].strip()]
 
-        righe = self.conn.execute(
-            "SELECT id, ruolo, testo FROM messaggi_storia WHERE avventura_id = ? ORDER BY id ASC",
-            (avventura_id,),
-        ).fetchall()
-        messaggi = [(r["ruolo"], r["testo"]) for r in righe if r["testo"].strip()]
-        if polling and righe:
-            # Usa l'ID delle righe effettivamente lette, anche se nel frattempo è arrivato un messaggio.
-            self._storie_polling[avventura_id] = (righe[-1]["id"], tuple(messaggi))
+        stato = self.conn.execute("""
+            SELECT revisione_cronaca, (
+                SELECT id FROM messaggi_storia WHERE avventura_id = ? ORDER BY id DESC LIMIT 1
+            ) AS ultimo_id FROM avventure WHERE id = ?
+        """, (avventura_id, avventura_id)).fetchone()
+        if stato is None or stato["ultimo_id"] is None:
+            self._storie_polling.pop(avventura_id, None)
+            return stato["revisione_cronaca"] if stato else None, []
+
+        ultimo_id, revisione = stato["ultimo_id"], stato["revisione_cronaca"]
+        cached = self._storie_polling.get(avventura_id)
+        if cached is not None and cached[:2] == (ultimo_id, revisione):
             self._storie_polling.move_to_end(avventura_id)
-            if len(self._storie_polling) > 32:
-                self._storie_polling.popitem(last=False)
-        return [{"role": ruolo, "parts": [{"text": testo}]} for ruolo, testo in messaggi]
+            messaggi = cached[2]
+        else:
+            ultimo_id, revisione, messaggi = self._aggiorna_storia(
+                avventura_id, ultimo_id, revisione, cached,
+            )
+            if ultimo_id is not None:
+                self._storie_polling[avventura_id] = (ultimo_id, revisione, messaggi)
+                self._storie_polling.move_to_end(avventura_id)
+                if len(self._storie_polling) > 32:
+                    self._storie_polling.popitem(last=False)
+        return revisione, [{"role": ruolo, "parts": [{"text": testo}]} for ruolo, testo in messaggi]
+
+    def _aggiorna_storia(self, avventura_id, ultimo_id, revisione, cached):
+        query = """
+            SELECT m.id, m.ruolo, m.testo, a.revisione_cronaca
+            FROM messaggi_storia m JOIN avventure a ON a.id = m.avventura_id
+            WHERE m.avventura_id = ?
+        """
+        if cached is not None and ultimo_id > cached[0] and revisione > cached[1]:
+            delta = self.conn.execute(query + " AND m.id > ? ORDER BY m.id", (avventura_id, cached[0])).fetchall()
+            # Una revisione per riga nuova prova che non ci sono correzioni o rimozioni da recuperare.
+            if (len(delta) == revisione - cached[1] and delta[-1]["id"] == ultimo_id
+                    and delta[-1]["revisione_cronaca"] == revisione):
+                nuovi = tuple((r["ruolo"], r["testo"]) for r in delta if r["testo"].strip())
+                return ultimo_id, revisione, cached[2] + nuovi
+
+        righe = self.conn.execute(query + " ORDER BY m.id", (avventura_id,)).fetchall()
+        messaggi = tuple((r["ruolo"], r["testo"]) for r in righe if r["testo"].strip())
+        if not righe:
+            return None, revisione, messaggi
+        return righe[-1]["id"], righe[-1]["revisione_cronaca"], messaggi
 
     def carica_tutte_avventure(self, *, storie_visibili=None) -> dict:
         """Carica lo stato; con un insieme di ID visibili riusa le cronache nel polling web."""
@@ -594,9 +666,9 @@ class DnDDatabase:
         cur = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC")
         for r in cur.fetchall():
             adv_id = r["id"]
-            storia = (
+            revisione_cronaca, storia = (
                 self._carica_storia(adv_id, polling=storie_visibili is not None)
-                if storie_visibili is None or adv_id in storie_visibili else []
+                if storie_visibili is None or adv_id in storie_visibili else (None, [])
             )
 
             try:
@@ -625,6 +697,8 @@ class DnDDatabase:
                 "torcia_turni_rimasti": st_dungeon.get("torcia_turni", 6),
                 "torcia_attiva": st_dungeon.get("torcia_attiva", True)
             }
+            if storie_visibili is not None:
+                avventure[adv_id]["revisione_cronaca"] = revisione_cronaca
         return avventure
 
     def statistiche_db(self) -> dict:

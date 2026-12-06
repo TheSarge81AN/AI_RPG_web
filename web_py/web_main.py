@@ -238,8 +238,11 @@ def ironsworn_options():
 
 
 
-def adventure_view(adventure, user):
-    return web_characters.adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati)
+def adventure_view(adventure, user, *, party_ironsworn=None):
+    return web_characters.adventure_view(
+        adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati,
+        party_ironsworn=party_ironsworn,
+    )
 
 
 def get_party(adventure, characters):
@@ -688,14 +691,24 @@ def build_api_state(user):
     ]
     key = api_key_active()
     adventure_data = []
+    characters_by_name = {name.casefold(): pg for name, pg in characters.items()}
     for adventure in adventures.values():
         if adventure["id"] not in online_adventures:
             continue
-        view = adventure_view(adventure, user)
+        is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+        party_ironsworn = ironsworn_party(adventure) if is_ironsworn else []
+        view = adventure_view(adventure, user, party_ironsworn=party_ironsworn)
         view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
         view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
         view["members"] = AUTH_STORE.member_names(adventure["id"])
         view["online_member_count"] = online_counts.get(adventure["id"], 0)
+        revision_data = [adventure["revisione_cronaca"], {k: v for k, v in view.items() if k != "storia"}]
+        if view["joined"]:
+            party_state = party_ironsworn if is_ironsworn else [
+                characters_by_name.get(name.casefold()) for name in view["party"]
+            ]
+            revision_data.extend((adventure["stato_dungeon"], adventure["note"], party_state))
+        view["revision"] = state_revision(revision_data)
         adventure_data.append(view)
     cemetery = []
     for name, character in characters.items():
