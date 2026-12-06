@@ -349,9 +349,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			return request('/api/action', cookie, {'adventure_id': adventure_id, 'action': command})[:2]
 
 		calls = len(prompts)
-		assert send(adv, '/riassunto')[1]['output'] == automatic_recap
-		assert any(item['testo'].startswith('Personaggi: Aela.') for item in recap_requests[0]['cronaca'])
-		assert any(automatic_recap in prompt for _, prompt in prompts)
+		assert 'Nessun riassunto' in send(adv, '/riassunto')[1]['output']
+		assert not recap_requests
 		assert send(manual_id, '/riassunto', b)[0] == 403
 		assert send(adv, '/riassunto La pista è falsa.', b)[0] == 403
 		previous = 'La chiave era nel pozzo.'
@@ -385,17 +384,30 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert send(created_adventure['id'], '/dm Dove si trova la sentinella?')[0] == 200
 		assert memento_becmi in prompts[-1][1] and other not in prompts[-1][1]
 
-		recap_count = len(recap_requests)
-		assert all(send(adv, f'/dm Nuovo indizio {step}')[0] == 200 for step in range(1, 6))
-		assert len(recap_requests) == recap_count
-		assert send(adv, '/dm Nuovo indizio 6')[0] == 200
-		assert len(recap_requests) == recap_count + 1
+		def fill_chronicle(until):
+			start = len(web.safe_adventures()[adv]['storia'])
+			with web.DB.conn:
+				for n in range(start + 1, until + 1):
+					role = 'user' if n % 2 else 'model'
+					web.DB.aggiungi_messaggio(adv, role, f'Voce della cronaca {n}', commit=False)
+
+		fill_chronicle(149)
+		assert send(adv, '/dm Primo indizio alla soglia')[0] == 200
+		assert not recap_requests
+		assert send(adv, '/dm Verifica del primo riepilogo')[0] == 200
+		assert len(recap_requests) == 1
 		assert recap_requests[-1]['riassunto_del_proprietario'] == corrected
 		assert 'pista del faro' in recap_requests[-1]['cronaca'][0]['testo']
-		assert 'Nuovo indizio 6' not in str(recap_requests[-1]['cronaca'])
-		assert all(send(adv, f'/dm Nuovo indizio {step}')[0] == 200 for step in range(7, 13))
-		assert len(recap_requests) == recap_count + 2
-		assert 'Nuovo indizio 6' in recap_requests[-1]['cronaca'][0]['testo']
+		assert 'Primo indizio alla soglia' in recap_requests[-1]['cronaca'][-1]['testo']
+		assert automatic_recap in prompts[-1][1]
+
+		fill_chronicle(299)
+		assert send(adv, '/dm Secondo indizio alla soglia')[0] == 200
+		assert len(recap_requests) == 1
+		assert send(adv, '/dm Verifica del secondo riepilogo')[0] == 200
+		assert len(recap_requests) == 2
+		assert len(recap_requests[-1]['cronaca']) == 150
+		assert 'Secondo indizio alla soglia' in recap_requests[-1]['cronaca'][-1]['testo']
 		assert recap_requests[-1]['riassunto_automatico_precedente'] == automatic_recap
 		assert send(adv, '/riassunto')[1]['output'].endswith(automatic_recap)
 		assert send(manual_id, '/riassunto')[1]['output'] == other

@@ -10,6 +10,7 @@ from rpg_core import CONFERMA_RIASSUNTO
 from web_py import web_suggestions
 
 LOGGER = logging.getLogger(__name__)
+MESSAGGI_PER_RIASSUNTO = 150
 LIMITE_CRONACA_RIASSUNTO = 96_000
 PROMPT_RIASSUNTO = (
     "Aggiorna in italiano la memoria narrativa di una sola avventura. Il JSON fornito contiene esclusivamente "
@@ -26,23 +27,25 @@ def configure(**dependencies):
 
 
 def aggiorna_riassunto_automatico(adventure, key):
-    history = game.normalizza_storia_gemini(adventure["storia"])
-    cutoff = game.inizio_finestra_gemini(history)
-    if not cutoff:
+    history = adventure["storia"]
+    # L'ultimo messaggio è l'azione a cui il DM deve ancora rispondere.
+    completed = len(history) - 1
+    if completed < MESSAGGI_PER_RIASSUNTO:
         return
     state = adventure.get("stato_dungeon") or {}
     previous = state.get("riassunto_narrativo_automatico") or {}
     manual = state.get("riassunto_narrativo")
-    start = previous.get("messaggi_coperti", 0)
-    target = len(history) - 1
+    # I vecchi salvataggi contavano i messaggi raggruppati dal motore, non le righe della cronaca.
+    start = previous.get("righe_cronaca_coperte", 0)
     if manual and not start:
         start = next(
-            (index + 1 for index in range(len(history) - 1, -1, -1)
+            (index + 1 for index in range(completed - 1, -1, -1)
              if history[index]["role"] == "model"
-             and CONFERMA_RIASSUNTO in history[index]["parts"][0]["text"].splitlines()),
+             and history[index]["parts"][0]["text"] == CONFERMA_RIASSUNTO),
             0,
         )
-    if start >= cutoff:
+    target = (start // MESSAGGI_PER_RIASSUNTO + 1) * MESSAGGI_PER_RIASSUNTO
+    if completed < target:
         return
 
     messages = []
@@ -55,7 +58,7 @@ def aggiorna_riassunto_automatico(adventure, key):
         size += len(content)
     request = json.dumps({
         "riassunto_del_proprietario": manual,
-        "riassunto_automatico_precedente": previous.get("testo"),
+        "riassunto_automatico_precedente": previous.get("testo") if "righe_cronaca_coperte" in previous else None,
         "cronaca": messages,
     }, ensure_ascii=False)
     try:
@@ -69,7 +72,7 @@ def aggiorna_riassunto_automatico(adventure, key):
     if not summary or len(summary) > 5000 or "[Nota: risposta troncata per limite token del modello]" in summary:
         return
     adventure.setdefault("stato_dungeon", {})["riassunto_narrativo_automatico"] = {
-        "testo": summary, "messaggi_coperti": start + len(messages),
+        "testo": summary, "righe_cronaca_coperte": start + len(messages),
     }
 
 
