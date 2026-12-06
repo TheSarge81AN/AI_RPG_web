@@ -17,8 +17,14 @@ from rpg_core import CONFERMA_RIASSUNTO
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
 prompts = []
+recap_requests = []
+automatic_recap = "La memoria della cronaca conserva le piste già scoperte."
 
-def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa=""):
+def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **options):
+	if desc_attesa == "sta aggiornando il riassunto narrativo":
+		recap_requests.append(json.loads(storia[-1]["parts"][0]["text"]))
+		assert options["temperature"] == 0.2
+		return automatic_recap
 	prompts.append((storia[-1]["parts"][0]["text"], system_prompt))
 	action = storia[-1]["parts"][0]["text"]
 	if action == "[Aela] Ho già giurato di recuperare la mappa.":
@@ -343,7 +349,9 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			return request('/api/action', cookie, {'adventure_id': adventure_id, 'action': command})[:2]
 
 		calls = len(prompts)
-		assert 'Nessun riassunto' in send(adv, '/riassunto')[1]['output']
+		assert send(adv, '/riassunto')[1]['output'] == automatic_recap
+		assert any(item['testo'].startswith('Personaggi: Aela.') for item in recap_requests[0]['cronaca'])
+		assert any(automatic_recap in prompt for _, prompt in prompts)
 		assert send(manual_id, '/riassunto', b)[0] == 403
 		assert send(adv, '/riassunto La pista è falsa.', b)[0] == 403
 		previous = 'La chiave era nel pozzo.'
@@ -355,7 +363,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert send(adv, '/RIASSUNTO\n' + corrected)[0] == 200
 		assert send(adv, '/riassunto ' + corrected)[0] == 200
 		assert send(adv, '/riassunto', b)[1]['output'] == corrected
-		assert 'Nessun riassunto' in send(manual_id, '/riassunto')[1]['output']
+		assert corrected not in send(manual_id, '/riassunto')[1]['output']
 		assert send(manual_id, '/riassunto ' + other)[0] == 200
 		assert send(created_adventure['id'], '/riassunto ' + memento_becmi)[0] == 200
 		assert len(prompts) == calls
@@ -376,6 +384,21 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert other in second_prompt and 'Mara ha visto' not in second_prompt
 		assert send(created_adventure['id'], '/dm Dove si trova la sentinella?')[0] == 200
 		assert memento_becmi in prompts[-1][1] and other not in prompts[-1][1]
+
+		recap_count = len(recap_requests)
+		assert all(send(adv, f'/dm Nuovo indizio {step}')[0] == 200 for step in range(1, 6))
+		assert len(recap_requests) == recap_count
+		assert send(adv, '/dm Nuovo indizio 6')[0] == 200
+		assert len(recap_requests) == recap_count + 1
+		assert recap_requests[-1]['riassunto_del_proprietario'] == corrected
+		assert 'pista del faro' in recap_requests[-1]['cronaca'][0]['testo']
+		assert 'Nuovo indizio 6' not in str(recap_requests[-1]['cronaca'])
+		assert all(send(adv, f'/dm Nuovo indizio {step}')[0] == 200 for step in range(7, 13))
+		assert len(recap_requests) == recap_count + 2
+		assert 'Nuovo indizio 6' in recap_requests[-1]['cronaca'][0]['testo']
+		assert recap_requests[-1]['riassunto_automatico_precedente'] == automatic_recap
+		assert send(adv, '/riassunto')[1]['output'].endswith(automatic_recap)
+		assert send(manual_id, '/riassunto')[1]['output'] == other
 	finally:
 		server.shutdown()
 		thread.join()

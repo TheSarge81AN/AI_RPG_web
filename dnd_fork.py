@@ -2121,17 +2121,25 @@ def normalizza_storia_gemini(raw_contents):
     return puliti
 
 
-def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi"):
+def inizio_finestra_gemini(storia_normalizzata):
+    if len(storia_normalizzata) <= 14:
+        return 0
+    inizio = len(storia_normalizzata) - 12
+    while storia_normalizzata[inizio]["role"] != "user":
+        inizio += 1
+    return inizio
+
+
+def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi", *,
+                 max_output_tokens=8192, temperature=0.85):
     global MODELLO
     contents_invio = normalizza_storia_gemini(storia)
 
     # Finestra contestuale intelligente per mantenere le chiamate ultra-rapide (1-3s) ed evitare timeout su storie lunghe:
-    if len(contents_invio) > 14:
+    inizio = inizio_finestra_gemini(contents_invio)
+    if inizio:
         primo = contents_invio[0]
-        idx_start = -12
-        while abs(idx_start) <= len(contents_invio) and contents_invio[idx_start]["role"] != "user":
-            idx_start += 1
-        recenti = contents_invio[idx_start:]
+        recenti = contents_invio[inizio:]
         ponte_dm = {
             "role": "model",
             "parts": [{"text": "[Dungeon Master: Ricevuto lo scenario iniziale. Il gruppo ha proseguito l'esplorazione fino a questo punto. Situazione, eroi ed equipaggiamento sono sincronizzati nel prompt di sistema.]"}]
@@ -2158,8 +2166,8 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
 
     config = types.GenerateContentConfig(
         system_instruction=system_prompt,
-        max_output_tokens=8192,
-        temperature=0.85,
+        max_output_tokens=max_output_tokens,
+        temperature=temperature,
     )
 
     ultimo_errore = "Nessun modello disponibile."

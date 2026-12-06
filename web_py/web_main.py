@@ -308,6 +308,7 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
                 "iniziale; rispetta la dotazione già presente e gli asset scelti.\n"
             )
 
+    web_actions.aggiorna_riassunto_automatico(adventure, key)
     response = game.chiama_gemini(
         adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party)
         + inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
