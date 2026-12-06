@@ -79,6 +79,27 @@ script = """
 	check(!doc.body.classList.contains('inventory-open') &&
 	  doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'Slancio risolto e narrato');
   }
+  async function checkRecap(doc, adventureId, otherAdventureId) {
+	const page = doc.defaultView;
+	const recap = 'Mara ha visto i predoni partire.';
+	doc.getElementById('commandsBtn').click();
+	const shortcut = [...doc.querySelectorAll('.command-shortcut')].find(button => button.textContent.includes('/riassunto'));
+	check(shortcut, 'comando riassunto nel menu');
+	shortcut.click();
+	const action = doc.getElementById('action');
+	action.value += recap;
+	page.selectAdventure(otherAdventureId);
+	check(action.value === '', 'la bozza non passa nell’altra avventura');
+	page.selectAdventure(adventureId);
+	check(action.value === '/riassunto ' + recap, 'bozza ripristinata nella sua avventura');
+	await page.sendAction();
+	check(doc.getElementById('inventoryContent').textContent.includes('Riassunto salvato'), 'conferma del salvataggio');
+	action.value = '/riassunto';
+	await page.sendAction();
+	check(doc.getElementById('inventoryContent').textContent === recap, 'riassunto salvato recuperabile');
+	page.selectAdventure(otherAdventureId);
+	check(!doc.body.classList.contains('inventory-open'), 'riassunto chiuso al cambio di avventura');
+  }
   try {
 	await new Promise(resolve => setTimeout(resolve, 300));
 	const donationBox = document.getElementById('loginSponsorship');
@@ -168,9 +189,11 @@ script = """
 	  check(doc.body.classList.contains('sidebar-open'), 'menu non aperto a 320px');
 	  doc.getElementById('sidebarBackdrop').click();
 	  await checkMomentum(doc, 'momentum-mobile');
+	  await checkRecap(doc, 'momentum-mobile', 'momentum-wide');
 	  frame.remove();
 	}
 	await checkMomentum(document, 'momentum-wide');
+	await checkRecap(document, 'momentum-wide', 'momentum-mobile');
 	document.body.dataset.testResult = 'PASS';
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;

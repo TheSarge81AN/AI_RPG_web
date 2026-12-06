@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Optional
 
 import db_backend
+from rpg_core import prompt_contesto_narrativo
 from BECMI import motore_regole
 from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
@@ -679,11 +680,14 @@ class DnDDatabase:
             return None, revisione, messaggi
         return righe[-1]["id"], righe[-1]["revisione_cronaca"], messaggi
 
-    def carica_tutte_avventure(self, *, storie_visibili=None, note_visibili=None) -> dict:
+    def carica_tutte_avventure(self, *, storie_visibili=None, note_visibili=None, avventura_id=None) -> dict:
         """Nel polling legge i cursori insieme ai metadati e lascia il testo dei moduli al motore."""
         avventure = {}
         if storie_visibili is None:
-            rows = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC").fetchall()
+            if avventura_id is None:
+                rows = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC").fetchall()
+            else:
+                rows = self.conn.execute("SELECT * FROM avventure WHERE id = ?", (avventura_id,)).fetchall()
         else:
             ids = tuple(sorted(storie_visibili))
             marks = ", ".join("?" for _ in ids) if ids else "NULL"
@@ -1816,6 +1820,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
             (avventura.get("stato_dungeon") or {}).get("regole_aggiuntive", []) if avventura else []
         )
         + regole_sessione.istruzioni_pf_autorevoli(avventura, eroi_party)
+        + prompt_contesto_narrativo(avventura)
     )
 
 

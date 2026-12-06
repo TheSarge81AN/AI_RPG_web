@@ -69,7 +69,9 @@ class DatabaseConnection:
 			self._connect_remote()
 			self._integrity_error = psycopg.IntegrityError
 		else:
-			self._raw = sqlite3.connect(location, timeout=timeout, check_same_thread=check_same_thread)
+			# Python può restituire righe incoerenti quando più thread usano lo stesso statement in cache.
+			options = {} if check_same_thread else {"cached_statements": 0}
+			self._raw = sqlite3.connect(location, timeout=timeout, check_same_thread=check_same_thread, **options)
 			self._raw.row_factory = sqlite3.Row
 			self._raw.execute("PRAGMA foreign_keys = ON")
 			self._integrity_error = sqlite3.IntegrityError

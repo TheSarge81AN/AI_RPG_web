@@ -162,8 +162,10 @@ def adventure_lock_for(adventure_id):
 
 
 
-def safe_adventures(*, storie_visibili=None, note_visibili=None):
-    adventures = DB.carica_tutte_avventure(storie_visibili=storie_visibili, note_visibili=note_visibili)
+def safe_adventures(*, storie_visibili=None, note_visibili=None, avventura_id=None):
+    adventures = DB.carica_tutte_avventure(
+        storie_visibili=storie_visibili, note_visibili=note_visibili, avventura_id=avventura_id,
+    )
     for adventure in adventures.values():
         if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
             continue

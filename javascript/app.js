@@ -1,6 +1,8 @@
 let state = null;
 let activeId = null;
 const selectedActors = new Map();
+const actionDrafts = new Map();
+let composerAdventureId = null;
 let autoSelectAdventure = true;
 let engineMode = 'dnd';
 try {
@@ -77,6 +79,7 @@ function setDatabaseActivity(active) {
 const COMMON_COMMANDS = [
   {label:'/dm [messaggio]', value:'/dm ', description:'Invia una domanda o correzione direttamente al DM, anche su più righe, senza consumare un turno.'},
   {label:'/info [messaggio]', value:'/info ', description:'Alias di /dm.'},
+  {label:'/riassunto [testo]', value:'/riassunto ', description:'Mostra il riepilogo di questa avventura. Il proprietario può salvare un nuovo testo per il DM.'},
 ];
 const BECMI_COMMANDS = [
   ...COMMON_COMMANDS,
@@ -308,6 +311,9 @@ function showLogin(message = '') {
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
   selectedActors.clear();
+  actionDrafts.clear();
+  composerAdventureId = null;
+  document.getElementById('action').value = '';
   autoSelectAdventure = true;
   state = null;
   stateNeedsRefresh = false;
@@ -1276,6 +1282,15 @@ function renderActionActor(adventure) {
 
 function renderActive(allowAutoScroll = true) {
   const adv = state?.adventures.find(a => a.id === activeId && a.joined);
+  const nextComposerId = adv?.id ?? null;
+  if (composerAdventureId !== nextComposerId) {
+    const input = document.getElementById('action');
+    if (composerAdventureId) actionDrafts.set(composerAdventureId, input.value);
+    input.value = actionDrafts.get(nextComposerId) || '';
+    composerAdventureId = nextComposerId;
+    document.getElementById('output').textContent = '';
+    if (activeDrawerCommand === '/riassunto') closeInventory();
+  }
   renderActionActor(adv);
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
@@ -2090,6 +2105,7 @@ function showProgressTracks(tracks, actor, adventureId, title) {
 
 async function sendAction(suggestion) {
   if (!activeId) { alert('Seleziona un\'avventura.'); return; }
+  const adventureId = activeId;
   const actionInput = document.getElementById('action');
   const proposed = suggestion?.action;
   const action = proposed || actionInput.value.trim();
@@ -2102,13 +2118,14 @@ async function sendAction(suggestion) {
   try {
     if (isExportCommand(action)) {
       const filename = await downloadExport(action);
+      if (activeId !== adventureId) return;
       actionInput.value = '';
       document.getElementById('output').textContent = '';
       openDrawer('Esportazione', `Download avviato: ${filename}`);
       return;
     }
     const payload = {
-      adventure_id:activeId, action, actor:suggestion?.actor || actionActor.value,
+      adventure_id:adventureId, action, actor:suggestion?.actor || actionActor.value,
       group:!actionActor.disabled && actionActor.value === '',
       suggestion_id:proposed ? suggestion.id : undefined,
       reject_suggestion:suggestion?.reject || undefined
@@ -2116,14 +2133,25 @@ async function sendAction(suggestion) {
     let result = await api('/api/action', payload);
     let values = [];
     while (result.roll_required) {
+      if (activeId !== payload.adventure_id) return;
       document.getElementById('output').textContent = '';
       const rolled = await requestManualDice(result.roll_required);
-      if (!rolled) return;
+      if (!rolled || activeId !== payload.adventure_id) return;
       values = values.concat(rolled);
       document.getElementById('output').textContent = 'Il Dungeon Master sta valutando...';
       result = await api('/api/action', {...payload, manual_roll:{id:result.roll_required.id, values}});
     }
-    if (!proposed) actionInput.value = '';
+    if (!proposed) {
+      if (composerAdventureId === payload.adventure_id && actionInput.value.trim() === action) {
+        actionInput.value = '';
+      } else if (actionDrafts.get(payload.adventure_id)?.trim() === action) {
+        actionDrafts.delete(payload.adventure_id);
+      }
+    }
+    if (activeId !== payload.adventure_id) {
+      await refresh();
+      return;
+    }
     const output = document.getElementById('output');
     output.textContent = '';
     if (result.progress_marked || result.suggestion_rejected) {
@@ -2146,21 +2174,23 @@ async function sendAction(suggestion) {
       return;
     }
     await refresh();
+    if (activeId !== payload.adventure_id) return;
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
     if (result.progress_tracks && activeId === payload.adventure_id) {
       showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
     } else if (sheet) {
       showIronswornSheet(sheet);
     } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
-      const command = action.trim().split(/\s+/, 1)[0];
-      openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.');
+      const command = action.split(/\s+/, 1)[0].toLowerCase();
+      openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,
+        command === '/riassunto' ? command : null);
     } else if (action.startsWith('/slancio ') && !result.momentum_choice) {
       closeInventory();
     } else if (typeof result.rule_result === 'string') {
       openDrawer('Esito deterministico /regola', result.rule_result);
     }
   } catch(e) {
-    document.getElementById('output').textContent = e.message;
+    if (activeId === adventureId) document.getElementById('output').textContent = e.message;
   } finally {
     send.disabled = false;
   }

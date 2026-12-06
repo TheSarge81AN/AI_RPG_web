@@ -9,6 +9,7 @@ from typing import Optional
 from IRONSWORN import ironsworn_bestiario as bestiario
 from IRONSWORN import ironsworn_oracoli as oracoli
 from IRONSWORN import ironsworn_sessione as sessione
+from rpg_core import prompt_contesto_narrativo
 
 CHIAVE_STATO = "ironsworn"
 COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "voto", "completa")
@@ -96,7 +97,7 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
         )
         if testo:
             prompt += f"<riferimento_modulo_riservato>\n{testo}\n</riferimento_modulo_riservato>\n"
-    return prompt
+    return prompt + prompt_contesto_narrativo(adventure)
 
 
 def prompt_iniziale(personaggi: list[dict], titolo: Optional[str] = None) -> str:

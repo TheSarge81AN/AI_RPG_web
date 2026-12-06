@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import zipfile
+from rpg_core import CONFERMA_RIASSUNTO
 from web_py import web_suggestions
 
 def configure(**dependencies):
@@ -215,7 +216,10 @@ def execute_slash(adventure, party, action, actor_name=None):
         if lower in ("/help pdf", "/comandi pdf"):
             text, _ = capture_console(lambda: game.aggiorna_manuale_comandi_pdf(forza=True, silenzioso=False))
         else:
-            text = game.HELP_TESTO + (
+            text = game.HELP_TESTO.replace(
+                "Comprime la memoria per mantenere veloce l'IA nelle partite lunghe.",
+                "Mostra il riassunto narrativo. Il proprietario può salvarlo con /riassunto <testo>.",
+            ) + (
                 "\n\nComandi web per il DM:\n"
                 "  /dm <messaggio>   Domanda o correzione fuori gioco, anche su più righe.\n"
                 "  /info <messaggio> Alias di /dm.\n"
@@ -562,7 +566,7 @@ def perform_action(
 ):
     with adventure_lock_for(adventure_id):
         with LOCK:
-            adventure = safe_adventures().get(adventure_id)
+            adventure = safe_adventures(avventura_id=adventure_id).get(adventure_id)
             if not adventure:
                 return 404, {"error": "Avventura non trovata."}
             is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
@@ -576,6 +580,25 @@ def perform_action(
                 return 409, {"error": "La scena è cambiata. Scegli come procedere dalla narrazione aggiornata."}
             if reject_suggestion and not suggestion.get("requires_confirmation"):
                 return 400, {"error": "Puoi rifiutare solo una proposta di modifica della traccia."}
+        recap_command = re.match(r"^/riassunto(?=\s|$)", action, re.IGNORECASE)
+        if recap_command:
+            if manual_roll is not None or suggestion_id is not None:
+                return 400, {"error": "Invia /riassunto come comando separato."}
+            recap = action[recap_command.end():].strip()
+            state = adventure.setdefault("stato_dungeon", {})
+            if not recap:
+                output = state.get("riassunto_narrativo") or (
+                    "Nessun riassunto salvato. Il proprietario può usare /riassunto seguito dal testo."
+                )
+                return 200, {"ok": True, "slash": True, "output": output}
+            if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+                return 403, {"error": "Solo il proprietario dell’avventura può salvare il riassunto."}
+            if recap != state.get("riassunto_narrativo"):
+                state["riassunto_narrativo"] = recap
+                with LOCK, DB.conn:
+                    DB.salva_metadati_avventura(adventure, commit=False)
+                    DB.aggiungi_messaggio(adventure_id, "model", CONFERMA_RIASSUNTO, commit=False)
+            return 200, {"ok": True, "slash": True, "output": "Riassunto salvato. Il DM lo userà dalla prossima risposta."}
         if is_ironsworn:
             return perform_ironsworn_action(
                 adventure, action, user, actor, group, manual_roll, suggestion_id,

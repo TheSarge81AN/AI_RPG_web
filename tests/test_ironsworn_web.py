@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import web_py.web_main as web
 from IRONSWORN import ironsworn_personaggio as pgmod
+from rpg_core import CONFERMA_RIASSUNTO
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
@@ -337,6 +338,44 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		status, data = manual('/danno 4 tabella', roll, [1, 10, 10, 55])
 		assert status == 200 and 'd100 = 55' in data['output'], data
 		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 0
+
+		def send(adventure_id, command, cookie=a):
+			return request('/api/action', cookie, {'adventure_id': adventure_id, 'action': command})[:2]
+
+		calls = len(prompts)
+		assert 'Nessun riassunto' in send(adv, '/riassunto')[1]['output']
+		assert send(manual_id, '/riassunto', b)[0] == 403
+		assert send(adv, '/riassunto La pista è falsa.', b)[0] == 403
+		previous = 'La chiave era nel pozzo.'
+		corrected = 'La chiave è nel faro.\nMara ha visto i predoni partire.'
+		other = 'Il sigillo riporta il simbolo della quercia.'
+		memento_becmi = 'La sentinella custodisce la porta di bronzo.'
+		before = web.safe_adventures()[adv]
+		assert send(adv, '/riassunto ' + previous)[0] == 200
+		assert send(adv, '/RIASSUNTO\n' + corrected)[0] == 200
+		assert send(adv, '/riassunto ' + corrected)[0] == 200
+		assert send(adv, '/riassunto', b)[1]['output'] == corrected
+		assert 'Nessun riassunto' in send(manual_id, '/riassunto')[1]['output']
+		assert send(manual_id, '/riassunto ' + other)[0] == 200
+		assert send(created_adventure['id'], '/riassunto ' + memento_becmi)[0] == 200
+		assert len(prompts) == calls
+		after = web.safe_adventures()[adv]
+		assert after['stato_dungeon']['ironsworn'] == before['stato_dungeon']['ironsworn']
+		assert after['storia'][:len(before['storia'])] == before['storia']
+		assert [m['parts'][0]['text'] for m in after['storia'][len(before['storia']):]] == [CONFERMA_RIASSUNTO] * 2
+		with ThreadPoolExecutor(max_workers=2) as pool:
+			check_first = pool.submit(send, adv, '/dm Qual è la pista del faro?')
+			check_second = pool.submit(send, manual_id, '/dm Cosa dice il sigillo?')
+			first, second = check_first.result(), check_second.result()
+			for status, data in (first, second):
+				assert status == 200, (status, data)
+		first_prompt = next(prompt for action, prompt in prompts[calls:] if 'pista del faro' in action)
+		second_prompt = next(prompt for action, prompt in prompts[calls:] if 'dice il sigillo' in action)
+		assert json.dumps(corrected, ensure_ascii=False) in first_prompt
+		assert previous not in first_prompt and other not in first_prompt
+		assert other in second_prompt and 'Mara ha visto' not in second_prompt
+		assert send(created_adventure['id'], '/dm Dove si trova la sentinella?')[0] == 200
+		assert memento_becmi in prompts[-1][1] and other not in prompts[-1][1]
 	finally:
 		server.shutdown()
 		thread.join()
