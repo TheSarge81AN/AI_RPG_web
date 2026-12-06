@@ -71,6 +71,17 @@ class IronswornDatabase:
             ).fetchall()
         return [json.loads(r["dati"]) for r in righe]
 
+    def schede_per_stato(self, proprietario_id, nomi):
+        chiavi = tuple(sorted({self._chiave(nome) for nome in nomi}))
+        marks = ", ".join("?" for _ in chiavi) if chiavi else "NULL"
+        rows = self.conn.execute(f"""
+            SELECT nome_chiave, proprietario_id, dati
+            FROM personaggi_ironsworn
+            WHERE proprietario_id = ? OR nome_chiave IN ({marks})
+            ORDER BY nome_chiave
+        """, (proprietario_id, *chiavi)).fetchall()
+        return {r["nome_chiave"]: (json.loads(r["dati"]), int(r["proprietario_id"])) for r in rows}
+
     def elimina(self, nome: str) -> None:
         with self.conn:
             self.conn.execute("DELETE FROM personaggi_ironsworn WHERE nome_chiave = ?", (self._chiave(nome),))

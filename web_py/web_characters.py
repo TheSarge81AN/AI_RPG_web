@@ -216,13 +216,19 @@ def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
 
 def adventure_view(
     adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati, *,
-    party_ironsworn=None,
+    party_ironsworn=None, proprietari_ironsworn=None,
 ):
     party = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
     storia = adventure.get("storia", [])
     is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
     if party_ironsworn is None:
         party_ironsworn = ironsworn_party(adventure, IRONSWORN_DB) if is_ironsworn else []
+    schede = []
+    for pg in party_ironsworn:
+        owner = (IRONSWORN_DB.proprietario(pg["nome"]) if proprietari_ironsworn is None
+                 else proprietari_ironsworn.get(pg["nome"]))
+        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati),
+                       "owned_by_current_user": owner == user["id"]})
     story = []
     for message in storia[-200:]:
         if not message.get("parts"):
@@ -252,10 +258,7 @@ def adventure_view(
                      else adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO)),
         "motore": adventure_engine(adventure),
         "motore_info": ironsworn_fork.INFO_MOTORI[adventure_engine(adventure)],
-        "schede_ironsworn": [
-            {**ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati), "owned_by_current_user": IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
-            for pg in party_ironsworn
-        ],
+        "schede_ironsworn": schede,
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": story,
     }

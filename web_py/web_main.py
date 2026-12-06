@@ -162,8 +162,8 @@ def adventure_lock_for(adventure_id):
 
 
 
-def safe_adventures(*, storie_visibili=None):
-    adventures = DB.carica_tutte_avventure(storie_visibili=storie_visibili)
+def safe_adventures(*, storie_visibili=None, note_visibili=None):
+    adventures = DB.carica_tutte_avventure(storie_visibili=storie_visibili, note_visibili=note_visibili)
     for adventure in adventures.values():
         if adventure_engine(adventure) != ironsworn_fork.MOTORE_DND:
             continue
@@ -238,10 +238,10 @@ def ironsworn_options():
 
 
 
-def adventure_view(adventure, user, *, party_ironsworn=None):
+def adventure_view(adventure, user, *, party_ironsworn=None, proprietari_ironsworn=None):
     return web_characters.adventure_view(
         adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati,
-        party_ironsworn=party_ironsworn,
+        party_ironsworn=party_ironsworn, proprietari_ironsworn=proprietari_ironsworn,
     )
 
 
@@ -672,35 +672,42 @@ def presence_snapshot():
 
 def build_api_state(user):
     online_adventures, online_counts, presence_revision = presence_snapshot()
+    rosters = AUTH_STORE.adventure_rosters(online_adventures, user["id"])
+    joined_ids = {aid for aid, roster in rosters.items() if roster["joined"]}
+    owned_name_keys = {name.casefold() for name in AUTH_STORE.character_names(user["id"])}
     with LOCK:
-        adventures = safe_adventures(storie_visibili=online_adventures)
-        characters = safe_characters()
-    owned_names = AUTH_STORE.character_names(user["id"])
-    owned_name_keys = {name.casefold() for name in owned_names}
-    visible_character_keys = set(owned_name_keys)
-    for adventure in adventures.values():
-        if (adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
-                and adventure["id"] in online_adventures and AUTH_STORE.is_member(user["id"], adventure["id"])):
-            visible_character_keys.update(
-                name.casefold() for name in (adventure.get("party") or [adventure.get("eroe", "")])
-            )
+        adventures = safe_adventures(storie_visibili=rosters, note_visibili=joined_ids)
+        visible_adventures = [a for a in adventures.values() if a["id"] in rosters]
+        visible_character_keys = owned_name_keys | {
+            name.casefold() for adventure in visible_adventures
+            if adventure["id"] in joined_ids and adventure_engine(adventure) == ironsworn_fork.MOTORE_DND
+            for name in adventure["party"]
+        }
+        characters = DB.carica_tutti_personaggi(nomi=visible_character_keys)
+        iron_sheets = IRONSWORN_DB.schede_per_stato(user["id"], [
+            name for adventure in visible_adventures
+            if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+            for name in adventure["party"]
+        ])
     visible_characters = [
         {**character, "owned_by_current_user": name.casefold() in owned_name_keys}
         for name, character in characters.items()
-        if name.casefold() in visible_character_keys
     ]
+    own_iron_sheets = [pg for pg, owner in iron_sheets.values() if owner == user["id"]]
+    iron_owners = {pg["nome"]: owner for pg, owner in iron_sheets.values()}
     key = api_key_active()
     adventure_data = []
     characters_by_name = {name.casefold(): pg for name, pg in characters.items()}
-    for adventure in adventures.values():
-        if adventure["id"] not in online_adventures:
-            continue
+    for adventure in visible_adventures:
         is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
-        party_ironsworn = ironsworn_party(adventure) if is_ironsworn else []
-        view = adventure_view(adventure, user, party_ironsworn=party_ironsworn)
-        view["joined"] = AUTH_STORE.is_member(user["id"], adventure["id"])
-        view["can_delete"] = AUTH_STORE.is_adventure_owner(user["id"], adventure["id"])
-        view["members"] = AUTH_STORE.member_names(adventure["id"])
+        party_ironsworn = [
+            iron_sheets[lookup][0] for name in adventure["party"]
+            if (lookup := name.strip().casefold()) in iron_sheets
+        ] if is_ironsworn else []
+        view = adventure_view(
+            adventure, user, party_ironsworn=party_ironsworn, proprietari_ironsworn=iron_owners,
+        )
+        view.update(rosters[adventure["id"]])
         view["online_member_count"] = online_counts.get(adventure["id"], 0)
         revision_data = [adventure["revisione_cronaca"], {k: v for k, v in view.items() if k != "storia"}]
         if view["joined"]:
@@ -742,13 +749,13 @@ def build_api_state(user):
         "cemetery": cemetery,
         "ironsworn_cemetery": [
             ironsworn_character_view(pg)
-            for pg in IRONSWORN_DB.elenca(user["id"])
+            for pg in own_iron_sheets
             if pg.get("morto")
         ],
         "ironsworn": {
             "characters": [
                 {**ironsworn_character_view(pg), "inventario": pg.get("inventario", [])}
-                for pg in IRONSWORN_DB.elenca(user["id"])
+                for pg in own_iron_sheets
                 if not pg.get("morto")
             ],
             "options": ironsworn_options(),

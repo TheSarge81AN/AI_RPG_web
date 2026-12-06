@@ -89,9 +89,16 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			status, unchanged, _ = request(poll_url, player_cookie)
 		finally:
 			web.DB.conn._raw.set_trace_callback(None)
-		assert any("SELECT id FROM messaggi_storia WHERE avventura_id = 'online-test' ORDER BY id DESC LIMIT 1"
+		assert any("SELECT id FROM messaggi_storia WHERE avventura_id = a.id ORDER BY id DESC LIMIT 1"
 				   in sql for sql in statements), statements
 		assert not any('SELECT m.id, m.ruolo, m.testo' in sql for sql in statements), statements
+		assert sum('AS ultimo_id' in sql for sql in statements) == 1, statements
+		assert not any('modulo_testo' in sql or 'SELECT * FROM avventure' in sql for sql in statements), statements
+		assert sum('FROM inventario' in sql for sql in statements) == 1, statements
+		assert sum('FROM incantesimi_appresi' in sql for sql in statements) == 1, statements
+		assert sum('FROM personaggi_ironsworn' in sql for sql in statements) == 1, statements
+		assert sum('FROM diario_note' in sql for sql in statements) == 1, statements
+
 		assert status == 200 and unchanged == {'unchanged': True}, unchanged
 		status, _, _ = request(poll_url)
 		assert status == 401, status

@@ -485,28 +485,52 @@ class DnDDatabase:
             self.conn.execute("DELETE FROM inventario WHERE personaggio_id = (SELECT id FROM personaggi WHERE nome = ?)", (nome,))
             self.conn.execute("DELETE FROM personaggi WHERE nome = ?", (nome,))
 
-    def carica_tutti_personaggi(self) -> dict:
-        personaggi = {}
-        cur = self.conn.execute("SELECT * FROM personaggi ORDER BY id ASC")
-        for r in cur.fetchall():
+    def carica_tutti_personaggi(self, *, nomi=None) -> dict:
+        if nomi is None:
+            personaggi = self.conn.execute("SELECT * FROM personaggi ORDER BY id ASC").fetchall()
+        else:
+            if not nomi:
+                return {}
+            # Il confronto Python conserva il casefold Unicode anche su SQLite.
+            ids = tuple(row["id"] for row in self.conn.execute("SELECT id, nome FROM personaggi").fetchall()
+                        if row["nome"].casefold() in nomi)
+            if not ids:
+                return {}
+            marks = ", ".join("?" for _ in ids)
+            personaggi = self.conn.execute(
+                f"SELECT * FROM personaggi WHERE id IN ({marks}) ORDER BY id ASC", ids,
+            ).fetchall()
+        if not personaggi:
+            return {}
+        ids = tuple(row["id"] for row in personaggi)
+        marks = ", ".join("?" for _ in ids)
+        inventari, incantesimi = {}, {}
+        for row in self.conn.execute(
+            f"SELECT personaggio_id, oggetto FROM inventario WHERE personaggio_id IN ({marks}) ORDER BY id ASC", ids,
+        ).fetchall():
+            inventari.setdefault(row["personaggio_id"], []).append(row["oggetto"])
+        for row in self.conn.execute(
+            f"SELECT personaggio_id, nome FROM incantesimi_appresi WHERE personaggio_id IN ({marks}) ORDER BY nome", ids,
+        ).fetchall():
+            incantesimi.setdefault(row["personaggio_id"], []).append(row["nome"])
+
+        result = {}
+        for r in personaggi:
             pg = dict(r)
             pg["immortale"] = bool(pg["immortale"])
             pg["deceduto"] = bool(pg.get("deceduto", False))
             pg["avventura_morte"] = pg.get("avventura_morte", "")
-            inv_cur = self.conn.execute("SELECT oggetto FROM inventario WHERE personaggio_id = ? ORDER BY id ASC", (pg["id"],))
-            pg["equip"] = [ir["oggetto"] for ir in inv_cur.fetchall()]
+            pg["equip"] = inventari.get(pg["id"], [])
             try:
                 inc_data = json.loads(pg.get("incantesimi_json") or "{}")
             except Exception:
                 inc_data = {}
             pg["incantesimi_memorizzati"] = inc_data.get("memorizzati", [])
             pg["slot_usati"] = inc_data.get("usati", {})
-            pg["incantesimi_appresi"] = [item["nome"] for item in self.conn.execute(
-                "SELECT nome FROM incantesimi_appresi WHERE personaggio_id = ? ORDER BY nome", (pg["id"],)
-            ).fetchall()]
+            pg["incantesimi_appresi"] = incantesimi.get(pg["id"], [])
             sincronizza_statistiche_becmi(pg)
-            personaggi[pg["nome"]] = pg
-        return personaggi
+            result[pg["nome"]] = pg
+        return result
 
     def salva_metadati_avventura(self, adv: dict, *, commit=True):
         party_list = adv.get("party") or [adv.get("eroe", "Valen di Corvobianco")]
@@ -606,8 +630,8 @@ class DnDDatabase:
         with self.conn:
             self.conn.execute("DELETE FROM avventure WHERE id = ?", (avventura_id,))
 
-    def _carica_storia(self, avventura_id, *, polling=False):
-        if not polling:
+    def _carica_storia(self, avventura_id, stato=None):
+        if stato is None:
             righe = self.conn.execute(
                 "SELECT ruolo, testo FROM messaggi_storia WHERE avventura_id = ? ORDER BY id ASC",
                 (avventura_id,),
@@ -615,14 +639,9 @@ class DnDDatabase:
             return None, [{"role": r["ruolo"], "parts": [{"text": r["testo"]}]}
                           for r in righe if r["testo"].strip()]
 
-        stato = self.conn.execute("""
-            SELECT revisione_cronaca, (
-                SELECT id FROM messaggi_storia WHERE avventura_id = ? ORDER BY id DESC LIMIT 1
-            ) AS ultimo_id FROM avventure WHERE id = ?
-        """, (avventura_id, avventura_id)).fetchone()
-        if stato is None or stato["ultimo_id"] is None:
+        if stato["ultimo_id"] is None:
             self._storie_polling.pop(avventura_id, None)
-            return stato["revisione_cronaca"] if stato else None, []
+            return stato["revisione_cronaca"], []
 
         ultimo_id, revisione = stato["ultimo_id"], stato["revisione_cronaca"]
         cached = self._storie_polling.get(avventura_id)
@@ -660,16 +679,43 @@ class DnDDatabase:
             return None, revisione, messaggi
         return righe[-1]["id"], righe[-1]["revisione_cronaca"], messaggi
 
-    def carica_tutte_avventure(self, *, storie_visibili=None) -> dict:
-        """Carica lo stato; con un insieme di ID visibili riusa le cronache nel polling web."""
+    def carica_tutte_avventure(self, *, storie_visibili=None, note_visibili=None) -> dict:
+        """Nel polling legge i cursori insieme ai metadati e lascia il testo dei moduli al motore."""
         avventure = {}
-        cur = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC")
-        for r in cur.fetchall():
+        if storie_visibili is None:
+            rows = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC").fetchall()
+        else:
+            ids = tuple(sorted(storie_visibili))
+            marks = ", ".join("?" for _ in ids) if ids else "NULL"
+            rows = self.conn.execute(f"""
+                SELECT a.id, a.titolo, a.eroe_nome, a.party_json, a.data_aggiornamento,
+                       a.modulo_pdf, a.stato_dungeon_json, a.revisione_cronaca,
+                       CASE WHEN a.id IN ({marks}) THEN (
+                           SELECT id FROM messaggi_storia WHERE avventura_id = a.id ORDER BY id DESC LIMIT 1
+                       ) END AS ultimo_id
+                FROM avventure a ORDER BY a.id ASC
+            """, ids).fetchall()
+
+        note_per_avventura = {}
+        if note_visibili:
+            ids = tuple(sorted(note_visibili))
+            marks = ", ".join("?" for _ in ids)
+            for nota in self.conn.execute(f"""
+                SELECT avventura_id, testo, timestamp FROM diario_note
+                WHERE avventura_id IN ({marks}) ORDER BY id ASC
+            """, ids).fetchall():
+                note_per_avventura.setdefault(nota["avventura_id"], []).append(
+                    f"- [{nota['timestamp']}] {nota['testo']}\n"
+                )
+
+        for r in rows:
             adv_id = r["id"]
-            revisione_cronaca, storia = (
-                self._carica_storia(adv_id, polling=storie_visibili is not None)
-                if storie_visibili is None or adv_id in storie_visibili else (None, [])
-            )
+            if storie_visibili is None:
+                revisione_cronaca, storia = self._carica_storia(adv_id)
+            elif adv_id in storie_visibili:
+                revisione_cronaca, storia = self._carica_storia(adv_id, r)
+            else:
+                revisione_cronaca, storia = None, []
 
             try:
                 party = json.loads(r["party_json"] or "[]")
@@ -690,9 +736,10 @@ class DnDDatabase:
                 "party": party,
                 "data": r["data_aggiornamento"],
                 "storia": storia,
-                "note": self.get_note_formattate(adv_id),
+                "note": (self.get_note_formattate(adv_id) if note_visibili is None
+                         else "".join(note_per_avventura.get(adv_id, []))),
                 "modulo_pdf": r["modulo_pdf"] or "",
-                "modulo_testo": r["modulo_testo"] or "",
+                "modulo_testo": (r["modulo_testo"] or "") if storie_visibili is None else "",
                 "stato_dungeon": st_dungeon,
                 "torcia_turni_rimasti": st_dungeon.get("torcia_turni", 6),
                 "torcia_attiva": st_dungeon.get("torcia_attiva", True)

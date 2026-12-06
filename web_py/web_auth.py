@@ -478,6 +478,31 @@ class WebAuthStore:
 			).fetchone()
 		return row["character_name"] if row else None
 
+	def adventure_rosters(self, adventure_ids, user_id):
+		if not adventure_ids:
+			return {}
+		ids = tuple(sorted(adventure_ids))
+		marks = ", ".join("?" for _ in ids)
+		with self._connect() as conn:
+			rows = conn.execute(f"""
+				SELECT o.adventure_id, o.user_id AS owner_id, m.user_id AS member_id, u.username
+				FROM web_adventure_owners o
+				LEFT JOIN web_adventure_members m ON m.adventure_id = o.adventure_id
+				LEFT JOIN web_users u ON u.id = m.user_id
+				WHERE o.adventure_id IN ({marks})
+				ORDER BY o.adventure_id, LOWER(u.username)
+			""", ids).fetchall()
+		rosters = {}
+		for row in rows:
+			view = rosters.setdefault(row["adventure_id"], {
+				"joined": False, "can_delete": row["owner_id"] == user_id, "members": [],
+			})
+			if row["member_id"] == user_id:
+				view["joined"] = True
+			if row["username"] is not None:
+				view["members"].append(row["username"])
+		return rosters
+
 	def member_names(self, adventure_id):
 		with self._connect() as conn:
 			rows = conn.execute("""
