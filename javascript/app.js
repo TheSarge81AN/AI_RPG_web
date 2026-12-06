@@ -2134,9 +2134,8 @@ async function sendAction(suggestion) {
       }
       return;
     }
-    await refresh();
-    const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
-    if (result.momentum_choice && activeId === payload.adventure_id) {
+    if (result.momentum_choice) {
+      if (activeId !== payload.adventure_id) return;
       const content = document.createDocumentFragment();
       const summary = document.createElement('p');
       summary.textContent = result.output;
@@ -2144,7 +2143,11 @@ async function sendAction(suggestion) {
       appendIronswornAction(content, 'Brucia Slancio', `/slancio brucia ${result.momentum_choice}`, result.track_actor, payload.adventure_id);
       appendIronswornAction(content, 'Mantieni il risultato', `/slancio mantieni ${result.momentum_choice}`, result.track_actor, payload.adventure_id);
       openDrawer('Scelta dello Slancio', content);
-    } else if (result.progress_tracks && activeId === payload.adventure_id) {
+      return;
+    }
+    await refresh();
+    const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
+    if (result.progress_tracks && activeId === payload.adventure_id) {
       showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
     } else if (sheet) {
       showIronswornSheet(sheet);

@@ -16,10 +16,69 @@ import tempfile
 import threading
 import web_py.web_main as web
 
+from IRONSWORN import ironsworn_personaggio as pgmod
+
+owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
+for suffix in ('wide', 'mobile'):
+    name = 'Aela ' + suffix
+    hero = pgmod.crea_personaggio(name, {'edge':3, 'heart':2, 'iron':2, 'shadow':1, 'wits':1},
+                                  ['path/alchemist', 'combat_talent/archer', 'companion/hound'])
+    hero['slancio'] = 9
+    web.IRONSWORN_DB.crea(hero, owner['id'])
+    adventure_id = 'momentum-' + suffix
+    web.DB.salva_metadati_avventura({
+        'id': adventure_id, 'titolo': 'Prova Slancio ' + suffix, 'eroe': name, 'party': [name],
+        'storia': [], 'stato_dungeon': {'motore': 'ironsworn', 'modalita_tiri_ironsworn': 'interattiva'},
+    })
+    web.AUTH_STORE.add_adventure_owner(owner['id'], adventure_id)
+    web.AUTH_STORE.add_member(owner['id'], adventure_id)
+web.game.chiama_gemini = lambda *args, **kwargs: 'Esito definitivo narrato.'
+
 script = """
 (async () => {
   if (window !== window.top) return;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
+  async function checkMomentum(doc, adventureId) {
+	const page = doc.defaultView;
+	doc.querySelector('input[name="engineMode"][value="ironsworn"]').click();
+	doc.querySelector('.adv[data-id="' + adventureId + '"]').click();
+	const action = doc.getElementById('action');
+	action.focus();
+	action.value = '/mossa clash iron';
+	const submitted = page.sendAction();
+	const dice = doc.getElementById('manualDiceDialog');
+	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
+	  await new Promise(resolve => setTimeout(resolve, 20));
+	}
+	check(dice.open, 'finestra dadi manuali: ' + doc.getElementById('output').textContent);
+	const fetchBeforeRoll = page.fetch;
+	page.fetch = (url, options) => url.startsWith('/api/state')
+	  ? Promise.reject(new TypeError('Connessione al polling non disponibile'))
+	  : fetchBeforeRoll(url, options);
+	try {
+	  [...dice.querySelectorAll('input')].forEach((input, i) => { input.value = [1, 5, 8][i]; });
+	  dice.querySelector('button[type="submit"]').click();
+	  await submitted;
+	  check(doc.body.classList.contains('inventory-open') &&
+	    doc.getElementById('inventoryTitle').textContent === 'Scelta dello Slancio', 'drawer anche se il polling fallisce');
+	  check(!doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'conseguenze ancora in sospeso');
+	} finally {
+	  page.fetch = fetchBeforeRoll;
+	}
+	await new Promise(resolve => setTimeout(resolve, 260));
+	const panel = doc.getElementById('inventoryPanel');
+	const [burn, keep] = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
+	check(burn.textContent === 'Brucia Slancio' && keep.textContent === 'Mantieni il risultato', 'entrambe le opzioni disponibili');
+	for (const button of [burn, keep]) {
+	  const rect = button.getBoundingClientRect();
+	  check(rect.width > 0 && rect.left >= 0 && rect.right <= doc.documentElement.clientWidth &&
+	    rect.top >= panel.getBoundingClientRect().top && rect.bottom <= doc.documentElement.clientHeight + 1,
+	    'pulsante Slancio nel viewport: ' + button.textContent);
+	}
+	await burn.onclick();
+	check(!doc.body.classList.contains('inventory-open') &&
+	  doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'Slancio risolto e narrato');
+  }
   try {
 	await new Promise(resolve => setTimeout(resolve, 300));
 	const donationBox = document.getElementById('loginSponsorship');
@@ -107,8 +166,11 @@ script = """
 	  }
 	  doc.getElementById('sidebarToggle').click();
 	  check(doc.body.classList.contains('sidebar-open'), 'menu non aperto a 320px');
+	  doc.getElementById('sidebarBackdrop').click();
+	  await checkMomentum(doc, 'momentum-mobile');
 	  frame.remove();
 	}
+	await checkMomentum(document, 'momentum-wide');
 	document.body.dataset.testResult = 'PASS';
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;
@@ -147,7 +209,8 @@ class TestWebResponsive(unittest.TestCase):
 				env.pop('RENDER', None)
 				env.pop('RENDER_SERVICE_ID', None)
 				env.update(DND_DATA_DIR=directory, DB_LOCATION='local', WEB_USERNAME='owner',
-						   DnD_USER_PASSWORD='Owner-password-123', TEST_BROWSER=browser, TEST_WINDOW=size)
+						   DnD_USER_PASSWORD='Owner-password-123', GEMINI_API_KEY='fake-for-test',
+						   TEST_BROWSER=browser, TEST_WINDOW=size)
 				run = subprocess.run(
 					[sys.executable, "-B", "-c", SCENARIO],
 					cwd=Path(__file__).resolve().parents[1],
