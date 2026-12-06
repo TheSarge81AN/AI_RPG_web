@@ -38,6 +38,17 @@ class DadiTests(unittest.TestCase):
         self.assertEqual(esito.esito_se_bruci, dadi.COLPO_FORTE)
         self.assertEqual(esito.brucia(9).esito, dadi.COLPO_FORTE)
 
+    def test_slancio_in_parita_non_batte_i_dadi_sfida(self):
+        pg = eroe()
+        pg["slancio"] = 4
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        output = sessione.esegui_comando(stato, pg["nome"], "/mossa gather_information wits", FakeRng(1, 4, 4))
+        self.assertIn("punteggio 2 vs 4 e 4: Fallimento", output)
+        self.assertIn("Slancio 4 non migliora questo tiro", output)
+        self.assertIsNone(sessione.tiro_in_attesa(stato, pg["nome"]))
+        self.assertEqual(pg["slancio"], 4)
+
 
 class PersonaggioTests(unittest.TestCase):
     def test_creazione_e_validazione(self):

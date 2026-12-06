@@ -85,7 +85,11 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
     prompt += (
         "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
-        "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo.\n"
+        "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
+        "Se ti chiedono dello Slancio, ricorda che un pareggio con un dado sfida non lo batte "
+        "e che si può bruciare lo Slancio solo se migliora l'esito. Solo il motore offre questa scelta "
+        "prima della narrazione. Non promettere di applicarlo retroattivamente a un tiro già narrato "
+        "e non dichiarare di aver modificato la scheda su richiesta fuori gioco.\n"
     )
     prompt += _blocco_bestiario(adventure)
     nome, testo = adventure.get("modulo_pdf", ""), adventure.get("modulo_testo", "")

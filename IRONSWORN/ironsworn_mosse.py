@@ -86,6 +86,13 @@ def risolvi_azione(
         esito = esito.brucia(pg["slancio"])
     if esito.slancio_bruciato:
         risultato.effetti.append(f"Slancio bruciato ({pgmod.brucia_slancio(pg)} → {pg['slancio']})")
+    elif esito.esito != dadi.COLPO_FORTE and not dadi.tiro_azione_da_valori(
+        esito.punteggio, esito.sfida, pg["slancio"],
+    ).bruciabile:
+        risultato.effetti.append(
+            f"Slancio {pg['slancio']} non migliora questo tiro. Il valore deve superare il punteggio "
+            "e battere almeno un dado sfida in più. La parità non batte il dado."
+        )
     risultato.bruciabile = esito.bruciabile
     risultato.esito = esito.per_registrazione()
     risultato.testo = dati.pulisci_testo(
