@@ -160,6 +160,14 @@ def adventure_lock_for(adventure_id):
         return ADVENTURE_LOCKS.setdefault(adventure_id, threading.Lock())
 
 
+def ironsworn_character_adventure_ids(name):
+    key = name.casefold()
+    return {
+        aid for aid, adventure in safe_adventures(storie_visibili=set(), note_visibili=set()).items()
+        if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+        and any(member.casefold() == key for member in adventure["party"])
+    }
+
 
 
 def safe_adventures(*, storie_visibili=None, note_visibili=None, avventura_id=None):

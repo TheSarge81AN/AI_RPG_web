@@ -711,16 +711,32 @@ async function deleteIronswornCharacter(name) {
   } catch(e) { alert(e.message); }
 }
 
+function ironswornAssetOptions(assets) {
+  const groups = {};
+  assets.forEach(asset => { (groups[asset.categoria] = groups[asset.categoria] || []).push(asset); });
+  return Object.entries(groups).map(([category, items]) =>
+    `<optgroup label="${escapeHtml(category)}">` + items.map(asset => {
+      const label = asset.descrizione ? `${asset.nome} — ${asset.descrizione}` : asset.nome;
+      return `<option value="${escapeHtml(asset.id)}">${escapeHtml(label)}</option>`;
+    }).join('') + '</optgroup>'
+  ).join('');
+}
+
+function ironswornAdvanceButton(name) {
+  return `<button class="level-up-button" type="button" data-character="${name}" title="Spendi XP" aria-label="Spendi XP per ${name}">&#8593;</button>`;
+}
+
 function renderIronsworn() {
   const data = state.ironsworn;
   const list = document.getElementById('ironswornCharacterList');
   list.innerHTML = data.characters.length ? data.characters.map(c =>
-    `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="ironsworn-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div>` +
+    `<div class="hero"><div class="party-hero-head"><span><strong>${escapeHtml(c.nome)}</strong>${c.avanzamento_disponibile ? ironswornAdvanceButton(escapeHtml(c.nome)) : ''}</span><button class="ironsworn-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div>` +
     `<div class="muted">${escapeHtml(c.origine)} · ${escapeHtml(c.asset.join(', '))}</div></div>`
   ).join('') : '<div class="muted">Nessun personaggio Ironsworn.</div>';
   list.querySelectorAll('.ironsworn-delete').forEach(button => {
     button.onclick = () => deleteIronswornCharacter(button.dataset.character);
   });
+  bindIronswornAdvancement(list);
   const options = data.options;
   const origin = document.getElementById('ironswornCharOrigin');
   if (!origin.options.length) {
@@ -737,14 +753,7 @@ function renderIronsworn() {
   }
   const assets = document.getElementById('ironswornAssets');
   if (!assets.children.length) {
-    const groups = {};
-    options.asset.forEach(a => { (groups[a.categoria] = groups[a.categoria] || []).push(a); });
-    const html = Object.entries(groups).map(([cat, items]) =>
-      `<optgroup label="${escapeHtml(cat)}">` + items.map(asset => {
-        const label = asset.descrizione ? `${asset.nome} — ${asset.descrizione}` : asset.nome;
-        return `<option value="${escapeHtml(asset.id)}">${escapeHtml(label)}</option>`;
-      }).join('') + '</optgroup>'
-    ).join('');
+    const html = ironswornAssetOptions(options.asset);
     const descriptions = new Map(options.asset.map(asset => [asset.id, asset.descrizione]));
     assets.innerHTML = Array.from({length: options.num_asset}, (_, index) =>
       `<select class="ironsworn-asset" aria-label="Asset iniziale ${index + 1}">${html}</select>` +
@@ -1384,9 +1393,12 @@ function renderActive(allowAutoScroll = true) {
       if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda Ironsworn non trovata.</span></div>`;
       const safeName = escapeHtml(c.nome);
       const actions = c.owned_by_current_user ? partyCharacterActions(safeName) : '';
-      return `<div class="hero${c.owned_by_current_user ? '' : ' other-player'}"><div class="party-hero-head"><strong>${safeName}</strong>${actions}</div><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
+      const levelButton = c.owned_by_current_user && c.avanzamento_disponibile
+        ? ironswornAdvanceButton(safeName) : '';
+      return `<div class="hero${c.owned_by_current_user ? '' : ' other-player'}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
     }).join(''));
     bindPartyCharacterActions(party);
+    bindIronswornAdvancement(party);
     return;
   }
   renderCharacterMarkup(party, adv.party.map(name => {
@@ -1606,6 +1618,106 @@ async function advanceCharacterLevel(button) {
     button.disabled = false;
   }
 }
+
+const advanceDialog = document.getElementById('ironswornAdvanceDialog');
+const advanceMessage = document.getElementById('ironswornAdvanceMessage');
+const advanceBalance = document.getElementById('ironswornAdvanceBalance');
+const upgradeFields = document.getElementById('ironswornUpgradeFields');
+const buyFields = document.getElementById('ironswornBuyFields');
+const upgradeAsset = document.getElementById('ironswornUpgradeAsset');
+const upgradeAbility = document.getElementById('ironswornUpgradeAbility');
+const buyAsset = document.getElementById('ironswornBuyAsset');
+const upgradeSubmit = document.getElementById('ironswornUpgradeSubmit');
+const buySubmit = document.getElementById('ironswornBuySubmit');
+const advanceClose = document.getElementById('ironswornAdvanceClose');
+let advancement = null;
+let advancementRequest = 0;
+let spendingXp = false;
+
+function updateAdvancementChoices() {
+  const asset = advancement.asset.find(item => item.id === upgradeAsset.value);
+  const ability = asset?.abilita[upgradeAbility.value];
+  document.getElementById('ironswornUpgradeDescription').textContent = ability?.testo || '';
+  document.getElementById('ironswornBuyDescription').textContent =
+    state.ironsworn.options.asset.find(item => item.id === buyAsset.value)?.descrizione || '';
+  upgradeSubmit.disabled = spendingXp || !ability || advancement.xp < advancement.costo_abilita;
+  buySubmit.disabled = spendingXp || !buyAsset.value || advancement.xp < advancement.costo_asset;
+}
+
+upgradeAsset.onchange = () => {
+  const asset = advancement.asset.find(item => item.id === upgradeAsset.value);
+  upgradeAbility.replaceChildren(new Option('Seleziona un’abilità', ''));
+  asset?.abilita.forEach((ability, index) => {
+    if (!ability.attiva) upgradeAbility.add(new Option(`Abilità ${index + 1}`, index));
+  });
+  upgradeAbility.disabled = !asset;
+  updateAdvancementChoices();
+};
+upgradeAbility.onchange = buyAsset.onchange = updateAdvancementChoices;
+
+function renderIronswornAdvancement(details) {
+  advancement = details;
+  advanceBalance.textContent = `${details.xp} XP disponibili`;
+  upgradeSubmit.textContent = `Sblocca abilità · ${details.costo_abilita} XP`;
+  buySubmit.textContent = `Acquista asset · ${details.costo_asset} XP`;
+  const upgradable = details.asset.filter(asset => asset.abilita.some(ability => !ability.attiva));
+  upgradeAsset.replaceChildren(new Option(upgradable.length ? 'Seleziona un asset' : 'Nessuna abilità da sbloccare', ''));
+  upgradable.forEach(asset => upgradeAsset.add(new Option(asset.nome, asset.id)));
+  const owned = new Set(details.asset.map(asset => asset.id));
+  buyAsset.innerHTML = '<option value="">Seleziona un asset</option>' +
+    ironswornAssetOptions(state.ironsworn.options.asset.filter(asset => !owned.has(asset.id)));
+  upgradeFields.hidden = buyFields.hidden = false;
+  upgradeAsset.onchange();
+}
+
+function bindIronswornAdvancement(root) {
+  root.querySelectorAll('.level-up-button').forEach(button => {
+    button.onclick = async () => {
+      const request = ++advancementRequest;
+      const name = button.dataset.character;
+      advanceDialog.querySelector('h2').textContent = `Avanzamento di ${name}`;
+      advanceBalance.textContent = 'Caricamento…';
+      advanceMessage.textContent = '';
+      upgradeFields.hidden = buyFields.hidden = true;
+      closeSidebar();
+      advanceDialog.showModal();
+      try {
+        const result = await api('/api/ironsworn/character/advance', {character:name, operation:'load'});
+        if (advanceDialog.open && request === advancementRequest) renderIronswornAdvancement(result.advancement);
+      } catch (error) {
+        if (advanceDialog.open && request === advancementRequest) advanceBalance.textContent = error.message;
+      }
+    };
+  });
+}
+
+advanceClose.onclick = () => advanceDialog.close();
+advanceDialog.addEventListener('cancel', event => { if (spendingXp) event.preventDefault(); });
+document.getElementById('ironswornAdvanceForm').onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.submitter;
+  if (!submit || submit.disabled || spendingXp) return;
+  const operation = submit.value;
+  const payload = {character:advancement.nome, operation, asset:buyAsset.value};
+  if (operation === 'upgrade') {
+    payload.asset = upgradeAsset.value;
+    payload.ability = Number(upgradeAbility.value);
+  }
+  spendingXp = advanceClose.disabled = true;
+  updateAdvancementChoices();
+  advanceMessage.textContent = '';
+  try {
+    const result = await api('/api/ironsworn/character/advance', payload);
+    renderIronswornAdvancement(result.advancement);
+    advanceMessage.textContent = operation === 'upgrade' ? 'Abilità sbloccata.' : 'Asset aggiunto.';
+    await refresh(true).catch(reportPollingError);
+  } catch (error) {
+    advanceMessage.textContent = error.message;
+  } finally {
+    spendingXp = advanceClose.disabled = false;
+    updateAdvancementChoices();
+  }
+};
 
 async function showCharacterDrawer(name, title, command, loading, emptyMessage) {
   openDrawer(title, loading, name, command);

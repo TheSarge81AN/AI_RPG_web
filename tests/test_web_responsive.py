@@ -24,6 +24,7 @@ for suffix in ('wide', 'mobile'):
     hero = pgmod.crea_personaggio(name, {'edge':3, 'heart':2, 'iron':2, 'shadow':1, 'wits':1},
                                   ['path/alchemist', 'combat_talent/archer', 'companion/hound'])
     hero['slancio'] = 9
+    hero['xp_guadagnata'] = 2
     web.IRONSWORN_DB.crea(hero, owner['id'])
     adventure_id = 'momentum-' + suffix
     web.DB.salva_metadati_avventura({
@@ -38,6 +39,34 @@ script = """
 (async () => {
   if (window !== window.top) return;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
+  async function checkAdvancement(doc, adventureId) {
+	const byId = id => doc.getElementById(id);
+	doc.defaultView.selectAdventure(adventureId);
+	const arrow = doc.querySelector('#party .level-up-button');
+	check(arrow, 'freccia per spendere gli XP accanto al nome');
+	await arrow.onclick();
+	const dialog = byId('ironswornAdvanceDialog');
+	check(dialog.open && byId('ironswornAdvanceBalance').textContent === '2 XP disponibili', 'saldo XP nel popup');
+	const bounds = dialog.getBoundingClientRect();
+	check(bounds.left >= 0 && bounds.right <= doc.documentElement.clientWidth, 'popup XP nel viewport');
+	const buy = byId('ironswornBuyAsset');
+	buy.value = 'path/animal_kin';
+	buy.onchange();
+	check(byId('ironswornBuySubmit').disabled, 'un nuovo asset costa 3 XP');
+	const asset = byId('ironswornUpgradeAsset');
+	asset.value = 'path/alchemist';
+	asset.onchange();
+	const ability = byId('ironswornUpgradeAbility');
+	ability.value = '1';
+	ability.onchange();
+	const button = byId('ironswornUpgradeSubmit');
+	check(!button.disabled && byId('ironswornUpgradeDescription').textContent, 'scelta dell’abilità da sbloccare');
+	await byId('ironswornAdvanceForm').onsubmit({preventDefault() {}, submitter:button});
+	check(byId('ironswornAdvanceBalance').textContent === '0 XP disponibili' &&
+	  byId('ironswornAdvanceMessage').textContent === 'Abilità sbloccata.', 'spesa confermata nel popup');
+	byId('ironswornAdvanceClose').click();
+	check(!doc.querySelector('#party .level-up-button'), 'freccia rimossa quando il saldo è esaurito');
+  }
   async function checkMomentum(doc, adventureId) {
 	const page = doc.defaultView;
 	doc.querySelector('input[name="engineMode"][value="ironsworn"]').click();
@@ -221,10 +250,12 @@ script = """
 	  doc.getElementById('sidebarBackdrop').click();
 	  await checkMomentum(doc, 'momentum-mobile');
 	  await checkRecap(doc, 'momentum-mobile', 'momentum-wide');
+	  await checkAdvancement(doc, 'momentum-mobile');
 	  frame.remove();
 	}
 	await checkMomentum(document, 'momentum-wide');
 	await checkRecap(document, 'momentum-wide', 'momentum-mobile');
+	await checkAdvancement(document, 'momentum-wide');
 	document.body.dataset.testResult = 'PASS';
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;

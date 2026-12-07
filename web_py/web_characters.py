@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from BECMI import regole_sessione
 from IRONSWORN import ironsworn_fork
-from IRONSWORN import ironsworn_avventura, ironsworn_dadi, ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_avventura, ironsworn_dadi, ironsworn_dati, ironsworn_personaggio as pgmod
 from IRONSWORN.ironsworn_asset_it import DESCRIZIONI_ASSET
 from web_py import web_suggestions
 
@@ -125,6 +125,7 @@ EDITABLE_CHARACTER_FIELDS = (
 
 
 def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
+    xp = ironsworn_personaggio.xp_disponibile(pg)
     return {
         "nome": pg["nome"],
         "origine": ironsworn_personaggio.ORIGINI.get(pg.get("origine"), pg.get("origine", "")),
@@ -133,7 +134,35 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
         "slancio": pg["slancio"],
         "morto": bool(pg.get("morto")),
         "asset": [ironsworn_dati.get_asset(a["id"])["name"] for a in pg["asset"]],
+        "avanzamento_disponibile": not pg.get("morto") and (
+            xp >= ironsworn_personaggio.XP_PER_ASSET_NUOVO or (
+                xp >= ironsworn_personaggio.XP_PER_ABILITA and any(
+                    not all(asset["abilita"]) for asset in pg["asset"]
+                )
+            )
+        ),
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
+    }
+
+
+def ironsworn_advancement_view(pg):
+    assets = []
+    for owned in pg["asset"]:
+        asset = ironsworn_dati.get_asset(owned["id"])
+        assets.append({
+            "id": owned["id"],
+            "nome": asset["name"],
+            "abilita": [
+                {"testo": ironsworn_dati.pulisci_testo(ability["text"]), "attiva": enabled}
+                for ability, enabled in zip(asset["abilities"], owned["abilita"])
+            ],
+        })
+    return {
+        "nome": pg["nome"],
+        "xp": pgmod.xp_disponibile(pg),
+        "costo_asset": pgmod.XP_PER_ASSET_NUOVO,
+        "costo_abilita": pgmod.XP_PER_ABILITA,
+        "asset": assets,
     }
 
 

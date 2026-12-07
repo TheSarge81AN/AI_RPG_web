@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=16">
+  <link rel="stylesheet" href="/css/app.css?v=17">
   <title>Avventure Fantasy</title>
   
 </head>
@@ -147,6 +147,33 @@
     <div class="character-form-actions">
       <button id="cancelChar" type="button" class="secondary">Annulla</button>
       <button id="createChar" type="submit">Crea</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ironswornAdvanceDialog" aria-labelledby="ironswornAdvanceTitle">
+  <form id="ironswornAdvanceForm">
+    <h2 id="ironswornAdvanceTitle">Avanzamento</h2>
+    <p id="ironswornAdvanceBalance" role="status"></p>
+    <fieldset id="ironswornUpgradeFields" hidden>
+      <legend>Potenzia un asset</legend>
+      <label for="ironswornUpgradeAsset">Asset posseduto</label>
+      <select id="ironswornUpgradeAsset"></select>
+      <label for="ironswornUpgradeAbility">Abilità da sbloccare</label>
+      <select id="ironswornUpgradeAbility"></select>
+      <p id="ironswornUpgradeDescription" class="muted ironsworn-asset-description"></p>
+      <button id="ironswornUpgradeSubmit" type="submit" value="upgrade" disabled>Sblocca abilità</button>
+    </fieldset>
+    <fieldset id="ironswornBuyFields" hidden>
+      <legend>Aggiungi un asset</legend>
+      <label for="ironswornBuyAsset">Nuovo asset</label>
+      <select id="ironswornBuyAsset" class="ironsworn-asset"></select>
+      <p id="ironswornBuyDescription" class="muted ironsworn-asset-description"></p>
+      <button id="ironswornBuySubmit" type="submit" value="buy" disabled>Acquista asset</button>
+    </fieldset>
+    <p id="ironswornAdvanceMessage" role="status"></p>
+    <div class="character-form-actions">
+      <button id="ironswornAdvanceClose" type="button" class="secondary">Chiudi</button>
     </div>
   </form>
 </dialog>
@@ -448,6 +475,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=29" defer></script>
+<script src="/javascript/app.js?v=30" defer></script>
 </body>
 </html>

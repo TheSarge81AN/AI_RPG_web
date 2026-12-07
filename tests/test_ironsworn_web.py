@@ -449,6 +449,28 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert recap_requests[-1]['riassunto_automatico_precedente'] == automatic_recap
 		assert send(adv, '/riassunto')[1]['output'].endswith(automatic_recap)
 		assert send(manual_id, '/riassunto')[1]['output'] == other
+
+		def advance(operation, cookie=a, **fields):
+			return request('/api/ironsworn/character/advance', cookie, {
+				'character': 'Aela', 'operation': operation, **fields,
+			})[:2]
+
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['xp_guadagnata'] = 5
+		web.IRONSWORN_DB.salva(hero)
+		assert advance('load', b)[0] == 403
+		assert advance('upgrade', asset='path/alchemist', ability=True)[0] == 400
+		status, data = advance('upgrade', asset='path/alchemist', ability=1)
+		assert status == 200 and data['advancement']['xp'] == 3, data
+		assert data['advancement']['asset'][0]['abilita'][1]['attiva']
+		assert advance('upgrade', asset='path/alchemist', ability=1)[0] == 400
+		with ThreadPoolExecutor(max_workers=2) as pool:
+			buys = [pool.submit(advance, 'buy', asset='path/animal_kin') for _ in range(2)]
+			assert sorted(result.result()[0] for result in buys) == [200, 400]
+		assert advance('upgrade', asset='path/alchemist', ability=2)[0] == 400
+		saved = web.IRONSWORN_DB.carica('Aela')
+		assert saved['xp_spesa'] == 5
+		assert sum(asset['id'] == 'path/animal_kin' for asset in saved['asset']) == 1
 	finally:
 		server.shutdown()
 		thread.join()

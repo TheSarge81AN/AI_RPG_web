@@ -505,6 +505,45 @@ class WebHandler(BaseHTTPRequestHandler):
                 json_response(self, 200, {"ok": True, "character": ironsworn_character_view(pg)})
                 return
 
+            if path == "/api/ironsworn/character/advance":
+                name = str(data.get("character", "")).strip()
+                operation = data.get("operation")
+                if operation not in ("load", "buy", "upgrade") or not name:
+                    raise ValueError("Richiesta di avanzamento non valida.")
+                asset = data.get("asset")
+                ability = data.get("ability")
+                if operation != "load" and (not isinstance(asset, str) or not asset):
+                    raise ValueError("Seleziona un asset.")
+                if operation == "upgrade" and type(ability) is not int:
+                    raise ValueError("Seleziona un’abilità.")
+                with LOCK:
+                    if IRONSWORN_DB.proprietario(name) != user["id"]:
+                        json_response(self, 403, {"error": "Puoi spendere XP solo per i tuoi personaggi."})
+                        return
+                    affected_ids = core.ironsworn_character_adventure_ids(name) if operation != "load" else set()
+                with ExitStack() as locks:
+                    for aid in sorted(affected_ids):
+                        locks.enter_context(adventure_lock_for(aid))
+                    with LOCK:
+                        pg = IRONSWORN_DB.carica(name)
+                        if not pg or IRONSWORN_DB.proprietario(name) != user["id"] or pg.get("morto"):
+                            json_response(self, 403, {"error": "Puoi far avanzare solo un tuo personaggio vivo."})
+                            return
+                        if operation != "load":
+                            if not core.ironsworn_character_adventure_ids(name).issubset(affected_ids):
+                                json_response(self, 409, {"error": "Il personaggio ha cambiato avventura. Riprova."})
+                                return
+                            try:
+                                if operation == "buy":
+                                    ironsworn_personaggio.acquista_asset(pg, asset)
+                                else:
+                                    ironsworn_personaggio.abilita_abilita(pg, asset, ability)
+                            except KeyError as exc:
+                                raise ValueError("Asset sconosciuto.") from exc
+                            IRONSWORN_DB.salva(pg)
+                json_response(self, 200, {"ok": True, "advancement": web_characters.ironsworn_advancement_view(pg)})
+                return
+
             if path == "/api/ironsworn/character/delete":
                 name = str(data.get("character", "")).strip()
                 with LOCK:
