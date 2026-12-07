@@ -56,7 +56,7 @@ def _valore_opzione(pg: dict, opzione: dict) -> tuple[int, str]:
 def _scegli_opzione(pg: dict, mossa: dict, scelta: Optional[str]) -> tuple[int, str]:
     candidate = [o for o in dati.opzioni_tiro(mossa) if o["using"] in ("stat", "condition_meter")]
     if not candidate:
-        raise ValueError("Questa mossa non prevede un tiro azione.")
+        raise ValueError("Questa mossa non prevede un tiro di azione.")
     if scelta:
         scelta = scelta.lower()
         for o in candidate:
@@ -79,10 +79,10 @@ def risolvi_azione(
     pg: dict, chiave_mossa: str, scelta: Optional[str] = None, bonus: int = 0,
     brucia: bool = False, rng: Optional[random.Random] = None,
 ) -> RisultatoMossa:
-    """Tira una mossa con tiro azione e applica gli effetti automatici."""
+    """Tira una mossa con tiro di azione e applica gli effetti automatici."""
     chiave, mossa = dati.trova_mossa(chiave_mossa)
     if mossa["roll_type"] != "action_roll":
-        raise ValueError(f"{mossa['name']} non è una mossa con tiro azione.")
+        raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa con tiro di azione.")
     valore, usato = _scegli_opzione(pg, mossa, scelta)
     esito = dadi.tiro_azione(valore, bonus, pg["slancio"], rng)
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave))
@@ -115,7 +115,7 @@ def risolvi_progresso(
     """Tiro progresso (fulfill_your_vow, reach_your_destination, end_the_fight, ...)."""
     chiave, mossa = dati.trova_mossa(chiave_mossa)
     if mossa["roll_type"] != "progress_roll":
-        raise ValueError(f"{mossa['name']} non è una mossa di progresso.")
+        raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa di progresso.")
     esito = dadi.tiro_progresso(traccia["tacche"], rng)
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave), esito.per_registrazione())
     risultato.testo = ESITI_MOSSE[chiave.split("/")[-1]][_ESITI.index(esito.esito)]
@@ -224,21 +224,20 @@ def risolvi_resistenza_stress(pg: dict, stress: int, rng) -> RisultatoMossa:
     if stress > perso:
         costo.append(_applica_effetto(pg, SLANCIO, -(stress - perso)))
     risultato = risolvi_azione(pg, "endure_stress", rng=rng)
-    risultato.nome = "Resistere allo stress"
     esito = risultato.esito["esito"]
-    risultato.testo = "Resisti allo stress e prosegui."
+    risultato.testo = "Sopporti lo stress e prosegui."
     if esito == dadi.COLPO_FORTE:
         risultato.effetti.append(_applica_effetto(pg, SLANCIO, 1))
     if esito == dadi.FALLIMENTO:
         risultato.testo = "Lo stress ti costa ulteriore Slancio."
     if esito == dadi.FALLIMENTO and pg["indicatori"]["spirit"] == 0:
-        for impatto, nome in (("shaken", "Scosso"), ("corrupted", "Corrotto")):
+        for impatto, nome in (("shaken", "Sconvolto"), ("corrupted", "Corrotto")):
             if not pg["impatti"][impatto]:
                 pgmod.imposta_impatto(pg, impatto)
-                risultato.effetti.append(f"Impatto segnato: {nome}.")
+                risultato.effetti.append(f"Debolezza segnata: {nome}.")
                 break
         else:
-            risultato.testo = "Tira sulla tabella Resistere allo stress con /oracolo moves/endure_stress."
+            risultato.testo = "Tira sulla tabella Sopporta lo Stress con /oracolo moves/endure_stress."
     risultato.effetti[:0] = costo
     return risultato
 
@@ -252,7 +251,7 @@ def _conseguenza_a_zero(pg: dict, risultato: RisultatoMossa, scelta: str, rng) -
         if scelta_effettiva != scelta:
             risultato.note.append(f"{scelta} era già segnato: segnato {scelta_effettiva}.")
         pgmod.imposta_impatto(pg, IMPATTO_DANNO[scelta_effettiva], True)
-        risultato.effetti.append(f"Impatto segnato: {pgmod.NOMI_IMPATTI[IMPATTO_DANNO[scelta_effettiva]]}")
+        risultato.effetti.append(f"Debolezza segnata: {pgmod.NOMI_IMPATTI[IMPATTO_DANNO[scelta_effettiva]]}")
         return
     tiro, codice, testo = tira_conseguenza(rng)
     risultato.effetti.append(f"Tabella conseguenze (d100 = {tiro}): {testo}")

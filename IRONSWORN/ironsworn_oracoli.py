@@ -29,6 +29,15 @@ def trova_oracolo(nome: str) -> tuple[str, dict]:
     if cerca in oracoli:
         return cerca, oracoli[cerca]
     titolo = nome.strip().casefold().replace("’", "'")
+    compatibilita = {
+        "resistere al danno": "moves/endure_harm",
+        "resistere allo stress": "moves/endure_stress",
+        "pagare il prezzo": "moves/pay_the_price",
+        "rango della sfida": "turning_point/challenge_rank",
+    }
+    if titolo in compatibilita:
+        percorso = compatibilita[titolo]
+        return percorso, oracoli[percorso]
     for percorso, nome_it in NOMI_ORACOLI.items():
         if nome_it.casefold().replace("’", "'") == titolo:
             return percorso, oracoli[percorso]
@@ -46,6 +55,8 @@ def tira_oracolo(nome: str, rng: Optional[random.Random] = None) -> dict:
     generatore = rng or random
     percorso, oracolo = trova_oracolo(nome)
     tiro = _dado(generatore, oracolo["dice"])
+    # Si usano gli intervalli Datasworn. In Paga il Prezzo lo SRD italiano
+    # assegna il 77 allo stress. Datasworn lo assegna a una complicazione.
     for indice, riga in enumerate(oracolo["rows"]):
         if riga["min"] <= tiro <= riga["max"]:
             testo = dati.pulisci_testo(riga["text"]) if percorso == "name/elf" else RIGHE_ORACOLI[percorso][indice]

@@ -12,7 +12,7 @@ from IRONSWORN import ironsworn_sessione as sessione
 from rpg_core import prompt_contesto_narrativo
 
 CHIAVE_STATO = "ironsworn"
-COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "voto", "completa")
+COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "giuramento", "completa")
 COMANDI_DM = ("dm", "info")
 INIZIO_ORACOLO = "__oracolo__"
 ORACOLI_SPUNTO = (
@@ -67,7 +67,7 @@ def _blocco_bestiario(adventure: dict) -> str:
 def tipo_comando(testo: str) -> Optional[str]:
     """Nome del comando (senza `/`) oppure None se il testo non è un comando."""
     corrispondenza = re.match(r"^/(\w+)", testo.strip())
-    return corrispondenza.group(1).lower() if corrispondenza else None
+    return sessione.canonico_comando(corrispondenza.group(1)) if corrispondenza else None
 
 def separa_attore(testo: str, nomi: list[str]) -> tuple[Optional[str], str]:
     for nome in nomi:
@@ -87,10 +87,10 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
     prompt += (
         "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano, anche per "
         "i nomi delle mosse, le condizioni, le categorie dei nemici e i risultati degli oracoli. "
-        "Chiama giuramenti gli impegni presi sul ferro. "
+        "Usa la terminologia dello SRD italiano, inclusi giuramenti, vantaggi e provviste. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
-        "Se è indicato il costo scelto di Affrontare il pericolo, narra il successo e applica "
+        "Se è indicato il costo scelto di «Affronta un Pericolo», narra il successo e applica "
         "nella storia solo quel costo. Non proporre di scegliere una seconda volta e non aggiungere penalità. "
         "Se ti chiedono dello Slancio, ricorda che un pareggio con un dado sfida non lo batte "
         "e che si può bruciare lo Slancio solo se migliora l'esito. Solo il motore offre questa scelta "

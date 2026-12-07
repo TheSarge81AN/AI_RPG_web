@@ -262,7 +262,7 @@ def adventure_view(
             if is_ironsworn:
                 text = re.sub(
                     r"\A(Traccia creata: )?[0-9a-f]{8} · (?=(?:voto|giuramento|viaggio|combattimento|legame|altro) · [^\r\n]+"
-                    r" \((?:Problematico|Pericoloso|Formidabile|Estremo|Epico)\) (?:10|[0-9])/10(?: \[completata\])?\Z)",
+                    r" \((?:Problematico|Preoccupante|Pericoloso|Formidabile|Spaventoso|Estremo|Epico)\) (?:10|[0-9])/10(?: \[completata\])?\Z)",
                     lambda match: match[1] or "Progresso registrato: ",
                     text,
                 )

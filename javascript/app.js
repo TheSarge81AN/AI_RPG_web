@@ -115,14 +115,15 @@ const IRONSWORN_COMMANDS = [
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
-  {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di Affrontare il pericolo.'},
+  {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
-  {label:'/voto [rango] [testo]', value:'/voto ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
-  {label:'/traccia [tipo] [rango] [nome]', value:'/traccia ', description:'Crea una traccia di progresso.'},
+  {label:'/giuramento [grado] [testo]', value:'/giuramento ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
+  {label:'/traccia [tipo] [grado] [nome]', value:'/traccia ', description:'Crea una traccia di progresso.'},
   {label:'/tracce', value:'/tracce', description:'Elenca le tracce di progresso.'},
   {label:'/segna [traccia] [n]', value:'/segna ', description:'Segna il progresso su una traccia.'},
   {label:'/completa [traccia] [mossa]', value:'/completa ', description:'Esegui un tiro di progresso.'},
+  {label:'/esitogiuramento [traccia] [scelta]', value:'/esitogiuramento ', description:'Rinnova il giuramento o rinuncia dopo un fallimento.'},
   {label:'/danno [n]', value:'/danno ', description:'Applica danno al personaggio selezionato.'},
   {label:'/morte', value:'/morte', description:'Dichiara la morte del personaggio selezionato.'},
 ];
@@ -756,7 +757,7 @@ function renderIronsworn() {
     const html = ironswornAssetOptions(options.asset);
     const descriptions = new Map(options.asset.map(asset => [asset.id, asset.descrizione]));
     assets.innerHTML = Array.from({length: options.num_asset}, (_, index) =>
-      `<select class="ironsworn-asset" aria-label="Carta iniziale ${index + 1}">${html}</select>` +
+      `<select class="ironsworn-asset" aria-label="Vantaggio iniziale ${index + 1}">${html}</select>` +
       '<p class="muted ironsworn-asset-description"></p>'
     ).join('');
     [...assets.querySelectorAll('select')].forEach((select, index) => {
@@ -1491,9 +1492,9 @@ const EDIT_CHARACTER_FIELDS = [
   ['slot_usati', 'Slot usati (JSON, es. {"1": 1})', 'json']
 ];
 const EDIT_IRONSWORN_FIELDS = [
-  ['edge', 'Agilità', 'number'], ['heart', 'Cuore', 'number'], ['iron', 'Ferro', 'number'],
-  ['shadow', 'Ombra', 'number'], ['wits', 'Astuzia', 'number'],
-  ['health', 'Salute', 'number'], ['spirit', 'Spirito', 'number'], ['supply', 'Scorte', 'number'],
+  ['edge', 'Scatto', 'number'], ['heart', 'Cuore', 'number'], ['iron', 'Ferro', 'number'],
+  ['shadow', 'Ombra', 'number'], ['wits', 'Ingegno', 'number'],
+  ['health', 'Salute', 'number'], ['spirit', 'Spirito', 'number'], ['supply', 'Provviste', 'number'],
   ['slancio', 'Slancio', 'number'], ['morto', 'Stato', 'death'],
   ['inventario', 'Inventario (una voce per riga)', 'list']
 ];
@@ -1659,12 +1660,12 @@ function renderIronswornAdvancement(details) {
   advancement = details;
   advanceBalance.textContent = `${details.xp} XP disponibili`;
   upgradeSubmit.textContent = `Sblocca abilità · ${details.costo_abilita} XP`;
-  buySubmit.textContent = `Acquista carta · ${details.costo_asset} XP`;
+  buySubmit.textContent = `Acquisisci vantaggio · ${details.costo_asset} XP`;
   const upgradable = details.asset.filter(asset => asset.abilita.some(ability => !ability.attiva));
-  upgradeAsset.replaceChildren(new Option(upgradable.length ? 'Seleziona una carta' : 'Nessuna abilità da sbloccare', ''));
+  upgradeAsset.replaceChildren(new Option(upgradable.length ? 'Seleziona un vantaggio' : 'Nessuna abilità da sbloccare', ''));
   upgradable.forEach(asset => upgradeAsset.add(new Option(asset.nome, asset.id)));
   const owned = new Set(details.asset.map(asset => asset.id));
-  buyAsset.innerHTML = '<option value="">Seleziona una carta</option>' +
+  buyAsset.innerHTML = '<option value="">Seleziona un vantaggio</option>' +
     ironswornAssetOptions(state.ironsworn.options.asset.filter(asset => !owned.has(asset.id)));
   upgradeFields.hidden = buyFields.hidden = false;
   upgradeAsset.onchange();
@@ -2216,8 +2217,8 @@ function showProgressTracks(tracks, actor, adventureId, title) {
     row.append(name, details);
     if (track.vow_choice) {
       details.textContent += ' · Fallimento: scelta in sospeso';
-      appendIronswornAction(row, 'Rinnova il giuramento', `/esitovoto ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
-      appendIronswornAction(row, 'Rinuncia al giuramento', `/esitovoto ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
+      appendIronswornAction(row, 'Rinnova il giuramento', `/esitogiuramento ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
+      appendIronswornAction(row, 'Rinuncia al giuramento', `/esitogiuramento ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
     } else if (track.can_mark) {
       appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
     }
@@ -2305,7 +2306,7 @@ async function sendAction(suggestion) {
       for (const {value, label} of options) {
         appendIronswornAction(content, label, `/costopericolo ${value} ${id}`, result.track_actor, payload.adventure_id);
       }
-      openDrawer('Scegli il costo di Affrontare il pericolo', content, null, '/costopericolo');
+      openDrawer('Scegli il costo di «Affronta un Pericolo»', content, null, '/costopericolo');
       void refresh().catch(() => {});
       return;
     }

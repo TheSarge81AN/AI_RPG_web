@@ -63,7 +63,7 @@ class DadiTests(unittest.TestCase):
         stato = sessione.nuovo_stato()
         sessione.aggiungi_personaggio(stato, pg)
         output = sessione.esegui_comando(stato, pg["nome"], "/mossa gather_information wits", FakeRng(1, 4, 4))
-        self.assertIn("punteggio 2 vs 4 e 4: Fallimento", output)
+        self.assertIn("punteggio 2 contro dadi sfida 4 e 4: Fallimento (dadi doppi)", output)
         self.assertIn("Slancio 4 non migliora questo tiro", output)
         self.assertIsNone(sessione.tiro_in_attesa(stato, pg["nome"]))
         self.assertEqual(pg["slancio"], 4)
@@ -147,7 +147,7 @@ class SessioneTests(unittest.TestCase):
         self.assertEqual(len(stato["tracce"]), 1)
         sessione.esegui_comando(stato, "Aela", "/segna salvare 2", rng)
         self.assertEqual(stato["tracce"][0]["tacche"], 16)
-        self.assertIn("Colpo", sessione.esegui_comando(stato, "Aela", "/completa salvare", rng))
+        self.assertIn("Successo forte", sessione.esegui_comando(stato, "Aela", "/completa salvare", rng))
         with self.assertRaises(ValueError):
             sessione.esegui_comando(stato, "Aela", "/boh", rng)
         self.assertIn("Aela", sessione.prompt_dm(stato))

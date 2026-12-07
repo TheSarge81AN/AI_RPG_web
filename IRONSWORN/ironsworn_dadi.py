@@ -11,12 +11,12 @@ SLANCIO_MIN, SLANCIO_MAX, SLANCIO_INIZIALE = -6, 10, 2
 COLPO_FORTE = "colpo_forte"
 COLPO_DEBOLE = "colpo_debole"
 FALLIMENTO = "fallimento"
-NOMI_ESITO = {COLPO_FORTE: "Colpo forte", COLPO_DEBOLE: "Colpo debole", FALLIMENTO: "Fallimento"}
+NOMI_ESITO = {COLPO_FORTE: "Successo forte", COLPO_DEBOLE: "Successo debole", FALLIMENTO: "Fallimento"}
 CHIAVE_DATASWORN = {COLPO_FORTE: "strong_hit", COLPO_DEBOLE: "weak_hit", FALLIMENTO: "miss"}
 
 
 def valuta(punteggio: int, sfida: tuple[int, int]) -> str:
-    """Batterne due e un colpo forte, uno un colpo debole, nessuno un fallimento."""
+    """Batterne due e un successo forte, uno un successo debole, nessuno un fallimento."""
     battuti = sum(1 for d in sfida if punteggio > d)
     return (FALLIMENTO, COLPO_DEBOLE, COLPO_FORTE)[battuti]
 
@@ -38,7 +38,7 @@ class EsitoAzione:
     @property
     def descrizione(self) -> str:
         testo = NOMI_ESITO[self.esito]
-        return f"{testo} (coincidenza)" if self.coincidenza else testo
+        return f"{testo} (dadi doppi)" if self.coincidenza else testo
 
     @property
     def bruciabile(self) -> bool:

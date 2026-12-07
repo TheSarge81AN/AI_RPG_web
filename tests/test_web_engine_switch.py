@@ -105,13 +105,13 @@ script = """
 	check(!document.getElementById('messages').textContent.includes('/mossa'), 'comando della proposta riservato');
 	check(document.getElementById('messages').textContent.includes('oppure digita come vuoi procedere'), 'alternativa libera');
 	const suggestedIcon = document.querySelector('.accept-suggestion [data-stat-icon="wits"]');
-	check(suggestedIcon && document.querySelector('.accept-suggestion').ariaLabel.includes('Astuzia'), 'icona Astuzia nella mossa proposta');
+	check(suggestedIcon && document.querySelector('.accept-suggestion').ariaLabel.includes('Ingegno'), 'icona Ingegno nella mossa proposta');
 	check(!document.getElementById('editPartyBtn').hidden, 'matita per il creatore Ironsworn');
 	document.querySelector('#party .character-sheet[data-character="Aela"]').click();
 	const sheetIcons = [...document.querySelectorAll('#inventoryContent [data-stat-icon]')];
 	check(sheetIcons.length === 5 && new Set(sheetIcons.map(icon => icon.textContent)).size === 5, 'cinque icone nella scheda Ironsworn');
 	check(sheetIcons.find(icon => icon.dataset.statIcon === 'wits').textContent === suggestedIcon.textContent, 'stessa icona nella proposta e nella scheda');
-	check(document.querySelector('#inventoryContent [data-stat-icon="edge"]').closest('div').querySelector('dd').textContent === '3', 'valore di Agilità nella scheda');
+	check(document.querySelector('#inventoryContent [data-stat-icon="edge"]').closest('div').querySelector('dd').textContent === '3', 'valore di Scatto nella scheda');
 	closeInventory();
 	document.querySelector('#party .inventory-button[data-character="Aela"]').click();
 	check(document.getElementById('inventoryContent').textContent.includes('Inventario vuoto'), 'inventario Ironsworn');
@@ -149,18 +149,20 @@ script = """
 	manualDiceDialog.querySelector('button[type="submit"]').click();
 	await accepted;
 	check(document.getElementById('action').value === 'Testo da conservare', 'bozza conservata');
-	check(document.getElementById('messages').textContent.includes('punteggio 7 vs 3 e 5'), 'dadi manuali nella cronaca');
+	check(document.getElementById('messages').textContent.includes('punteggio 7 contro dadi sfida 3 e 5'), 'dadi manuali nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per la mossa suggerita');
 	await dice.onclick();
 	await refresh(true);
 	check(dice.textContent === 'Auto' && !manualDiceDialog.open, 'ritorno ai tiri automatici Ironsworn');
 	document.getElementById('action').value = 'Aela: /mossa gather_information wits';
 	await sendAction();
-	check(document.getElementById('messages').textContent.includes('Raccogliere informazioni'), 'esito della mossa digitata nella cronaca');
+	check(document.getElementById('messages').textContent.includes('Raccogli Informazioni'), 'esito della mossa digitata nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per il comando con prefisso');
 	document.getElementById('commandsBtn').click();
 	const shortcuts = Array.from(document.querySelectorAll('.command-shortcut'));
 	check(shortcuts.some(button => button.textContent.startsWith('/mossa ')), 'comandi Ironsworn');
+	check(['/giuramento ', '/esitogiuramento '].every(command => shortcuts.some(button => button.textContent.startsWith(command))),
+	  'nuovi comandi del giuramento nel menu');
 	check(['/inventario', '/zaino'].every(command => shortcuts.some(button => button.textContent === command)), 'comandi inventario Ironsworn');
 	check(!shortcuts.some(button => button.textContent.startsWith('/torcia')), 'comandi BECMI esclusi');
 	shortcuts.find(button => button.textContent === '/scheda').click();
@@ -274,7 +276,7 @@ script = """
 	const hound = assetSelect.querySelector('option[value="companion/hound"]');
 	const archer = assetSelect.querySelector('option[value="combat_talent/archer"]');
 	check(hound.textContent === 'Segugio — Il tuo cane è il tuo compagno fedele.', 'nome e descrizione italiani del compagno');
-	check(archer.textContent.startsWith('Arciere — Quando Ottieni un vantaggio'), 'nome e descrizione italiani del talento');
+	check(archer.textContent.startsWith('Arciere — Quando ti procuri un vantaggio'), 'nome e descrizione italiani del talento');
 	assetSelect.value = hound.value;
 	assetSelect.dispatchEvent(new Event('change'));
 	check(assetSelect.nextElementSibling.textContent === 'Il tuo cane è il tuo compagno fedele.', 'descrizione italiana dell’asset selezionato');

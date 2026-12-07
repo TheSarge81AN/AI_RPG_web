@@ -26,14 +26,15 @@ class TestIdempotenzaIronsworn(unittest.TestCase):
         self.stato = avventura._stato_sessione(self.avventura, [self.pg])
         self.rng = random.Random(42)
 
-    def test_voto_duplicato_non_crea_seconda_traccia(self):
+    def test_giuramento_con_alias_non_crea_seconda_traccia(self):
         sessione.esegui_comando(self.stato, "Aela", "/voto formidabile Trovare la spada", self.rng)
+        self.stato["tracce"][0]["chiave_voto"] = "aela|formidabile|trovare la spada"
         numero_tracce = len(self.stato["tracce"])
 
         esito = sessione.esegui_comando(
             self.stato,
             "Aela",
-            "/voto formidabile Trovare la spada",
+            "/giuramento spaventoso Trovare la spada",
             self.rng,
         )
 

@@ -118,7 +118,7 @@ script = """
 	[...dice.querySelectorAll('input')].forEach((input, i) => { input.value = [3, 3, 8][i]; });
 	dice.querySelector('button[type="submit"]').click();
 	await danger;
-	check(doc.getElementById('inventoryTitle').textContent === 'Scegli il costo di Affrontare il pericolo' &&
+	check(doc.getElementById('inventoryTitle').textContent === 'Scegli il costo di «Affronta un Pericolo»' &&
 	  doc.body.classList.contains('inventory-open'), 'drawer del costo');
 	doc.getElementById('inventoryClose').click();
 	await page.refresh(true);
@@ -134,8 +134,8 @@ script = """
 	const costs = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
 	const costText = doc.getElementById('inventoryContent').textContent;
 	check(!costText.includes('/costopericolo') && !/[a-f0-9]{32}/i.test(costText), 'nessun comando o identificativo nel drawer');
-	check(costs.length === 4 && costs[1].textContent.includes('Resistere al danno') &&
-	  costs[2].textContent.includes('Resistere allo stress'), 'tutti i costi in italiano');
+	check(costs.length === 4 && costs[1].textContent.includes('Sopporta il Danno') &&
+	  costs[2].textContent.includes('Sopporta lo Stress'), 'tutti i costi in italiano');
 	await costs[3].onclick();
 	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
 	  doc.getElementById('messages').textContent.includes('Costo scelto: Sacrifica risorse'), 'costo registrato e drawer chiuso');

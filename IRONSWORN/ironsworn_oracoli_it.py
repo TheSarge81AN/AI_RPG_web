@@ -1,46 +1,46 @@
 """Tabelle italiane di Ironsworn Classic di Shawn Tomkin (CC BY 4.0).
 
-Le voci seguono l'ordine delle righe di Datasworn. I nomi propri elfici
-restano quelli del regolamento.
+Le voci seguono l'ordine delle righe di Datasworn. Per le tabelle incluse nello
+SRD si usa la traduzione italiana 1.1, con lievi ritocchi redazionali.
 """
 
 NOMI_ORACOLI = {
     "action_and_theme/action": "Azione", "action_and_theme/theme": "Tema",
     "character/role": "Ruolo del personaggio", "character/goal": "Obiettivo del personaggio",
-    "character/descriptor": "Tratto del personaggio", "moves/endure_harm": "Resistere al danno",
-    "moves/endure_stress": "Resistere allo stress", "moves/pay_the_price": "Pagare il prezzo",
+    "character/descriptor": "Tratto del personaggio", "moves/endure_harm": "Sopporta il Danno",
+    "moves/endure_stress": "Sopporta lo Stress", "moves/pay_the_price": "Paga il Prezzo",
     "name/elf": "Nomi elfici", "place/region": "Regione", "place/location": "Luogo",
     "place/coastal_waters_location": "Luogo in acque costiere", "place/descriptor": "Tratto del luogo",
     "settlement/trouble": "Guai dell’insediamento", "settlement/name": "Nome dell’insediamento",
     "turning_point/combat_action": "Azione di combattimento",
     "turning_point/mystic_backlash": "Contraccolpo mistico",
-    "turning_point/major_plot_twist": "Colpo di scena", "turning_point/challenge_rank": "Rango della sfida",
+    "turning_point/major_plot_twist": "Colpo di scena", "turning_point/challenge_rank": "Grado della sfida",
 }
 
 _RIGHE = {
     "action_and_theme/action": """
-    Tramare | Scontrarsi | Indebolire | Dare avvio | Creare | Giurare | Vendicare | Sorvegliare | Sconfiggere | Controllare |
-    Spezzare | Rischiare | Arrendersi | Ispezionare | Razziare | Eludere | Assaltare | Deviare | Minacciare | Attaccare |
-    Lasciare | Preservare | Manipolare | Rimuovere | Eliminare | Ritirarsi | Abbandonare | Investigare | Trattenere | Concentrarsi |
-    Scoprire | Fare breccia | Aiutare | Sostenere un principio | Vacillare | Reprimere | Cacciare | Condividere | Distruggere | Evitare |
-    Respingere | Esigere | Esplorare | Puntellare | Impadronirsi | Piangere una perdita | Rivelare | Raccogliere | Sfidare l’autorità | Trasformare |
-    Perseverare | Servire | Iniziare | Muoversi | Coordinare | Resistere | Attendere | Impressionare | Prendere | Opporsi |
-    Catturare | Sopraffare | Lanciare una sfida | Acquisire | Proteggere | Concludere | Rafforzare | Ripristinare | Avanzare | Comandare |
-    Rifiutare | Trovare | Consegnare | Nascondere | Fortificare | Tradire | Mettere al sicuro | Arrivare | Influire | Cambiare |
-    Difendere | Discutere | Appoggiare | Seguire | Costruire | Localizzare | Sopportare | Liberare | Perdere | Ridurre |
-    Alimentare lo scontro | Distrarre | Viaggiare | Scortare | Imparare | Comunicare | Partire | Cercare | Caricare | Evocare
+    Tramare | Scontrarsi | Indebolire | Iniziare a | Creare | Giurare | Vendicare | Sorvegliare | Sconfiggere | Controllare |
+    Rompere | Rischiare | Arrendersi | Ispezionare | Razziare | Evadere | Assaltare | Deviare | Minacciare | Attaccare |
+    Lasciare | Preservare | Manipolare | Rimuovere | Eliminare | Ritirare | Abbandonare | Investigare | Trattenere | Concentrarsi |
+    Scoprire | Infrangere | Aiutare | Sostenere | Vacillare | Reprimere | Cacciare | Condividere | Distruggere | Evitare |
+    Rifiutare | Chiedere | Esplorare | Potenziare | Afferrare | Piangere un lutto | Rivelare | Raccogliere | Sfidare | Trasformare |
+    Perseverare | Servire | Cominciare | Muovere | Coordinare | Resistere | Aspettare | Impressionare | Prendere | Opporre |
+    Catturare | Soverchiare | Sfidare | Acquisire | Proteggere | Finire | Rinforzare | Ripristinare | Progredire | Comandare |
+    Rifiutare | Trovare | Consegnare | Nascondere | Fortificare | Tradire | Assicurare | Arrivare | Influire | Cambiare |
+    Difendere | Dibattere | Supportare | Seguire | Costruire | Localizzare | Sopportare | Rilasciare | Perdere | Ridurre |
+    Aggravare | Distrarre | Viaggiare | Scortare | Imparare | Comunicare | Abbandonare | Cercare | Caricare | Evocare
     """,
     "action_and_theme/theme": """
-    Rischio | Abilità | Prezzo | Alleato | Battaglia | Sicurezza | Sopravvivenza | Arma | Ferita | Riparo |
-    Capo | Paura | Tempo | Dovere | Segreto | Innocenza | Reputazione | Direzione | Morte | Onore |
-    Lavoro | Soluzione | Strumento | Equilibrio | Amore | Barriera | Creazione | Decadenza | Commercio | Legame |
+    Rischio | Abilità | Prezzo | Alleato | Battaglia | Sicurezza | Sopravvivenza | Arma | Ferita | Rifugio |
+    Leader | Paura | Tempo | Dovere | Segreto | Innocenza | Fama | Direzione | Morte | Onore |
+    Lavoro | Soluzione | Strumento | Equilibrio | Amore | Barriera | Creazione | Decadimento | Commercio | Legame |
     Speranza | Superstizione | Pace | Inganno | Storia | Mondo | Giuramento | Protezione | Natura | Opinione |
     Fardello | Vendetta | Opportunità | Fazione | Pericolo | Corruzione | Libertà | Debito | Odio | Possesso |
-    Straniero | Passaggio | Terra | Creatura | Malattia | Vantaggio | Sangue | Lingua | Diceria | Debolezza |
+    Straniero | Passaggio | Terra | Creatura | Malattia | Vantaggio | Sangue | Lingua | Voce | Debolezza |
     Avidità | Famiglia | Risorsa | Struttura | Sogno | Comunità | Guerra | Presagio | Premio | Destino |
-    Slancio | Potere | Memoria | Rovina | Misticismo | Rivale | Problema | Idea | Rivalsa | Salute |
-    Fratellanza | Nemico | Religione | Spirito | Fama | Desolazione | Forza | Sapere | Verità | Missione |
-    Orgoglio | Perdita | Legge | Sentiero | Avvertimento | Relazione | Ricchezza | Casa | Strategia | Scorte
+    Slancio | Potere | Memoria | Rovina | Misticismo | Rivale | Problema | Idea | Vendetta | Salute |
+    Compagnia | Avversario | Religione | Spirito | Fame | Desolazione | Forza | Conoscenza | Verità | Missione |
+    Orgoglio | Perdita | Legge | Sentiero | Avvertimento | Relazione | Ricchezza | Casa | Strategia | Provviste
     """,
     "character/role": """
     Criminale | Guaritore | Bandito | Guida | Artista di spettacolo | Minatore | Mercenario | Esiliato | Vagabondo | Boscaiolo |
@@ -69,35 +69,35 @@ _RIGHE = {
     Violento | Cordiale | Irascibile | Testardo | Incompetente | Avido | Codardo | Ossessionato | Sconsiderato | Legato a un giuramento di ferro
     """,
     "moves/endure_harm": """
-    La ferita è mortale. Affronta la morte. |
-    Stai morendo. Devi essere curato entro un’ora o due, oppure Affrontare la morte. |
-    Perdi i sensi e sei fuori combattimento. Se ti lasciano in pace, riprendi i sensi entro un’ora o due. Se sei alla mercé di un nemico spietato, Affronta la morte. |
-    Barcolli e fatichi a restare cosciente. Se corri, combatti o compi un altro sforzo prima di riposare qualche minuto, ritira su questa tabella prima di risolvere la mossa. |
-    Sei malconcio, ma ancora in piedi.
+    Il danno è mortale. Affronta la Morte. |
+    Stai morendo. Devi Guarire in un’ora o due, o Affrontare la Morte. |
+    Sei svenuto e fuori dall’azione. Se vieni lasciato stare, rinvieni in un’ora o due. Se sei vulnerabile a un nemico non incline a mostrare pietà, Affronta la Morte. |
+    Stai barcollando e combattendo per restare cosciente. Se ti impegni in qualsiasi attività vigorosa (come correre o combattere) prima di fare una pausa per qualche minuto, tira ancora su questa tabella (prima di risolvere le altre mosse). |
+    Sei distrutto ma ancora in piedi.
     """,
     "moves/endure_stress": """
-    Sei sopraffatto. Affronta la desolazione. |
-    Ti arrendi. Abbandona un giuramento, possibilmente legato alla crisi che stai attraversando. |
-    Cedi a una paura o a una compulsione e agisci contro il tuo buon senso. |
+    Sei sopraffatto. Affronta la Desolazione. |
+    Ti arrendi. Rinuncia al tuo Giuramento (se possibile, uno rilevante alla tua crisi attuale). |
+    Cedi a una paura o a una compulsione, e agisci contro i tuoi migliori istinti. |
     Perseveri.
     """,
     "moves/pay_the_price": """
-    Ritira e applica il nuovo esito aggravandolo. Se ottieni di nuovo questo risultato, immagina un evento terribile che cambi il corso della missione, chiedi all’oracolo in caso di dubbio e fallo accadere. |
-    Una persona o comunità di cui ti fidavi perde fiducia in te o agisce contro di te. |
-    Una persona o comunità a cui tieni è esposta a un pericolo. |
+    Tira ancora e applica quel risultato ma rendilo peggiore. Se tiri questo risultato di nuovo, pensa a qualcosa di orribile che cambi il corso della tua missione (Chiedi all'Oracolo se non sei sicuro) e fallo succedere. |
+    Una persona o comunità di cui ti fidi perde fede in te, o agisce contro di te. |
+    Una persona o comunità a cui tieni è esposta al pericolo. |
     Vieni separato da qualcosa o qualcuno. |
-    La tua azione produce un effetto involontario. |
-    Qualcosa di valore va perduto o distrutto. |
-    La situazione peggiora. |
-    Si rivela un nuovo pericolo o nemico. |
-    Si verifica un ritardo o finisci in svantaggio. |
-    Subisci un danno. |
-    Subisci stress. |
-    Uno sviluppo inatteso complica la missione. |
-    Sprechi risorse. |
-    Sei costretto ad agire contro le tue migliori intenzioni. |
-    Un amico, compagno o alleato è in pericolo. Se sei solo, lo sei tu. |
-    Tira altre due volte su questa tabella. Applica entrambi gli esiti. Se coincidono, aggravali.
+    La tua azione ha un effetto involontario. |
+    Qualcosa di valore è perduto o distrutto. |
+    La situazione corrente peggiora. |
+    Un nuovo pericolo o nemico viene rivelato. |
+    Provoca un ritardo o ti mette in svantaggio. |
+    È dannoso. |
+    È stressante. |
+    Uno sviluppo sorprendente complica la tua missione. |
+    Spreca risorse. |
+    Ti costringe ad agire contro le tue migliori intenzioni. |
+    Un amico, compagno, o alleato è messo in pericolo (o tu, se sei solo). |
+    Tira altre due volte su questa tabella. Entrambi i risultati si verificano. Se sono lo stesso risultato, rendilo peggiore.
     """,
     "place/region": """
     Isole Barriera | Costa Frastagliata | Terre Selvagge Profonde | Terre Allagate | Rifugi |
@@ -142,11 +142,24 @@ _RIGHE = {
     Qualcos’altro.
     """,
     "turning_point/combat_action": """
-    Costringe alla resa. | Si coordina con gli alleati. | Raduna rinforzi. | Si impadronisce di qualcosa o qualcuno. |
-    Provoca una reazione avventata. | Intimidisce o spaventa. | Rivela una verità sorprendente. | Sposta l’attenzione altrove. |
-    Distrugge qualcosa o lo rende inutilizzabile. | Compie un’azione decisiva. | Rafforza le difese. | Si prepara ad agire. |
-    Sfrutta il terreno per ottenere un vantaggio. | Sfrutta un’arma o un’abilità. | Crea un’opportunità. |
-    Attacca con precisione. | Attacca con forza. | Compie un gesto del tutto inatteso.
+    Costringere a una resa. |
+    Coordinarsi con gli alleati. |
+    Raccogliere rinforzi. |
+    Afferrare qualcosa o qualcuno. |
+    Suscitare una risposta avventata. |
+    Intimidire o spaventare. |
+    Rivelare una sorprendente verità. |
+    Sposta l’attenzione verso qualcuno o qualcos’altro. |
+    Distruggere qualcosa, o renderla inutile. |
+    Intraprendere un’azione decisiva. |
+    Rinforzare le difese. |
+    Preparare un’azione. |
+    Usare il terreno per ottenere vantaggio. |
+    Sfruttare il vantaggio di un’arma o un’abilità. |
+    Creare un’opportunità. |
+    Attaccare con precisione. |
+    Attaccare con potenza. |
+    Intraprendere un’azione completamente inaspettata.
     """,
     "turning_point/mystic_backlash": """
     Il rituale ha l’effetto opposto. | Perdi le forze. | Il rituale danneggia un amico, alleato o compagno. |
@@ -162,15 +175,28 @@ _RIGHE = {
     Ti colpisce una malattia improvvisa. | Tira altre due volte su questa tabella. Applica entrambi gli esiti. Se coincidono, aggravali.
     """,
     "turning_point/major_plot_twist": """
-    Era tutto un diversivo. | Si rivela un oscuro segreto. | Scatta una trappola. | Una supposizione si rivela falsa. |
-    Si scopre un’alleanza segreta. | Le tue azioni avvantaggiano un nemico. | Qualcuno torna inaspettatamente. |
-    Si rivela un nemico più pericoloso. | Tu e un nemico condividete un obiettivo. | Emerge una vera identità. |
-    Ti tradisce qualcuno di cui ti fidavi. | Arrivi troppo tardi. | Si rivela il vero nemico. | Il nemico trova nuovi alleati. |
-    Compare un nuovo pericolo. | Qualcuno o qualcosa scompare. | Si rivela la verità su una relazione. |
-    Due situazioni apparentemente scollegate risultano connesse. | Emergono poteri o capacità inattesi. |
-    Tira altre due volte su questa tabella. Applica entrambi gli esiti. Se coincidono, rendili più drammatici.
+    Era tutto un diversivo. |
+    Viene rivelato un segreto oscuro. |
+    Scatta una trappola. |
+    Un’ipotesi si rivela falsa. |
+    Un’alleanza segreta si rivela. |
+    Le tue azioni beneficiano un avversario. |
+    Qualcuno ritorna inaspettatamente. |
+    Un nemico più pericoloso si rivela. |
+    Tu e un avversario condividete un obiettivo. |
+    Una vera identità si rivela. |
+    Vieni tradito da qualcuno di cui ti fidavi. |
+    Sei arrivato troppo tardi. |
+    Il vero avversario si rivela. |
+    L’avversario ottiene nuovi alleati. |
+    Compare un nuovo pericolo. |
+    Qualcuno o qualcosa sparisce. |
+    Si rivela la verità su una relazione. |
+    Due situazioni apparentemente scorrelate si dimostrano essere connesse. |
+    Si rivelano poteri o abilità inaspettati. |
+    Tira altre due volte su questa tabella. Entrambi i risultati si verificano. Se sono lo stesso risultato, rendilo più drammatico.
     """,
-    "turning_point/challenge_rank": "Problematico | Pericoloso | Formidabile | Estremo | Epico",
+    "turning_point/challenge_rank": "Preoccupante | Pericoloso | Spaventoso | Estremo | Epico",
 }
 
 RIGHE_ORACOLI = {chiave: tuple(voce.strip() for voce in testo.split("|")) for chiave, testo in _RIGHE.items()}

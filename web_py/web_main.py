@@ -313,7 +313,7 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
         if initial:
             inventory_prompt += (
                 "Nella scena iniziale registra anche gli oggetti che assegni esplicitamente come dotazione "
-                "iniziale; rispetta la dotazione già presente e gli asset scelti.\n"
+                "iniziale; rispetta la dotazione già presente e i vantaggi scelti.\n"
             )
 
     web_actions.aggiorna_riassunto_automatico(adventure, key)
@@ -417,7 +417,7 @@ def perform_ironsworn_action(
         if actor is None:
             return 403, cemetery_error if owned else not_yours_error
     command = ironsworn_avventura.tipo_comando(action)
-    if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si", "slancio", "costopericolo"):
+    if manual_roll is not None and command not in ("mossa", "danno", "giuramento", "completa", "oracolo", "si", "slancio", "costopericolo"):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
     track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
     if track_confirmation and command == "segna":
@@ -453,7 +453,7 @@ def perform_ironsworn_action(
             and len(original_action.split()) > 1):
         original_action = pending_cost["comando"]
     original_command = ironsworn_avventura.tipo_comando(original_action)
-    narrative = (original_command is None or original_command == "esitovoto"
+    narrative = (original_command is None or original_command == "esitogiuramento"
                  or original_command in ironsworn_avventura.COMANDI_NARRATIVI)
     track = None
     if command == "completa":
@@ -486,7 +486,7 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "roll_required": {"id": roll_id, "faces": exc.facce, "actor": actor}}
     if rng is not None and rng.usati != len(values):
         return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
-    if command in ("mossa", "danno", "voto", "slancio", "costopericolo"):
+    if command in ("mossa", "danno", "giuramento", "slancio", "costopericolo"):
         pending = ironsworn_sessione.tiro_in_attesa(session, actor)
         if pending:
             with LOCK:
@@ -514,7 +514,7 @@ def perform_ironsworn_action(
     message = f"[{actor}] {original_action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
     if command == "completa" and track and ironsworn_sessione.voto_in_attesa(track):
         message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il giuramento o rinunciare."
-    user_saved = narrative and (bool(values) or command in ("slancio", "esitovoto", "costopericolo"))
+    user_saved = narrative and (bool(values) or command in ("slancio", "esitogiuramento", "costopericolo"))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id

@@ -280,7 +280,7 @@ Il motore Ironsworn è basato su [Ironsworn](https://shawn-tomkin.itch.io/ironsw
 
 ### Datasworn
 
-Lo [SRD italiano 1.1 di Ironsworn](regole_pdf/Ironsworn_SRD_Italiano_1.1.pdf) è il riferimento per la terminologia italiana, tra cui «giuramento» e i nomi delle relative mosse.
+Lo [SRD italiano 1.1 di Ironsworn](regole_pdf/Ironsworn_SRD_Italiano_1.1.pdf) è il riferimento per la terminologia italiana, i nomi delle mosse e i testi delle tabelle degli oracoli che contiene. Per fare un giuramento usa `/giuramento <grado> <testo>`. Dopo un fallimento nel completamento, usa `/esitogiuramento "<nome>" rinnova` oppure `/esitogiuramento "<nome>" rinuncia`.
 
 I nomi, le descrizioni delle carte e delle abilità, gli esiti delle mosse e le voci degli oracoli sono traduzioni e adattamenti italiani del materiale di Shawn Tomkin, a partire dai dati Ironsworn Classic di Datasworn (CC BY 4.0).
 

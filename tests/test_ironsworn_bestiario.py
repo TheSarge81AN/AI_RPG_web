@@ -85,7 +85,7 @@ class BestiarioDataswornTests(unittest.TestCase):
         blocco = bestiario.blocco_prompt([tracce.nuova_traccia("voto", "Vendetta", "formidable")])
         self.assertIn("BESTIARIO IRONSWORN", blocco)
         self.assertIn("Orso", blocco)
-        self.assertIn("Formidabile", blocco)
+        self.assertIn("Spaventoso", blocco)
 
     def test_prompt_sistema_include_il_bestiario(self):
         pg = pgmod.crea_personaggio("Aela", STAT, ASSET)

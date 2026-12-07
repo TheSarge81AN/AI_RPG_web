@@ -10,12 +10,12 @@ from IRONSWORN import ironsworn_dati as dati
 ARRAY_STATISTICHE = (3, 2, 2, 1, 1)
 NUM_ASSET_INIZIALI = 3
 INDICATORI = ("health", "spirit", "supply")
-NOMI_INDICATORI = {"health": "Salute", "spirit": "Spirito", "supply": "Scorte"}
-NOMI_STAT = {"edge": "Agilità", "heart": "Cuore", "iron": "Ferro", "shadow": "Ombra", "wits": "Astuzia"}
+NOMI_INDICATORI = {"health": "Salute", "spirit": "Spirito", "supply": "Provviste"}
+NOMI_STAT = {"edge": "Scatto", "heart": "Cuore", "iron": "Ferro", "shadow": "Ombra", "wits": "Ingegno"}
 INDICATORE_MAX = 5
 INDICATORE_BLOCCATO_DA = {"health": "wounded", "spirit": "shaken", "supply": "unprepared"}
 IMPATTI = ("wounded", "shaken", "unprepared", "encumbered", "maimed", "corrupted", "cursed", "tormented")
-NOMI_IMPATTI = dict(zip(IMPATTI, ("Ferito", "Scosso", "Impreparato", "Ingombrato", "Mutilato",
+NOMI_IMPATTI = dict(zip(IMPATTI, ("Ferito", "Sconvolto", "Impreparato", "Sovraccarico", "Mutilato",
                                   "Corrotto", "Maledetto", "Tormentato")))
 LEGACY = ("quests", "bonds", "discoveries")
 ORIGINI = {"ironlander": "Abitante delle Terre del Ferro", "firstborn": "Primogenito (elfo)"}
@@ -36,7 +36,7 @@ def crea_personaggio(
     if sorted(statistiche.values(), reverse=True) != sorted(ARRAY_STATISTICHE, reverse=True):
         raise ValueError("Assegna i valori 3, 2, 2, 1, 1 alle cinque statistiche.")
     if len(asset) != NUM_ASSET_INIZIALI or len(set(asset)) != NUM_ASSET_INIZIALI:
-        raise ValueError(f"Scegli {NUM_ASSET_INIZIALI} asset distinti.")
+        raise ValueError(f"Scegli {NUM_ASSET_INIZIALI} vantaggi distinti.")
     asset_pg = []
     for chiave in asset:
         a = dati.get_asset(chiave)
@@ -106,7 +106,7 @@ def cambia_indicatore(pg: dict, indicatore: str, delta: int) -> int:
 
 def imposta_impatto(pg: dict, impatto: str, attivo: bool = True) -> None:
     if impatto not in IMPATTI:
-        raise ValueError(f"Impatto sconosciuto: {impatto}")
+        raise ValueError(f"Debolezza sconosciuta: {impatto}")
     pg["impatti"][impatto] = attivo
     imposta_slancio(pg, pg["slancio"])
 
@@ -121,7 +121,7 @@ def xp_disponibile(pg: dict) -> int:
 
 def acquista_asset(pg: dict, chiave: str) -> None:
     if any(a["id"] == chiave for a in pg["asset"]):
-        raise ValueError("Possiedi già questa carta.")
+        raise ValueError("Possiedi già questo vantaggio.")
     if xp_disponibile(pg) < XP_PER_ASSET_NUOVO:
         raise ValueError("XP insufficiente.")
     a = dati.get_asset(chiave)
@@ -132,7 +132,7 @@ def acquista_asset(pg: dict, chiave: str) -> None:
 def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
     voce = next((a for a in pg["asset"] if a["id"] == chiave), None)
     if voce is None or not 0 <= indice < len(voce["abilita"]):
-        raise ValueError("Carta o abilità non valida.")
+        raise ValueError("Vantaggio o abilità non validi.")
     if voce["abilita"][indice]:
         raise ValueError("Abilità già acquisita.")
     if xp_disponibile(pg) < XP_PER_ABILITA:
@@ -144,7 +144,7 @@ def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
 def riepilogo(pg: dict) -> str:
     st = " ".join(f"{NOMI_STAT[s]} {v}" for s, v in pg["statistiche"].items())
     ind = " ".join(f"{NOMI_INDICATORI[m]} {v}/{INDICATORE_MAX}" for m, v in pg["indicatori"].items())
-    imp = ", ".join(NOMI_IMPATTI.get(i, i) for i, a in pg["impatti"].items() if a) or "nessuno"
+    imp = ", ".join(NOMI_IMPATTI.get(i, i) for i, a in pg["impatti"].items() if a) or "nessuna"
     asset = ", ".join(dati.nome_asset(a["id"]) for a in pg["asset"])
-    return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, reset {slancio_reset(pg)})"
-            f"\nImpatti: {imp}\nCarte: {asset}\nXP {xp_disponibile(pg)} disponibili")
+    return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, ripristino {slancio_reset(pg)})"
+            f"\nDebolezze: {imp}\nVantaggi: {asset}\nXP {xp_disponibile(pg)} disponibili")

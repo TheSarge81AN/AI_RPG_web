@@ -23,10 +23,10 @@ BECMI_PROMPT = (
 IRONSWORN_PROMPT = (
     "\nQuando proponi una prossima mossa, descrivi in italiano cosa potrebbe fare il personaggio. "
     "Aggiungi il comando solo nella riga [AZIONE PROPOSTA: /mossa face_danger iron], adattando mossa e statistica. "
-    "Proponi al massimo un comando. Evita bonus e consumo di slancio.\n"
+    "Proponi al massimo un comando. Proponi il tiro senza bonus e lascia al giocatore la scelta sullo Slancio.\n"
     "Se il giocatore ha già giurato esplicitamente nella cronaca e il giuramento manca dalle TRACCE, "
-    "dai priorità alla proposta [AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]. "
-    "Adatta rango e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
+    "dai priorità alla proposta [AZIONE PROPOSTA: /traccia giuramento pericoloso Recuperare la mappa]. "
+    "Adatta grado e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
     "Proponi /traccia anche per obiettivi distinti da seguire, come un viaggio o un combattimento. "
     "Se un traguardo significativo fa avanzare una traccia aperta, proponi "
     "[AZIONE PROPOSTA: /segna ID] con l'ID esatto dalle TRACCE e spiega quale risultato hai riconosciuto. "

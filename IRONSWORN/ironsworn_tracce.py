@@ -9,15 +9,15 @@ TACCHE_TRACCIA = 40
 
 # rango: (nome, tacche per segno)
 RANGHI = {
-    "troublesome": ("Problematico", 12),
+    "troublesome": ("Preoccupante", 12),
     "dangerous": ("Pericoloso", 8),
-    "formidable": ("Formidabile", 4),
+    "formidable": ("Spaventoso", 4),
     "extreme": ("Estremo", 2),
     "epic": ("Epico", 1),
 }
 ALIAS_RANGHI = {
-    "problematico": "troublesome", "pericoloso": "dangerous", "formidabile": "formidable",
-    "estremo": "extreme", "epico": "epic",
+    **{nome.casefold(): chiave for chiave, (nome, _) in RANGHI.items()},
+    "problematico": "troublesome", "formidabile": "formidable",
 }
 TIPI = ("voto", "viaggio", "combattimento", "legame", "altro")
 
@@ -34,7 +34,7 @@ def normalizza_rango(rango: str) -> str:
     chiave = str(rango).strip().lower()
     chiave = ALIAS_RANGHI.get(chiave, chiave)
     if chiave not in RANGHI:
-        raise ValueError(f"Rango sconosciuto: {rango}. Usa {', '.join(RANGHI)}")
+        raise ValueError(f"Grado sconosciuto: {rango}. Usa {', '.join(nome for nome, _ in RANGHI.values())}")
     return chiave
 
 
