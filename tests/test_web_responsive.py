@@ -78,6 +78,24 @@ script = """
 	await burn.onclick();
 	check(!doc.body.classList.contains('inventory-open') &&
 	  doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'Slancio risolto e narrato');
+
+	action.value = '/mossa face_danger iron';
+	const danger = page.sendAction();
+	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
+	  await new Promise(resolve => setTimeout(resolve, 20));
+	}
+	check(dice.open, 'tiro di Affrontare il pericolo');
+	[...dice.querySelectorAll('input')].forEach((input, i) => { input.value = [3, 3, 8][i]; });
+	dice.querySelector('button[type="submit"]').click();
+	await danger;
+	check(doc.getElementById('inventoryTitle').textContent === 'Scegli il costo di Affrontare il pericolo' &&
+	  doc.body.classList.contains('inventory-open'), 'drawer del costo');
+	const costs = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
+	check(costs.length === 4 && costs[1].textContent.includes('Resistere al danno') &&
+	  costs[2].textContent.includes('Resistere allo stress'), 'tutti i costi in italiano');
+	await costs[3].onclick();
+	check(!doc.body.classList.contains('inventory-open') &&
+	  doc.getElementById('messages').textContent.includes('Costo scelto: Sacrifica risorse'), 'costo registrato e drawer chiuso');
   }
   async function checkRecap(doc, adventureId, otherAdventureId) {
 	const page = doc.defaultView;

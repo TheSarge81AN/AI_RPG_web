@@ -154,9 +154,9 @@ script = """
 	await dice.onclick();
 	await refresh(true);
 	check(dice.textContent === 'Auto' && !manualDiceDialog.open, 'ritorno ai tiri automatici Ironsworn');
-	document.getElementById('action').value = 'Aela: /mossa face_danger edge';
+	document.getElementById('action').value = 'Aela: /mossa gather_information wits';
 	await sendAction();
-	check(document.getElementById('messages').textContent.includes('Face Danger'), 'esito della mossa digitata nella cronaca');
+	check(document.getElementById('messages').textContent.includes('Gather Information'), 'esito della mossa digitata nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per il comando con prefisso');
 	document.getElementById('commandsBtn').click();
 	const shortcuts = Array.from(document.querySelectorAll('.command-shortcut'));

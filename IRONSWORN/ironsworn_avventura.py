@@ -37,6 +37,7 @@ def stato_avventura(adventure: dict) -> dict:
     stato.setdefault("tracce", [])
     stato.setdefault("registro", [])
     stato.setdefault("tiro_in_sospeso", {})
+    stato.setdefault("costo_pericolo_in_sospeso", {})
     return stato
 
 
@@ -52,6 +53,7 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
         "tracce": stato["tracce"],
         "registro": stato["registro"],
         "tiro_in_sospeso": stato["tiro_in_sospeso"],
+        "costo_pericolo_in_sospeso": stato["costo_pericolo_in_sospeso"],
     }
 
 
@@ -86,6 +88,8 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
         "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
+        "Se è indicato il costo scelto di Affrontare il pericolo, narra il successo e applica "
+        "nella storia solo quel costo. Non proporre di scegliere una seconda volta e non aggiungere penalità. "
         "Se ti chiedono dello Slancio, ricorda che un pareggio con un dado sfida non lo batte "
         "e che si può bruciare lo Slancio solo se migliora l'esito. Solo il motore offre questa scelta "
         "prima della narrazione. Non promettere di applicarlo retroattivamente a un tiro già narrato "

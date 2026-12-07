@@ -115,6 +115,7 @@ const IRONSWORN_COMMANDS = [
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
+  {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di Affrontare il pericolo.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
   {label:'/voto [rango] [testo]', value:'/voto ', description:'Giura un voto con il personaggio selezionato.'},
@@ -2173,6 +2174,18 @@ async function sendAction(suggestion) {
       openDrawer('Scelta dello Slancio', content);
       return;
     }
+    if (result.danger_choice) {
+      const {id, options} = result.danger_choice;
+      const content = document.createDocumentFragment();
+      const summary = document.createElement('p');
+      summary.textContent = result.output;
+      content.append(summary);
+      for (const {value, label} of options) {
+        appendIronswornAction(content, label, `/costopericolo ${value} ${id}`, result.track_actor, payload.adventure_id);
+      }
+      openDrawer('Scegli il costo di Affrontare il pericolo', content);
+      return;
+    }
     await refresh();
     if (activeId !== payload.adventure_id) return;
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
@@ -2184,7 +2197,7 @@ async function sendAction(suggestion) {
       const command = action.split(/\s+/, 1)[0].toLowerCase();
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,
         command === '/riassunto' ? command : null);
-    } else if (action.startsWith('/slancio ') && !result.momentum_choice) {
+    } else if (action.startsWith('/slancio ') || action.startsWith('/costopericolo ')) {
       closeInventory();
     } else if (typeof result.rule_result === 'string') {
       openDrawer('Esito deterministico /regola', result.rule_result);

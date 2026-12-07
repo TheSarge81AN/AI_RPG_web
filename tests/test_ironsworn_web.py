@@ -117,6 +117,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		move = {'adventure_id': adv, 'action': suggestion['action'], 'suggestion_id': suggestion['id']}
 		assert request('/api/action', a, {**move, 'action': '/mossa gather_information wits'})[0] == 409
 		status, data, _ = request('/api/action', a, move)
+		if data.get('danger_choice'):
+			status, data, _ = request('/api/action', a, {
+				'adventure_id': adv, 'action': '/costopericolo slancio ' + data['danger_choice']['id'],
+			})
 		assert status == 200 and data['slash'] and 'Face Danger' in data['output'], data
 		assert request('/api/action', a, move)[0] == 409
 		assert 'ESITO DEL MOTORE' in prompts[-1][0] and 'PERSONAGGI' in prompts[-1][1]
@@ -307,6 +311,34 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		hero = web.IRONSWORN_DB.carica('Aela')
 		hero['slancio'] = original_momentum
 		web.IRONSWORN_DB.salva(hero)
+
+		for cost, indicator in (('slancio', None), ('scorte', 'supply'), ('salute', 'health'), ('spirito', 'spirit')):
+			before_cost = web.IRONSWORN_DB.carica('Aela')
+			before_cost['slancio'] = 2
+			web.IRONSWORN_DB.salva(before_cost)
+			calls = len(prompts)
+			action = '/mossa face_danger iron'
+			_, data = manual(action)
+			status, data = manual(action, data['roll_required'], [3, 3, 8])
+			assert status == 200 and 'Colpo debole' in data['output'], data
+			choice = data['danger_choice']
+			assert {option['value'] for option in choice['options']} == {'slancio', 'salute', 'spirito', 'scorte'}
+			assert manual('/costopericolo')[1]['danger_choice'] == choice
+			assert manual('Proseguo subito.')[0] == 409
+			assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela') == before_cost
+			command = f"/costopericolo {cost} {choice['id']}"
+			status, data = manual(command)
+			if cost in ('salute', 'spirito'):
+				assert 'roll_required' in data, data
+				status, data = manual(command, data['roll_required'], [3, 3, 10])
+			assert status == 200 and len(prompts) == calls + 1 and 'Costo scelto' in prompts[-1][0], data
+			assert manual(command)[0] == 400
+			after_cost = web.IRONSWORN_DB.carica('Aela')
+			if indicator:
+				assert after_cost['indicatori'][indicator] == before_cost['indicatori'][indicator] - 1
+			else:
+				assert after_cost['slancio'] == 1
+			web.IRONSWORN_DB.salva(before_cost)
 
 		for choice, closed in [('rinnova', False), ('rinuncia', True)]:
 			title = 'Voto da ' + choice

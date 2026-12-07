@@ -384,6 +384,8 @@ def perform_ironsworn_action(
         ironsworn_sessione.tiro_in_attesa(session, name) for name in session["tiro_in_sospeso"]
     ):
         return 409, {"error": "Risolvi il tiro in sospeso con /slancio prima di continuare."}
+    if command in (None, "modalita") and session["costo_pericolo_in_sospeso"]:
+        return 409, {"error": "Scegli il costo del tiro in sospeso con /costopericolo prima di continuare."}
     if group and not requested and not selected_actor and not action.startswith("/"):
         if manual_roll is not None:
             return 400, {"error": "Questo comando non richiede un tiro manuale."}
@@ -407,7 +409,7 @@ def perform_ironsworn_action(
         if actor is None:
             return 403, cemetery_error if owned else not_yours_error
     command = ironsworn_avventura.tipo_comando(action)
-    if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si", "slancio"):
+    if manual_roll is not None and command not in ("mossa", "danno", "voto", "completa", "oracolo", "si", "slancio", "costopericolo"):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
     track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
     if track_confirmation and command == "segna":
@@ -438,6 +440,10 @@ def perform_ironsworn_action(
     original_action = action
     if command == "slancio" and pending and len(action.split()) > 1:
         original_action = pending["comando"]
+    pending_cost = ironsworn_sessione.costo_pericolo_in_attesa(session, actor)
+    if (pending_cost and ironsworn_avventura.tipo_comando(original_action) == "costopericolo"
+            and len(original_action.split()) > 1):
+        original_action = pending_cost["comando"]
     original_command = ironsworn_avventura.tipo_comando(original_action)
     narrative = (original_command is None or original_command == "esitovoto"
                  or original_command in ironsworn_avventura.COMANDI_NARRATIVI)
@@ -472,7 +478,7 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "roll_required": {"id": roll_id, "faces": exc.facce, "actor": actor}}
     if rng is not None and rng.usati != len(values):
         return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
-    if command in ("mossa", "danno", "voto", "slancio"):
+    if command in ("mossa", "danno", "voto", "slancio", "costopericolo"):
         pending = ironsworn_sessione.tiro_in_attesa(session, actor)
         if pending:
             with LOCK:
@@ -480,11 +486,26 @@ def perform_ironsworn_action(
             return 200, {
                 "ok": True, "output": output, "momentum_choice": pending["id"], "track_actor": actor,
             }
+        pending_cost = ironsworn_sessione.costo_pericolo_in_attesa(session, actor)
+        if pending_cost:
+            with LOCK, DB.conn:
+                IRONSWORN_DB.salva(actor_pg, commit=False)
+                DB.salva_metadati_avventura(adventure, commit=False)
+            return 200, {
+                "ok": True, "output": pending_cost["riepilogo"], "track_actor": actor,
+                "danger_choice": {
+                    "id": pending_cost["id"],
+                    "options": [
+                        {"value": value, "label": label}
+                        for value, label in ironsworn_sessione.COSTI_PERICOLO.items()
+                    ],
+                },
+            }
     AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
     message = f"[{actor}] {original_action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
     if command == "completa" and track and ironsworn_sessione.voto_in_attesa(track):
         message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il voto o rinunciare."
-    user_saved = narrative and (bool(values) or command in ("slancio", "esitovoto"))
+    user_saved = narrative and (bool(values) or command in ("slancio", "esitovoto", "costopericolo"))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id

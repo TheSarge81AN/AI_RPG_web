@@ -12,9 +12,15 @@ from IRONSWORN import ironsworn_personaggio as pgmod
 from IRONSWORN import ironsworn_tracce as tracce
 
 SLANCIO = "momentum"
+AFFRONTARE_PERICOLO = "adventure/face_danger"
+ESITI_PERICOLO = {
+    dadi.COLPO_FORTE: "Riesci. Ottieni +1 Slancio.",
+    dadi.COLPO_DEBOLE: "Riesci, ma devi scegliere un costo.",
+    dadi.FALLIMENTO: "Fallisci o un imprevisto compromette il tuo progresso. Paga il prezzo.",
+}
 
 EFFETTI_AUTOMATICI: dict[str, dict[str, list[tuple[str, int]]]] = {
-    "adventure/face_danger": {dadi.COLPO_FORTE: [(SLANCIO, 1)]},
+    AFFRONTARE_PERICOLO: {dadi.COLPO_FORTE: [(SLANCIO, 1)]},
     "adventure/secure_an_advantage": {dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
     "adventure/gather_information": {dadi.COLPO_FORTE: [(SLANCIO, 2)], dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
     "adventure/resupply": {dadi.COLPO_FORTE: [("supply", 2)]},
@@ -98,6 +104,9 @@ def risolvi_azione(
     risultato.testo = dati.pulisci_testo(
         (mossa.get("outcomes") or {}).get(dadi.CHIAVE_DATASWORN[esito.esito], {}).get("text", "")
     )
+    if chiave == AFFRONTARE_PERICOLO:
+        risultato.nome = "Affrontare il pericolo (Face Danger)"
+        risultato.testo = ESITI_PERICOLO[esito.esito]
     
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
@@ -215,6 +224,31 @@ def risolvi_endure_harm(
         risultato.effetti.append(_applica_effetto(pg, SLANCIO, -1))
         if ind["health"] == 0:
             _conseguenza_a_zero(pg, risultato, su_zero, rng)
+    return risultato
+
+
+def risolvi_resistenza_stress(pg: dict, stress: int, rng) -> RisultatoMossa:
+    perso = min(stress, pg["indicatori"]["spirit"])
+    costo = [_applica_effetto(pg, "spirit", -perso)]
+    if stress > perso:
+        costo.append(_applica_effetto(pg, SLANCIO, -(stress - perso)))
+    risultato = risolvi_azione(pg, "endure_stress", rng=rng)
+    risultato.nome = "Resistere allo stress"
+    esito = risultato.esito["esito"]
+    risultato.testo = "Resisti allo stress e prosegui."
+    if esito == dadi.COLPO_FORTE:
+        risultato.effetti.append(_applica_effetto(pg, SLANCIO, 1))
+    if esito == dadi.FALLIMENTO:
+        risultato.testo = "Lo stress ti costa ulteriore Slancio."
+    if esito == dadi.FALLIMENTO and pg["indicatori"]["spirit"] == 0:
+        for impatto, nome in (("shaken", "Scosso"), ("corrupted", "Corrotto")):
+            if not pg["impatti"][impatto]:
+                pgmod.imposta_impatto(pg, impatto)
+                risultato.effetti.append(f"Impatto segnato: {nome}.")
+                break
+        else:
+            risultato.testo = "Tira sulla tabella Resistere allo stress con /oracolo moves/endure_stress."
+    risultato.effetti[:0] = costo
     return risultato
 
 
