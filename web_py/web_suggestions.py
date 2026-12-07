@@ -24,13 +24,13 @@ IRONSWORN_PROMPT = (
     "\nQuando proponi una prossima mossa, descrivi in italiano cosa potrebbe fare il personaggio. "
     "Aggiungi il comando solo nella riga [AZIONE PROPOSTA: /mossa face_danger iron], adattando mossa e statistica. "
     "Proponi al massimo un comando. Evita bonus e consumo di slancio.\n"
-    "Se il giocatore ha già giurato esplicitamente un voto nella cronaca e il voto manca dalle TRACCE, "
+    "Se il giocatore ha già giurato esplicitamente nella cronaca e il giuramento manca dalle TRACCE, "
     "dai priorità alla proposta [AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]. "
-    "Adatta rango e titolo al voto effettivo e chiedi conferma. Non inventare voti. "
+    "Adatta rango e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
     "Proponi /traccia anche per obiettivi distinti da seguire, come un viaggio o un combattimento. "
     "Se un traguardo significativo fa avanzare una traccia aperta, proponi "
     "[AZIONE PROPOSTA: /segna ID] con l'ID esatto dalle TRACCE e spiega quale risultato hai riconosciuto. "
-    "Un indizio decisivo può far avanzare il voto esistente: non creare una traccia per l'indizio. "
+    "Un indizio decisivo può far avanzare il giuramento esistente: non creare una traccia per l'indizio. "
     "Non proporre due volte il progresso per lo stesso risultato, anche se la proposta precedente è stata rifiutata. "
     "Le proposte richiedono conferma.\n"
 )
@@ -86,8 +86,10 @@ def _track_suggestion(action, tracks):
         track = next((item for item in tracks if item["id"] == parts[1] and not item["completata"]), None)
         if track:
             return {"action": f'/segna {track["id"]}', "label": f'Segna progresso su «{track["nome"]}»'}
-    if len(parts) >= 4 and parts[0] == "/traccia" and parts[1] in ironsworn_tracce.TIPI:
-        kind = parts[1]
+    if len(parts) >= 4 and parts[0] == "/traccia":
+        kind = ironsworn_tracce.normalizza_tipo(parts[1])
+        if kind not in ironsworn_tracce.TIPI:
+            return None
         name = " ".join(parts[3:]).strip()
         if not 1 <= len(name) <= 120 or any(char in name for char in "[]<>"):
             return None
@@ -97,7 +99,7 @@ def _track_suggestion(action, tracks):
             return None
         if any(track["tipo"] == kind and track["nome"].casefold() == name.casefold() for track in tracks):
             return None
-        label = f'Registra la traccia «{name}» ({kind}, {ironsworn_tracce.RANGHI[rank][0]})'
+        label = f'Registra la traccia «{name}» ({ironsworn_tracce.nome_tipo(kind)}, {ironsworn_tracce.RANGHI[rank][0]})'
         return {"action": f"/traccia {kind} {rank} {shlex.quote(name)}", "label": label}
     return None
 

@@ -37,7 +37,7 @@ class TestIdempotenzaIronsworn(unittest.TestCase):
             self.rng,
         )
 
-        self.assertIn("già giurato", esito)
+        self.assertIn("Giuramento già fatto", esito)
         self.assertEqual(numero_tracce, len(self.stato["tracce"]))
 
     def test_completa_ripetuto_non_riesegue_il_tiro(self):

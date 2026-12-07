@@ -208,7 +208,7 @@ script = """
 	await trackPanel.querySelector('button').onclick();
 	check(!document.body.classList.contains('inventory-open'), 'pannello chiuso dopo il salvataggio');
 	check(document.getElementById('output').textContent ===
-	  'Progresso registrato: voto · Recuperare la mappa (Pericoloso) 2/10', 'conferma con il progresso aggiornato');
+	  'Progresso registrato: giuramento · Recuperare la mappa (Pericoloso) 2/10', 'conferma con il progresso aggiornato');
 	trackInput.value = '/tracce';
 	await sendAction();
 	check(trackPanel.textContent.includes('2/10'), 'progresso salvato');
@@ -217,8 +217,8 @@ script = """
 	actorSelect.dispatchEvent(new Event('change'));
 	const latestMessage = () => state.adventures.find(item => item.id === activeId).storia.at(-1).text;
 	for (const [action, confirmation] of [
-	  ['Propongo un voto di prova.', 'Traccia creata: voto · Unire il villaggio (Pericoloso) 0/10'],
-	  ['Ho fatto un passo decisivo.', 'Progresso registrato: voto · Unire il villaggio (Pericoloso) 2/10'],
+	  ['Propongo un voto di prova.', 'Traccia creata: giuramento · Unire il villaggio (Pericoloso) 0/10'],
+	  ['Ho fatto un passo decisivo.', 'Progresso registrato: giuramento · Unire il villaggio (Pericoloso) 2/10'],
 	]) {
 	  trackInput.value = action;
 	  await sendAction();
@@ -255,7 +255,7 @@ script = """
 	check(!document.body.classList.contains('inventory-open') &&
 	  !document.querySelector('#messages .accept-suggestion'), 'rifiutare chiude il drawer e scarta la proposta');
 	check(latestMessage() ===
-	  'Proposta di avanzamento rifiutata. Progresso attuale: voto · Unire il villaggio (Pericoloso) 2/10',
+	  'Proposta di avanzamento rifiutata. Progresso attuale: giuramento · Unire il villaggio (Pericoloso) 2/10',
 	  'il rifiuto mostra il valore salvato, senza ripetere l’avanzamento');
 	let rejectedStatus;
 	try {

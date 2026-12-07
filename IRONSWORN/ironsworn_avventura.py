@@ -87,6 +87,7 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
     prompt += (
         "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano, anche per "
         "i nomi delle mosse, le condizioni, le categorie dei nemici e i risultati degli oracoli. "
+        "Chiama giuramenti gli impegni presi sul ferro. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
         "Se è indicato il costo scelto di Affrontare il pericolo, narra il successo e applica "

@@ -13,10 +13,16 @@ NOMI_MOSSE = {
     "endure_harm": "Resistere al danno", "face_death": "Affrontare la morte",
     "companion_endure_harm": "Il compagno resiste al danno", "endure_stress": "Resistere allo stress",
     "face_desolation": "Affrontare la desolazione", "out_of_supply": "Restare senza scorte",
-    "face_a_setback": "Affrontare una battuta d’arresto", "swear_an_iron_vow": "Giurare un voto di ferro",
-    "reach_a_milestone": "Raggiungere un traguardo", "fulfill_your_vow": "Adempiere al voto",
-    "forsake_your_vow": "Abbandonare il voto", "advance": "Avanzare",
+    "face_a_setback": "Affrontare una battuta d’arresto", "swear_an_iron_vow": "Fai un Giuramento di Ferro",
+    "reach_a_milestone": "Raggiungere un traguardo", "fulfill_your_vow": "Adempi al Tuo Giuramento",
+    "forsake_your_vow": "Rinuncia al tuo Giuramento", "advance": "Avanzare",
     "pay_the_price": "Pagare il prezzo", "ask_the_oracle": "Chiedere all’oracolo",
+}
+
+ALIAS_MOSSE = {
+    "giurare un voto di ferro": "quest/swear_an_iron_vow",
+    "adempiere al voto": "quest/fulfill_your_vow",
+    "abbandonare il voto": "quest/forsake_your_vow",
 }
 
 _RIPOSO = (
@@ -32,7 +38,7 @@ _SOGGIORNO = (
     "Recuperare:\n• Riprendersi: +2 Salute per te e i tuoi compagni.\n"
     "• Socializzare: +2 Spirito.\n• Fare provviste: +2 Scorte.\n• Pianificare: +2 Slancio.\n"
     "Prestare aiuto: immagina di cosa ha bisogno la comunità o quale problema ha (chiedi all’oracolo in caso di dubbio). "
-    "Se decidi di aiutarla, Giurare un voto di ferro con +1.\n"
+    "Se decidi di aiutarla, Fare un giuramento di ferro con +1.\n"
     "Ognuno può concentrarsi su una delle azioni di recupero scelte e tirare di nuovo con +Cuore "
     "(aggiungi +1 se condividi un legame). Con un colpo forte ottieni +2 extra, con un colpo debole +1 extra. "
     "Con un fallimento perdi tutti i benefici di quell’azione."
@@ -107,12 +113,12 @@ ESITI_MOSSE = {
     ),
     "forge_a_bond": (
         "Annota il legame, segna una tacca sulla traccia dei legami e scegli +1 Spirito o +2 Slancio.",
-        "Prima ti chiedono qualcosa. Immagina cosa (chiedi all’oracolo in caso di dubbio), fallo o Giurare un voto di ferro, poi segna il legame. Se rifiuti o fallisci, paga il prezzo.",
+        "Prima ti chiedono qualcosa. Immagina cosa (chiedi all’oracolo in caso di dubbio), fallo o Fare un giuramento di ferro, poi segna il legame. Se rifiuti o fallisci, paga il prezzo.",
         "Ti respingono. Paga il prezzo.",
     ),
     "test_your_bond": (
         "La prova rafforza il legame. Scegli +1 Spirito o +2 Slancio.",
-        "Il legame è fragile e devi dimostrare la tua lealtà. Immagina la richiesta (chiedi all’oracolo in caso di dubbio), soddisfala o Giurare un voto di ferro. Se rifiuti o fallisci, cancella il legame e paga il prezzo.",
+        "Il legame è fragile e devi dimostrare la tua lealtà. Immagina la richiesta (chiedi all’oracolo in caso di dubbio), soddisfala o Fare un giuramento di ferro. Se rifiuti o fallisci, cancella il legame e paga il prezzo.",
         "Cancella il legame e paga il prezzo.",
     ),
     "write_your_epilogue": (
@@ -156,8 +162,8 @@ ESITI_MOSSE = {
     "face_death": (
         "La morte ti respinge nel mondo dei mortali.",
         "Scegli se morire compiendo prima un nobile sacrificio, oppure se accettare ciò che la morte chiede in cambio della tua vita. "
-        "Nel secondo caso immagina la richiesta (chiedi all’oracolo in caso di dubbio) e Giurare un voto di ferro Formidabile o Estremo. "
-        "Se rifiuti o fallisci il tiro del voto, muori. Altrimenti torni tra i vivi e segni Maledetto, che puoi rimuovere solo completando la missione.",
+        "Nel secondo caso immagina la richiesta (chiedi all’oracolo in caso di dubbio) e Fare un giuramento di ferro Formidabile o Estremo. "
+        "Se rifiuti o fallisci il tiro del giuramento, muori. Altrimenti torni tra i vivi e segni Maledetto, che puoi rimuovere solo completando la missione.",
         "Muori.",
     ),
     "companion_endure_harm": (
@@ -174,20 +180,20 @@ ESITI_MOSSE = {
     "face_desolation": (
         "Resisti e prosegui.",
         "Scegli se cedere, compiendo prima un nobile sacrificio, oppure affrontare un futuro terribile che hai intravisto. "
-        "Nel secondo caso immagina la visione (chiedi all’oracolo in caso di dubbio) e Giurare un voto di ferro Formidabile o Estremo per impedirla. "
-        "Se rifiuti o fallisci il tiro del voto, sei perduto. Altrimenti torni in te e segni Tormentato, rimovibile solo completando la missione.",
+        "Nel secondo caso immagina la visione (chiedi all’oracolo in caso di dubbio) e Fare un giuramento di ferro Formidabile o Estremo per impedirla. "
+        "Se rifiuti o fallisci il tiro del giuramento, sei perduto. Altrimenti torni in te e segni Tormentato, rimovibile solo completando la missione.",
         "Cedi alla disperazione o all’orrore e sei perduto.",
     ),
     "swear_an_iron_vow": (
         "Ritrovi il coraggio e sai come procedere (chiedi all’oracolo in caso di dubbio). Ottieni +2 Slancio.",
         "Sei determinato, ma cominci con più domande che risposte. Ottieni +1 Slancio e immagina come trovare una pista.",
-        "Un ostacolo importante ti impedisce di cominciare. Immaginalo (chiedi all’oracolo in caso di dubbio). Scegli se perdere 2 Slancio e affrontarlo oppure abbandonare il voto.",
+        "Un ostacolo importante ti impedisce di cominciare. Immaginalo (chiedi all’oracolo in caso di dubbio). Scegli se perdere 2 Slancio e affrontarlo oppure abbandonare il giuramento.",
     ),
     "fulfill_your_vow": (
         "La missione è compiuta. Ottieni XP in base al rango: Problematico 1, Pericoloso 2, Formidabile 3, Estremo 4, Epico 5.",
         "Resta qualcosa da fare o scopri la verità sulla missione. Immagina cosa scopri (chiedi all’oracolo in caso di dubbio). "
-        "Ottieni XP in base al rango: Problematico 0, Pericoloso 1, Formidabile 2, Estremo 3, Epico 4. Puoi giurare un nuovo voto per rimediare, con +1 al tiro.",
+        "Ottieni XP in base al rango: Problematico 0, Pericoloso 1, Formidabile 2, Estremo 3, Epico 4. Puoi fare un nuovo giuramento per rimediare, con +1 al tiro.",
         "La missione va in fumo. Immagina cosa accade (chiedi all’oracolo in caso di dubbio) e scegli. "
-        "Se rinnovi l’impegno, conserva una sola casella di progresso piena e aumenta il rango di uno, fino a Epico. Altrimenti abbandona il voto.",
+        "Se rinnovi l’impegno, conserva una sola casella di progresso piena e aumenta il rango di uno, fino a Epico. Altrimenti abbandona il giuramento.",
     ),
 }

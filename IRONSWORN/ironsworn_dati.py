@@ -8,7 +8,7 @@ import re
 from functools import lru_cache
 from typing import Any, Optional
 from IRONSWORN.ironsworn_asset_it import ABILITA_ASSET, NOMI_ASSET
-from IRONSWORN.ironsworn_mosse_it import NOMI_MOSSE
+from IRONSWORN.ironsworn_mosse_it import ALIAS_MOSSE, NOMI_MOSSE
 
 DATASWORN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "datasworn", "datasworn")
 DATASWORN_REPO = "https://github.com/rsek/datasworn"
@@ -84,7 +84,7 @@ def elenca_mosse() -> dict[str, dict]:
 def trova_mossa(nome: str) -> tuple[str, dict]:
     """Trova una mossa per chiave completa, chiave breve o nome (anche con spazi)."""
     testo = nome.strip().casefold().replace("’", "'")
-    cerca = testo.replace(" ", "_").replace("-", "_")
+    cerca = ALIAS_MOSSE.get(testo, testo.replace(" ", "_").replace("-", "_"))
     mosse = elenca_mosse()
     if cerca in mosse:
         return cerca, mosse[cerca]

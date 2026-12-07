@@ -31,7 +31,7 @@ DESCRIZIONI_ASSET = {
     "companion/young_wyvern": "La tua viverna non ti divorerà.",
     "path/alchemist": "Quando prepari un elisir, scegli un effetto: destrezza (Agilità), audacia (Cuore), vigore (Ferro), scaltrezza (Ombra) o lucidità (Astuzia).",
     "path/animal_kin": "Quando fai una mossa per placare, calmare, controllare, aiutare o respingere un animale, anche un compagno animale o bestia, aggiungi +1 e ottieni +1 Slancio in caso di successo.",
-    "path/banner_sworn": "Quando Pronunci un voto di ferro per servire il tuo capo o la tua fazione in una missione, puoi ritirare qualsiasi dado.",
+    "path/banner_sworn": "Quando Pronunci un giuramento di ferro per servire il tuo capo o la tua fazione in una missione, puoi ritirare qualsiasi dado.",
     "path/battle_scarred": "Non appena resti mutilato…",
     "path/blade_bound": "Non appena stringi un legame con una lama ancestrale, un'arma senziente che ospita lo spirito di un tuo antenato…",
     "path/bonded": "Quando una mossa ti concede un bonus perché condividi un legame, aggiungi un ulteriore +1.",
@@ -39,10 +39,10 @@ DESCRIZIONI_ASSET = {
     "path/dancer": "Quando Ottieni un vantaggio con +Agilità danzando davanti a un pubblico, aggiungi +1 e ottieni +2 Slancio in caso di successo.",
     "path/devotant": "Quando reciti le preghiere quotidiane, puoi Ottenere un vantaggio chiedendo una benedizione alla tua divinità.",
     "path/empowered": "Quando Soggiorni e ottieni un successo debole o un fallimento, puoi invocare il diritto di ospitalità che ti spetta per titolo o stirpe.",
-    "path/fated": "Se Affronti la morte o Affronti la disperazione prima di aver compiuto il tuo voto epico di partenza, la tua ora non è ancora giunta.",
-    "path/fortune_hunter": "Quando Pronunci un voto di ferro a qualcuno che ti promette un compenso, aggiungi +1 e contrassegna la missione.",
+    "path/fated": "Se Affronti la morte o Affronti la disperazione prima di aver compiuto il tuo giuramento epico di partenza, la tua ora non è ancora giunta.",
+    "path/fortune_hunter": "Quando Pronunci un giuramento di ferro a qualcuno che ti promette un compenso, aggiungi +1 e contrassegna la missione.",
     "path/herbalist": "Quando tenti di Curare con rimedi erboristici e hai almeno +1 Scorte, scegli un'opzione prima di tirare.",
-    "path/honorbound": "Quando Ribalti le sorti, immagina come i tuoi voti ti diano forza in quel momento.",
+    "path/honorbound": "Quando Ribalti le sorti, immagina come i tuoi giuramenti ti diano forza in quel momento.",
     "path/improviser": "Quando Controlli l'equipaggiamento, puoi tirare con +Astuzia al posto di +Scorte.",
     "path/infiltrator": "Quando fai una mossa per entrare, attraversare o nasconderti in una zona controllata dal nemico, aggiungi +1 e ottieni +1 Slancio in caso di successo.",
     "path/lorekeeper": "Sei il custode di un archivio mistico.",
@@ -179,7 +179,7 @@ ABILITA_ASSET = {
     "swordmaster": (
         "Quando Colpisci o Ti scontri e bruci Slancio per migliorare il risultato, infliggi +2 danni. Se lo scontro continua, aggiungi +1 alla prossima mossa.",
         "Quando Ti scontri e ottieni un colpo forte, aggiungi +1 se Colpisci subito dopo.",
-        "Quando Giuri un voto di ferro inginocchiandoti e afferrando la lama della spada, aggiungi +1 e ottieni +1 Slancio con un successo. Se lasci che la lama ti tagli le mani, Resisti al danno (1 danno) in cambio di un ulteriore +1 Slancio con un successo.",
+        "Quando Fai un giuramento di ferro inginocchiandoti e afferrando la lama della spada, aggiungi +1 e ottieni +1 Slancio con un successo. Se lasci che la lama ti tagli le mani, Resisti al danno (1 danno) in cambio di un ulteriore +1 Slancio con un successo.",
     ),
     "thunder_bringer": (
         "Quando Affronti il pericolo, Ottieni un vantaggio o Convinci qualcuno colpendo o rompendo un oggetto, aggiungi +1 e ottieni +1 Slancio con un successo.",
@@ -247,7 +247,7 @@ ABILITA_ASSET = {
         "Una volta per scontro, quando compi una mossa grazie al compagno animale o bestia, puoi ritirare qualsiasi dado. Con un successo ottieni +1 Slancio.",
     ),
     "banner_sworn": (
-        "Quando Giuri un voto di ferro per servire il tuo capo o la tua fazione in missione, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando Fai un giuramento di ferro per servire il tuo capo o la tua fazione in missione, puoi ritirare qualsiasi dado. Quando Adempi al giuramento e segni XP, ottieni 1 XP extra.",
         "Quando Soggiorni o Ti accampi in compagnia di chi condivide il tuo vessillo, aggiungi +1 e ottieni +1 Slancio con un successo.",
         "Quando Entri nella mischia portando il vessillo, aggiungi +1 e ottieni +1 Slancio con un successo. Se bruci Slancio portando il vessillo in combattimento, ottieni +1 Slancio dopo il ripristino.",
     ),
@@ -278,21 +278,21 @@ ABILITA_ASSET = {
     ),
     "devotant": (
         "Con le preghiere quotidiane puoi Ottenere un vantaggio chiedendo una benedizione alla tua divinità. Tira con la sua caratteristica e ottieni +2 Slancio con un successo.",
-        "Quando Giuri un voto di ferro per una missione divina, puoi tirare con la caratteristica della tua divinità e ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando Fai un giuramento di ferro per una missione divina, puoi tirare con la caratteristica della tua divinità e ritirare qualsiasi dado. Quando Adempi al giuramento e segni XP, ottieni 1 XP extra.",
         "Quando Soggiorni diffondendo la parola della tua divinità, puoi tirare con la sua caratteristica. Se lo fai, ottieni +1 Slancio con un successo.",
     ),
     "empowered": (
         "Quando Soggiorni e ottieni un colpo debole o un fallimento, puoi rivendicare l’ospitalità dovuta al tuo titolo o lignaggio. Ritira tutti i dadi e aggiungi +1. Se fallisci, vieni respinto e la tua presunzione causa nuovi guai significativi.",
         "Quando usi titolo o lignaggio per Convincere, aggiungi +1 e ottieni +1 Slancio con un successo.",
-        "Quando rinunci a titolo o lignaggio per Stringere un legame da pari, o Giuri un voto di ferro al servizio di qualcuno di rango inferiore, aggiungi +1 e con un successo ottieni +1 Slancio o +1 Spirito.",
+        "Quando rinunci a titolo o lignaggio per Stringere un legame da pari, o Fai un giuramento di ferro al servizio di qualcuno di rango inferiore, aggiungi +1 e con un successo ottieni +1 Slancio o +1 Spirito.",
     ),
     "fated": (
-        "Se il tuo voto epico di fondo è incompiuto e Affronti la morte o la desolazione, puoi ottenere un colpo forte automatico. Se lo fai, l’asset vale come debilitazione e perdi questa protezione finché non Raggiungi un traguardo del voto.",
-        "Quando Raggiungi un traguardo del tuo voto di fondo, ottieni +2 Slancio o +1 Spirito.",
-        "Ogni due caselle piene sulla traccia del voto di fondo ottieni 1 XP. Quando Adempi al voto, immagina il tuo sacrificio finale e puoi ritirare qualsiasi dado.",
+        "Se il tuo giuramento epico di fondo è incompiuto e Affronti la morte o la desolazione, puoi ottenere un colpo forte automatico. Se lo fai, l’asset vale come debilitazione e perdi questa protezione finché non Raggiungi un traguardo del giuramento.",
+        "Quando Raggiungi un traguardo del tuo giuramento di fondo, ottieni +2 Slancio o +1 Spirito.",
+        "Ogni due caselle piene sulla traccia del giuramento di fondo ottieni 1 XP. Quando Adempi al giuramento, immagina il tuo sacrificio finale e puoi ritirare qualsiasi dado.",
     ),
     "fortune_hunter": (
-        "Quando Giuri un voto di ferro in cambio di un pagamento, aggiungi +1 e contrassegna la missione. Quando Adempi al voto con successo, ottieni Ricchezza pari al rango della missione. Quando sfrutti la Ricchezza in una mossa in cui le risorse contano, aggiungi la Ricchezza attuale e poi perdine 1.",
+        "Quando Fai un giuramento di ferro in cambio di un pagamento, aggiungi +1 e contrassegna la missione. Quando Adempi al giuramento con successo, ottieni Ricchezza pari al rango della missione. Quando sfrutti la Ricchezza in una mossa in cui le risorse contano, aggiungi la Ricchezza attuale e poi perdine 1.",
         "In una comunità o durante uno scambio puoi perdere 1 Ricchezza e ottenere +2 Scorte.",
         "Quando Ti rifornisci recuperando o saccheggiando e ottieni un colpo forte con coincidenza, puoi trovare un oggetto di valore. In tal caso ottieni +1 Scorte anziché +2 e +1 Ricchezza.",
     ),
@@ -302,9 +302,9 @@ ABILITA_ASSET = {
         "Quando Ti accampi e scegli di rifocillarti, puoi preparare un pasto ristoratore. Tu e i tuoi compagni ottenete +1 Salute. Gli alleati che si rifocillano ottengono anch’essi +1 Salute senza perdere Scorte.",
     ),
     "honorbound": (
-        "Quando Ribalti le sorti, immagina come i voti ti diano forza. Alla mossa aggiungi +2 anziché +1 e ottieni +1 Slancio con un successo.",
+        "Quando Ribalti le sorti, immagina come i giuramenti ti diano forza. Alla mossa aggiungi +2 anziché +1 e ottieni +1 Slancio con un successo.",
         "Quando Ottieni un vantaggio o Convinci dicendo una verità scomoda, aggiungi +1 e ottieni +1 Slancio con un successo. Con un colpo debole o un fallimento immagina come la verità complichi la situazione.",
-        "Se fallisci quando Adempi al voto, puoi ritirare un dado sfida. Se fallisci ancora, riduci lo Spirito massimo di 1. Lo recuperi quando ottieni un colpo forte in un successivo Adempiere al voto.",
+        "Se fallisci quando Adempi al giuramento, puoi ritirare un dado sfida. Se fallisci ancora, riduci lo Spirito massimo di 1. Lo recuperi quando ottieni un colpo forte in un successivo Adempiere al giuramento.",
     ),
     "improviser": (
         "Quando Controlli l’equipaggiamento, puoi tirare con +Astuzia anziché +Scorte. Immagina la soluzione ingegnosa e ottieni +1 Slancio con un successo.",
@@ -318,7 +318,7 @@ ABILITA_ASSET = {
     ),
     "lorekeeper": (
         "Custodisci un archivio mistico. Quando Ottieni un vantaggio o Raccogli informazioni ricordando i tuoi studi, aggiungi +1, oppure +2 se puoi consultare l’archivio per qualche ora. Con un successo immagina il sapere oscuro ma utile che applichi e ottieni +1 Slancio.",
-        "Quando scopri un luogo o oggetto che custodisce conoscenze perdute e Giuri un voto di ferro per recuperarle, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando scopri un luogo o oggetto che custodisce conoscenze perdute e Fai un giuramento di ferro per recuperarle, puoi ritirare qualsiasi dado. Quando Adempi al giuramento e segni XP, ottieni 1 XP extra.",
         "Una sola volta puoi consultare i segreti proibiti dell’archivio. Aumenta Astuzia di 1 e tira un dado d’azione. Con 1–3 devi anche segnare Corrotto oppure Affrontare la desolazione ignorando lo Slancio.",
     ),
     "loyalist": (
@@ -332,9 +332,9 @@ ABILITA_ASSET = {
         "Quando Affronti la morte o la desolazione indossando la maschera, puoi tirare con la sua caratteristica anziché +Cuore.",
     ),
     "oathbreaker": (
-        "Questo asset vale come debilitazione. Una sola volta, quando Giuri un voto di ferro per redimerti (almeno Estremo), contrassegnalo. Quando Raggiungi un traguardo di quel voto, ottieni +2 Slancio.",
-        "Quando Ottieni un vantaggio o Convinci ribadendo il tuo impegno per quel voto, aggiungi +1 e ottieni +1 Slancio con un successo.",
-        "Quando Adempi al voto contrassegnato con un successo, ti redimi e attivi gratuitamente questa abilità. Puoi poi aumentare una caratteristica di 1 e scartare l’asset.",
+        "Questo asset vale come debilitazione. Una sola volta, quando Fai un giuramento di ferro per redimerti (almeno Estremo), contrassegnalo. Quando Raggiungi un traguardo di quel giuramento, ottieni +2 Slancio.",
+        "Quando Ottieni un vantaggio o Convinci ribadendo il tuo impegno per quel giuramento, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Adempi al giuramento contrassegnato con un successo, ti redimi e attivi gratuitamente questa abilità. Puoi poi aumentare una caratteristica di 1 e scartare l’asset.",
     ),
     "outcast": (
         "Quando le Scorte scendono a 0, sottrai le perdite rimanenti allo Slancio. Poi tira con +Astuzia. Colpo forte: ottieni +1 Scorte. Colpo debole: puoi perdere 2 Slancio per ottenere +1 Scorte. Fallimento: Resti senza scorte.",
@@ -347,7 +347,7 @@ ABILITA_ASSET = {
         "Quando Ottieni un vantaggio rivelando la tua vera identità in un momento drammatico, puoi ritirare qualsiasi dado.",
     ),
     "revenant": (
-        "A 0 Salute aggiungi +1 quando Resisti al danno o Affronti la morte. Se poi bruci Slancio per migliorare il risultato, immagina quale legame o voto ti trattiene in questo mondo e ottieni +2 Slancio dopo il ripristino.",
+        "A 0 Salute aggiungi +1 quando Resisti al danno o Affronti la morte. Se poi bruci Slancio per migliorare il risultato, immagina quale legame o giuramento ti trattiene in questo mondo e ottieni +2 Slancio dopo il ripristino.",
         "Quando fai una mossa per investigare, affrontare o interagire con un orrore, uno spirito o un altro non morto, aggiungi +1.",
         "Quando uccidi un nemico per Porre fine allo scontro, puoi bruciare Slancio per annullare un solo dado sfida se il tuo Slancio è maggiore del suo valore. Se lo fai, Resisti allo stress (2 stress).",
     ),
@@ -364,7 +364,7 @@ ABILITA_ASSET = {
     "shadow_kin": (
         "Indurisci il cuore: riduci Cuore di 1 e aumenta Ombra di 2, fino a un massimo di 4.",
         "Sei in sintonia con i reami d’ombra. Quando celebri un rituale, aggiungi +1.",
-        "Quando Affronti la morte puoi tirare con +Ombra anziché +Cuore. Con un colpo debole, se accetti la missione della morte, puoi tirare con +Ombra anziché +Cuore e ritirare qualsiasi dado quando Giuri il voto di ferro. Quando Adempi a quel voto e segni XP, ottieni 2 XP extra.",
+        "Quando Affronti la morte puoi tirare con +Ombra anziché +Cuore. Con un colpo debole, se accetti la missione della morte, puoi tirare con +Ombra anziché +Cuore e ritirare qualsiasi dado quando Fai il giuramento di ferro. Quando Adempi a quel giuramento e segni XP, ottieni 2 XP extra.",
     ),
     "sighted": (
         "Quando Affronti il pericolo o Raccogli informazioni per riconoscere o individuare forze mistiche, aggiungi +1 e ottieni +1 Slancio con un successo.",
@@ -373,13 +373,13 @@ ABILITA_ASSET = {
     ),
     "slayer": (
         "Quando Raccogli informazioni seguendo le tracce di una bestia o di un orrore, oppure Ottieni un vantaggio preparandoti a combatterlo, aggiungi +1 e ottieni +1 Slancio con un successo.",
-        "Quando Giuri un voto di ferro per uccidere una bestia o un orrore, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando Fai un giuramento di ferro per uccidere una bestia o un orrore, puoi ritirare qualsiasi dado. Quando Adempi al giuramento e segni XP, ottieni 1 XP extra.",
         "Quando uccidi una bestia o un orrore di rango almeno Formidabile, puoi prendere un trofeo. Scegli un uso, una sola volta: ritirare qualsiasi dado quando tu o un alleato eseguite un rituale, oppure ritirare qualsiasi dado quando Soggiorni.",
     ),
     "spirit_bound": (
         "Ti perseguita lo spirito di qualcuno la cui morte è dovuta alle tue azioni o omissioni. Quando lo consulti per Ottenere un vantaggio o Raccogliere informazioni, aggiungi +1 e ottieni +2 Slancio con un successo. Con un colpo debole, Resisti anche allo stress (1 stress).",
         "Quando Affronti la morte guidato dallo spirito, aggiungi +1. Con un colpo forte immagina cosa impari e ottieni 1 XP.",
-        "Una sola volta, quando Adempi con successo a un voto di rango almeno Formidabile al servizio dello spirito, scegli: liberalo, ottieni 2 XP per ogni abilità attiva e scarta l’asset; oppure approfondisci il legame e aggiungi un altro +1 quando sfrutti l’asset.",
+        "Una sola volta, quando Adempi con successo a un giuramento di rango almeno Formidabile al servizio dello spirito, scegli: liberalo, ottieni 2 XP per ogni abilità attiva e scarta l’asset; oppure approfondisci il legame e aggiungi un altro +1 quando sfrutti l’asset.",
     ),
     "storyweaver": (
         "Quando Ottieni un vantaggio, Convinci o Stringi un legame con un canto, una poesia o un racconto ispiratore, immagina cosa racconti. Aggiungi +1 e ottieni +1 Slancio con un successo.",
@@ -393,7 +393,7 @@ ABILITA_ASSET = {
     ),
     "veteran": (
         "Quando bruci Slancio per migliorare un tiro in combattimento, immagina come l’esperienza ti avvantaggi. Ottieni +1 Slancio dopo il ripristino e aggiungi +1 alla prossima mossa. Una volta per scontro, se trasformi un fallimento in colpo debole bruciando Slancio, ottieni anche l’iniziativa.",
-        "Quando Giuri un voto di ferro a qualcuno che ha combattuto con te o Stringi un legame con questa persona, aggiungi +2 e ottieni +2 Slancio con un successo.",
+        "Quando Fai un giuramento di ferro a qualcuno che ha combattuto con te o Stringi un legame con questa persona, aggiungi +2 e ottieni +2 Slancio con un successo.",
         "Quando Ti rifornisci saccheggiando i caduti sul campo di battaglia, aggiungi +1 e ottieni +1 Slancio con un successo.",
     ),
     "waterborn": (
@@ -404,7 +404,7 @@ ABILITA_ASSET = {
     "wayfinder": (
         "Quando Intraprendi un viaggio, ottieni +1 Slancio con un colpo forte. Se bruci Slancio per migliorare l’esito, ottieni anche +1 Slancio dopo il ripristino.",
         "Quando Ottieni un vantaggio o Raccogli informazioni studiando il paesaggio o esplorando il percorso, aggiungi +1 e ottieni +1 Slancio con un successo.",
-        "Quando Giuri un voto di ferro per guidare qualcuno in sicurezza durante un viaggio pericoloso, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando Fai un giuramento di ferro per guidare qualcuno in sicurezza durante un viaggio pericoloso, puoi ritirare qualsiasi dado. Quando Adempi al giuramento e segni XP, ottieni 1 XP extra.",
     ),
     "weaponmaster": (
         "Quando Ottieni un vantaggio valutando il nemico in combattimento o in una situazione tesa che può degenerare, aggiungi +1 e ottieni +1 Slancio con un successo.",

@@ -261,11 +261,12 @@ def adventure_view(
             text, _ = web_suggestions.separate(text, is_ironsworn)
             if is_ironsworn:
                 text = re.sub(
-                    r"\A(Traccia creata: )?[0-9a-f]{8} · (?=(?:voto|viaggio|combattimento|legame|altro) · [^\r\n]+"
+                    r"\A(Traccia creata: )?[0-9a-f]{8} · (?=(?:voto|giuramento|viaggio|combattimento|legame|altro) · [^\r\n]+"
                     r" \((?:Problematico|Pericoloso|Formidabile|Estremo|Epico)\) (?:10|[0-9])/10(?: \[completata\])?\Z)",
                     lambda match: match[1] or "Progresso registrato: ",
                     text,
                 )
+                text = re.sub(r"\A(Traccia creata: |Progresso registrato: )voto(?= · )", r"\1giuramento", text)
         story.append({"role": role, "text": text})
     suggestion = web_suggestions.latest(adventure, is_ironsworn)
     if suggestion and story:

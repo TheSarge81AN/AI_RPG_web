@@ -118,7 +118,7 @@ const IRONSWORN_COMMANDS = [
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di Affrontare il pericolo.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
-  {label:'/voto [rango] [testo]', value:'/voto ', description:'Giura un voto con il personaggio selezionato.'},
+  {label:'/voto [rango] [testo]', value:'/voto ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
   {label:'/traccia [tipo] [rango] [nome]', value:'/traccia ', description:'Crea una traccia di progresso.'},
   {label:'/tracce', value:'/tracce', description:'Elenca le tracce di progresso.'},
   {label:'/segna [traccia] [n]', value:'/segna ', description:'Segna il progresso su una traccia.'},
@@ -2212,12 +2212,12 @@ function showProgressTracks(tracks, actor, adventureId, title) {
     const name = document.createElement('strong');
     name.textContent = track.name;
     const details = document.createElement('p');
-    details.textContent = `${track.kind} · ${track.rank} · ${track.progress}/10${track.abandoned ? ' · Abbandonata' : track.completed ? ' · Completata' : ''}`;
+    details.textContent = `${track.kind_label ?? (track.kind === 'voto' ? 'giuramento' : track.kind)} · ${track.rank} · ${track.progress}/10${track.abandoned ? ' · Abbandonata' : track.completed ? ' · Completata' : ''}`;
     row.append(name, details);
     if (track.vow_choice) {
       details.textContent += ' · Fallimento: scelta in sospeso';
-      appendIronswornAction(row, 'Rinnova il voto', `/esitovoto ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
-      appendIronswornAction(row, 'Rinuncia al voto', `/esitovoto ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
+      appendIronswornAction(row, 'Rinnova il giuramento', `/esitovoto ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
+      appendIronswornAction(row, 'Rinuncia al giuramento', `/esitovoto ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
     } else if (track.can_mark) {
       appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
     }

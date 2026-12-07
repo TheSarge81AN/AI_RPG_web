@@ -424,7 +424,7 @@ def perform_ironsworn_action(
         tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
         track = ironsworn_tracce.trova_traccia(tracks, action.split()[1])
         if track["tipo"] == "voto" and track.get("proprietario") not in ("", None, actor):
-            return 403, {"error": "Seleziona il personaggio che ha giurato il voto."}
+            return 403, {"error": "Seleziona il personaggio che ha fatto il giuramento."}
     if reject_suggestion:
         if command == "segna":
             summary = "Proposta di avanzamento rifiutata. Progresso attuale: " + ironsworn_tracce.descrivi(
@@ -513,7 +513,7 @@ def perform_ironsworn_action(
     AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
     message = f"[{actor}] {original_action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
     if command == "completa" and track and ironsworn_sessione.voto_in_attesa(track):
-        message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il voto o rinunciare."
+        message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il giuramento o rinunciare."
     user_saved = narrative and (bool(values) or command in ("slancio", "esitovoto", "costopericolo"))
     with LOCK, DB.conn:
         if values:
@@ -552,6 +552,7 @@ def perform_ironsworn_action(
         result["progress_tracks"] = [
             {
                 "id": track["id"], "name": track["nome"], "kind": track["tipo"],
+                "kind_label": ironsworn_tracce.nome_tipo(track["tipo"]),
                 "rank": ironsworn_tracce.RANGHI[track["rango"]][0],
                 "progress": ironsworn_tracce.caselle_piene(track),
                 "completed": track["completata"] and not ironsworn_sessione.voto_in_attesa(track),
@@ -567,7 +568,7 @@ def perform_ironsworn_action(
         result["track_actor"] = actor
         result["track_title"] = {
             "traccia": "Traccia creata", "tracce": "Tracce di progresso", "segna": "Progresso aggiornato",
-            "completa": "Voto fallito",
+            "completa": "Giuramento fallito",
         }[command]
     return 200, result
 

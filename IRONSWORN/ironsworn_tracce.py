@@ -22,6 +22,14 @@ ALIAS_RANGHI = {
 TIPI = ("voto", "viaggio", "combattimento", "legame", "altro")
 
 
+def normalizza_tipo(tipo: str) -> str:
+    return "voto" if tipo == "giuramento" else tipo
+
+
+def nome_tipo(tipo: str) -> str:
+    return "giuramento" if tipo == "voto" else tipo
+
+
 def normalizza_rango(rango: str) -> str:
     chiave = str(rango).strip().lower()
     chiave = ALIAS_RANGHI.get(chiave, chiave)
@@ -31,6 +39,7 @@ def normalizza_rango(rango: str) -> str:
 
 
 def nuova_traccia(tipo: str, nome: str, rango: str, proprietario: str = "") -> dict:
+    tipo = normalizza_tipo(tipo)
     if tipo not in TIPI:
         raise ValueError(f"Tipo di traccia sconosciuto: {tipo}")
     return {
@@ -70,5 +79,5 @@ def trova_traccia(tracce: list[dict], riferimento: str) -> Optional[dict]:
 def descrivi(traccia: dict, *, mostra_id: bool = True) -> str:
     stato = " [completata]" if traccia.get("completata") else ""
     prefisso = f"{traccia['id']} · " if mostra_id else ""
-    return (f"{prefisso}{traccia['tipo']} · {traccia['nome']} "
+    return (f"{prefisso}{nome_tipo(traccia['tipo'])} · {traccia['nome']} "
             f"({RANGHI[traccia['rango']][0]}) {caselle_piene(traccia)}/10{stato}")

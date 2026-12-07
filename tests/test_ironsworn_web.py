@@ -31,7 +31,7 @@ def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **opt
 		assert "giurato esplicitamente" in system_prompt
 		return "Registriamo il voto?\n[AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]"
 	if action == "[Aela] Scopro il covo dei ladri.":
-		track = next(line for line in system_prompt.splitlines() if "voto · Recuperare la mappa" in line)
+		track = next(line for line in system_prompt.splitlines() if "giuramento · Recuperare la mappa" in line)
 		return "Hai una pista decisiva. Segniamo il progresso?\n[AZIONE PROPOSTA: /segna " + track.split()[0] + "]"
 	response = "Il vento freddo soffia sulle Terre del Ferro."
 	if "come dotazione iniziale" in system_prompt and "Aela" in storia[-1]["parts"][0]["text"]:
@@ -245,7 +245,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert request('/api/action', b, {**proposal, 'actor': 'Brenn'})[0] == 403
 		status, data, _ = request('/api/action', a, proposal)
 		assert status == 200 and data['progress_marked']
-		confirmation = 'Progresso registrato: voto · Recuperare la mappa (Pericoloso) 2/10'
+		confirmation = 'Progresso registrato: giuramento · Recuperare la mappa (Pericoloso) 2/10'
 		assert data['output'] == confirmation and data['adventure']['storia'][-1]['text'] == confirmation
 		assert map_track()['tacche'] == 8
 		assert request('/api/action', a, proposal)[0] == 409

@@ -27,12 +27,12 @@ AIUTO = (
     "/costopericolo — riapri la scelta del costo di Affrontare il pericolo\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
-    "/voto <rango> <testo> — giura un voto (problematico, pericoloso, formidabile, estremo, epico)\n"
+    "/voto <rango> <testo> — fai un giuramento di ferro (problematico, pericoloso, formidabile, estremo, epico)\n"
     "/traccia <tipo> <rango> <nome> — crea una traccia (viaggio, combattimento, legame, altro)\n"
     "/tracce — elenca le tracce\n"
     "/segna <traccia> [n] — segna progresso\n"
-    "/completa <traccia> [mossa] — tiro di progresso (per un voto: Adempiere al voto)\n"
-    "/esitovoto <traccia> rinnova|rinuncia — scegli dopo un voto fallito"
+    "/completa <traccia> [mossa] — tiro di progresso (per un giuramento: Adempi al Tuo Giuramento)\n"
+    "/esitovoto <traccia> rinnova|rinuncia — scegli dopo un giuramento fallito"
 )
 
 COSTI_PERICOLO = {
@@ -262,7 +262,7 @@ def _esegui_comando(stato, attore, testo, rng):
 
             if esistente is not None:
                 return (
-                    "Voto già giurato; nessuna traccia duplicata è stata creata.\n"
+                    "Giuramento già fatto. La traccia esiste già.\n"
                     f"{tracce.descrivi(esistente)}"
                 )
 
@@ -277,7 +277,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 rng,
             )
             stato["tracce"].append(t)
-            return f"Voto giurato: {tracce.descrivi(t)}\n" + _formatta(risultato)
+            return f"Giuramento di ferro: {tracce.descrivi(t)}\n" + _formatta(risultato)
         if cmd == "traccia":
             if len(args) < 3:
                 raise ValueError("Uso: /traccia <tipo> <rango> <nome>")
@@ -305,16 +305,16 @@ def _esegui_comando(stato, attore, testo, rng):
                 raise ValueError("Uso: /esitovoto <traccia> rinnova|rinuncia")
             t = tracce.trova_traccia(stato["tracce"], args[0])
             if not t or not voto_in_attesa(t) or (len(args) == 3 and args[2] != t.get("evento_completamento")):
-                raise ValueError("Non c'è un fallimento in attesa di una scelta per questo voto.")
+                raise ValueError("Non c'è un fallimento in attesa di una scelta per questo giuramento.")
             if t.get("proprietario") and t["proprietario"] != attore:
-                raise ValueError("Seleziona il personaggio che ha giurato il voto.")
+                raise ValueError("Seleziona il personaggio che ha fatto il giuramento.")
             t["decisione_fallimento"] = args[1]
             t["completata"] = args[1] == "rinuncia"
             if args[1] == "rinnova":
                 ranghi = list(tracce.RANGHI)
                 t["rango"] = ranghi[min(ranghi.index(t["rango"]) + 1, len(ranghi) - 1)]
                 t["tacche"] = min(4, t["tacche"])
-                return f"Voto rinnovato: {tracce.descrivi(t)}"
+                return f"Giuramento rinnovato: {tracce.descrivi(t)}"
             stress = list(tracce.RANGHI).index(t["rango"]) + 1
             perso = min(stress, pg["indicatori"]["spirit"])
             spirito = pgmod.cambia_indicatore(pg, "spirit", -perso)
@@ -322,7 +322,7 @@ def _esegui_comando(stato, attore, testo, rng):
             if stress > perso:
                 slancio = pgmod.cambia_slancio(pg, -(stress - perso))
                 nota += f" Slancio −{stress - perso} → {slancio}."
-            return f"Voto abbandonato: {t['nome']}. {nota}\nOra tira /mossa endure_stress."
+            return f"Giuramento abbandonato: {t['nome']}. {nota}\nOra tira /mossa endure_stress."
         if cmd == "completa":
             if not args:
                 raise ValueError("Uso: /completa <traccia> [mossa]")
@@ -332,7 +332,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 raise ValueError("Traccia non trovata o ambigua.")
 
             if voto_in_attesa(t):
-                return "Il tiro del voto è già fallito. Scegli se rinnovare l'impegno o rinunciare."
+                return "Il tiro per il giuramento è già fallito. Scegli se rinnovare l'impegno o rinunciare."
             if t.get("completata"):
                 return (
                     "Questa traccia è già stata completata; "
@@ -363,7 +363,7 @@ def _esegui_comando(stato, attore, testo, rng):
             )
             output = _formatta(risultato)
             if fallimento_voto:
-                output += "\nScegli se rinnovare l'impegno o rinunciare al voto."
+                output += "\nScegli se rinnovare l'impegno o rinunciare al giuramento."
             return output
     except KeyError as e:
         raise ValueError(str(e.args[0])) from e

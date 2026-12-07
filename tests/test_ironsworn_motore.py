@@ -28,6 +28,9 @@ def test_catalogo_italiano_copre_i_dati_classic():
         if key != "name/elf":
             assert len(RIGHE_ORACOLI[key]) == len(oracle["rows"])
     assert oracoli.tira_oracolo("Regione", FakeRng(1))["testo"] == "Isole Barriera"
+    assert dati.trova_mossa("Adempi al Tuo Giuramento")[0] == dati.trova_mossa("Adempiere al voto")[0]
+    track = tracce.nuova_traccia("giuramento", "Proteggere Skerry", "pericoloso")
+    assert track["tipo"] == "voto" and tracce.descrivi(track, mostra_id=False).startswith("giuramento · ")
 
 
 def eroe():
@@ -140,7 +143,7 @@ class SessioneTests(unittest.TestCase):
         sessione.aggiungi_personaggio(stato, eroe())
         rng = random.Random(7)
         self.assertIn("Aela", sessione.esegui_comando(stato, "Aela", "/scheda", rng))
-        self.assertIn("Voto giurato", sessione.esegui_comando(stato, "Aela", "/voto pericoloso Salvare il villaggio", rng))
+        self.assertIn("Giuramento di ferro", sessione.esegui_comando(stato, "Aela", "/voto pericoloso Salvare il villaggio", rng))
         self.assertEqual(len(stato["tracce"]), 1)
         sessione.esegui_comando(stato, "Aela", "/segna salvare 2", rng)
         self.assertEqual(stato["tracce"][0]["tacche"], 16)

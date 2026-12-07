@@ -34,7 +34,7 @@ _RIGHE = {
     Rischio | Abilità | Prezzo | Alleato | Battaglia | Sicurezza | Sopravvivenza | Arma | Ferita | Riparo |
     Capo | Paura | Tempo | Dovere | Segreto | Innocenza | Reputazione | Direzione | Morte | Onore |
     Lavoro | Soluzione | Strumento | Equilibrio | Amore | Barriera | Creazione | Decadenza | Commercio | Legame |
-    Speranza | Superstizione | Pace | Inganno | Storia | Mondo | Voto | Protezione | Natura | Opinione |
+    Speranza | Superstizione | Pace | Inganno | Storia | Mondo | Giuramento | Protezione | Natura | Opinione |
     Fardello | Vendetta | Opportunità | Fazione | Pericolo | Corruzione | Libertà | Debito | Odio | Possesso |
     Straniero | Passaggio | Terra | Creatura | Malattia | Vantaggio | Sangue | Lingua | Diceria | Debolezza |
     Avidità | Famiglia | Risorsa | Struttura | Sogno | Comunità | Guerra | Presagio | Premio | Destino |
@@ -66,7 +66,7 @@ _RIGHE = {
     Silenzioso | Onesto | Famigerato | Morente | Solitario | Artistico | Disabile | Confuso | Manipolatore | Rilassato |
     Furtivo | Sicuro di sé | Debole | Amichevole | Saggio | Influente | Giovane | Avventuroso | Oppresso | Vendicativo |
     Collaborativo | Corazzato | Apatico | Determinato | Leale | Malato | Religioso | Egoista | Anziano | Fervente |
-    Violento | Cordiale | Irascibile | Testardo | Incompetente | Avido | Codardo | Ossessionato | Sconsiderato | Legato a un voto di ferro
+    Violento | Cordiale | Irascibile | Testardo | Incompetente | Avido | Codardo | Ossessionato | Sconsiderato | Legato a un giuramento di ferro
     """,
     "moves/endure_harm": """
     La ferita è mortale. Affronta la morte. |
@@ -77,7 +77,7 @@ _RIGHE = {
     """,
     "moves/endure_stress": """
     Sei sopraffatto. Affronta la desolazione. |
-    Ti arrendi. Abbandona un voto, possibilmente legato alla crisi che stai attraversando. |
+    Ti arrendi. Abbandona un giuramento, possibilmente legato alla crisi che stai attraversando. |
     Cedi a una paura o a una compulsione e agisci contro il tuo buon senso. |
     Perseveri.
     """,
