@@ -323,7 +323,13 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			assert status == 200 and 'Colpo debole' in data['output'], data
 			choice = data['danger_choice']
 			assert {option['value'] for option in choice['options']} == {'slancio', 'salute', 'spirito', 'scorte'}
-			assert manual('/costopericolo')[1]['danger_choice'] == choice
+			reopened = manual('/costopericolo')[1]
+			assert reopened['danger_choice'] == choice and reopened['slash']
+			assert all(f"/costopericolo {option['value']} {choice['id']}" in reopened['output']
+				for option in choice['options'])
+			_, state, _ = request('/api/state', a)
+			view = next(adv for adv in state['adventures'] if adv['id'] == manual_id)
+			assert view['danger_pending'] and view['danger_resumptions'] == [{'actor': 'Aela', 'command': '/costopericolo'}]
 			assert manual('Proseguo subito.')[0] == 409
 			assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela') == before_cost
 			command = f"/costopericolo {cost} {choice['id']}"

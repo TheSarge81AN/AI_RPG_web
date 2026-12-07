@@ -138,7 +138,7 @@ class WebHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             cache_control = (
                 "no-cache"
-                if path in ("service-worker.js", "app.webmanifest", "javascript/app.js", "css/app.css")
+                if path in ("/service-worker.js", "/app.webmanifest", "/javascript/app.js", "/css/app.css")
                 else "public, max-age=3600"
             )
             self.send_header("Cache-Control", cache_control)
@@ -151,6 +151,7 @@ class WebHandler(BaseHTTPRequestHandler):
             payload = PAGE.encode("utf-8")
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(payload)
             return

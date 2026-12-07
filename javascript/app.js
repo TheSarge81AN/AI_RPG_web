@@ -1290,9 +1290,19 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (activeDrawerCommand === '/riassunto') closeInventory();
+    if (activeDrawerCommand === '/riassunto' || activeDrawerCommand === '/costopericolo') closeInventory();
   }
   renderActionActor(adv);
+  const resumptions = document.getElementById('dangerResumptions');
+  resumptions.replaceChildren();
+  resumptions.hidden = !adv?.danger_pending;
+  for (const {actor, command} of adv?.danger_resumptions || []) {
+    const label = command === '/slancio' ? 'Riprendi la scelta dello Slancio' : 'Scegli il costo del tiro';
+    appendIronswornAction(resumptions, label, command, actor, adv.id, `${label} per ${actor}`);
+  }
+  if (adv?.danger_pending && !resumptions.hasChildNodes()) {
+    resumptions.textContent = 'Il gruppo è in attesa della scelta di un costo.';
+  }
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
@@ -1337,7 +1347,7 @@ function renderActive(allowAutoScroll = true) {
     const diceLink = showDiceLink
       ? `<a class="message-dice-link" href="${DICE_SIMULATOR_URL}" target="_blank" rel="noopener noreferrer" title="Apri i dadi online in un popup" aria-label="Apri i dadi online in un popup">${DICE_ICON}</a>`
       : '';
-    const suggestion = m.isFinalFragment !== false && m.suggestion;
+    const suggestion = !adv.danger_pending && m.isFinalFragment !== false && m.suggestion;
     const statIcon = suggestion && ironswornStatIcon(suggestion.stat);
     const statName = statIcon && state.ironsworn.options.statistiche.find(stat => stat.key === suggestion.stat)?.nome;
     const label = suggestion && escapeHtml(statName ? `${suggestion.label} con ${statName}` : suggestion.label);
@@ -2175,15 +2185,16 @@ async function sendAction(suggestion) {
       return;
     }
     if (result.danger_choice) {
-      const {id, options} = result.danger_choice;
+      const {id, options, summary: recap} = result.danger_choice;
       const content = document.createDocumentFragment();
       const summary = document.createElement('p');
-      summary.textContent = result.output;
+      summary.textContent = recap || result.output;
       content.append(summary);
       for (const {value, label} of options) {
         appendIronswornAction(content, label, `/costopericolo ${value} ${id}`, result.track_actor, payload.adventure_id);
       }
-      openDrawer('Scegli il costo di Affrontare il pericolo', content);
+      openDrawer('Scegli il costo di Affrontare il pericolo', content, null, '/costopericolo');
+      void refresh().catch(() => {});
       return;
     }
     await refresh();

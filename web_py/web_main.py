@@ -488,17 +488,19 @@ def perform_ironsworn_action(
             }
         pending_cost = ironsworn_sessione.costo_pericolo_in_attesa(session, actor)
         if pending_cost:
-            with LOCK, DB.conn:
-                IRONSWORN_DB.salva(actor_pg, commit=False)
-                DB.salva_metadati_avventura(adventure, commit=False)
+            if command != "costopericolo":
+                with LOCK, DB.conn:
+                    IRONSWORN_DB.salva(actor_pg, commit=False)
+                    DB.salva_metadati_avventura(adventure, commit=False)
+            cost_id = pending_cost["id"]
+            options = [{"value": value, "label": label}
+                       for value, label in ironsworn_sessione.COSTI_PERICOLO.items()]
+            summary = pending_cost["riepilogo"]
+            commands = "\n".join(f"{option['label']}\n/costopericolo {option['value']} {cost_id}" for option in options)
             return 200, {
-                "ok": True, "output": pending_cost["riepilogo"], "track_actor": actor,
+                "ok": True, "slash": True, "output": f"{summary}\n\n{commands}", "track_actor": actor,
                 "danger_choice": {
-                    "id": pending_cost["id"],
-                    "options": [
-                        {"value": value, "label": label}
-                        for value, label in ironsworn_sessione.COSTI_PERICOLO.items()
-                    ],
+                    "id": cost_id, "summary": summary, "options": options,
                 },
             }
     AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
@@ -732,6 +734,16 @@ def build_api_state(user):
             adventure, user, party_ironsworn=party_ironsworn, proprietari_ironsworn=iron_owners,
         )
         view.update(rosters[adventure["id"]])
+        if is_ironsworn and view["joined"]:
+            session = adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {})
+            view["danger_pending"] = bool(session.get("costo_pericolo_in_sospeso"))
+            view["danger_resumptions"] = [
+                {"actor": pg["nome"], "command": "/slancio" if ironsworn_sessione.tiro_in_attesa(session, pg["nome"])
+                 else "/costopericolo"}
+                for pg in party_ironsworn
+                if not pg.get("morto") and iron_owners[pg["nome"]] == user["id"]
+                and ironsworn_sessione.costo_pericolo_in_attesa(session, pg["nome"])
+            ]
         view["online_member_count"] = online_counts.get(adventure["id"], 0)
         revision_data = [adventure["revisione_cronaca"], {k: v for k, v in view.items() if k != "storia"}]
         if view["joined"]:

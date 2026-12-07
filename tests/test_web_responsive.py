@@ -90,11 +90,22 @@ script = """
 	await danger;
 	check(doc.getElementById('inventoryTitle').textContent === 'Scegli il costo di Affrontare il pericolo' &&
 	  doc.body.classList.contains('inventory-open'), 'drawer del costo');
+	doc.getElementById('inventoryClose').click();
+	await page.refresh(true);
+	const resume = doc.getElementById('dangerResumptions');
+	check(!resume.hidden && resume.querySelector('button').textContent === 'Scegli il costo del tiro', 'costo visibile dopo il ricaricamento dello stato');
+	check(!doc.querySelector('.accept-suggestion'), 'nessuna mossa precedente mentre il costo è in sospeso');
+	await resume.querySelector('button').onclick();
+	check(doc.body.classList.contains('inventory-open'), 'riapertura dal pulsante');
+	doc.getElementById('inventoryClose').click();
+	action.value = '/costopericolo';
+	await page.sendAction();
+	check(doc.body.classList.contains('inventory-open'), 'riapertura dal comando digitato');
 	const costs = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
 	check(costs.length === 4 && costs[1].textContent.includes('Resistere al danno') &&
 	  costs[2].textContent.includes('Resistere allo stress'), 'tutti i costi in italiano');
 	await costs[3].onclick();
-	check(!doc.body.classList.contains('inventory-open') &&
+	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
 	  doc.getElementById('messages').textContent.includes('Costo scelto: Sacrifica risorse'), 'costo registrato e drawer chiuso');
   }
   async function checkRecap(doc, adventureId, otherAdventureId) {
