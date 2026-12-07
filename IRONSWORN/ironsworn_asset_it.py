@@ -84,3 +84,426 @@ DESCRIZIONI_ASSET = {
     "ritual/visage": "Quando ti dipingi con sangue e cenere, tira con +Astuzia.",
     "ritual/ward": "Quando percorri un ampio cerchio cospargendo il terreno di sale, tira con +Astuzia.",
 }
+
+CATEGORIE = {"combat_talent": "Talenti di combattimento", "companion": "Compagni", "path": "Percorsi", "ritual": "Rituali"}
+
+NOMI_ASSET = {
+    "archer": "Arciere", "berserker": "Furioso", "brawler": "Lottatore", "cutthroat": "Tagliagole",
+    "duelist": "Duellante", "fletcher": "Fabbricante di frecce", "ironclad": "Corazzato",
+    "long_arm": "Maestro del bastone", "shield_bearer": "Portascudo", "skirmisher": "Schermagliatore",
+    "slinger": "Fromboliere", "sunderer": "Spaccatore", "swordmaster": "Maestro di spada", "thunder_bringer": "Portatore di tuono",
+    "cave_lion": "Leone delle caverne", "giant_spider": "Ragno gigante", "hawk": "Falco", "horse": "Cavallo",
+    "hound": "Segugio", "kindred": "Anima affine", "mammoth": "Mammut", "owl": "Gufo",
+    "raven": "Corvo", "young_wyvern": "Viverna giovane",
+    "alchemist": "Alchimista", "animal_kin": "Affine agli animali", "banner_sworn": "Devoto al vessillo",
+    "battle_scarred": "Segnato dalla battaglia", "blade_bound": "Legato alla lama", "bonded": "Legato",
+    "commander": "Comandante", "dancer": "Danzatore", "devotant": "Devoto", "empowered": "Investito di potere",
+    "fated": "Predestinato", "fortune_hunter": "Cercatore di fortuna", "herbalist": "Erborista",
+    "honorbound": "Legato all’onore", "improviser": "Improvvisatore", "infiltrator": "Infiltrato",
+    "lorekeeper": "Custode del sapere", "loyalist": "Lealista", "masked": "Mascherato",
+    "oathbreaker": "Spergiuro", "outcast": "Esiliato", "pretender": "Impostore", "revenant": "Redivivo",
+    "rider": "Cavaliere", "ritualist": "Ritualista", "shadow_kin": "Affine alle ombre", "sighted": "Veggente",
+    "slayer": "Cacciatore di mostri", "spirit_bound": "Legato agli spiriti", "storyweaver": "Cantastorie",
+    "trickster": "Ingannatore", "veteran": "Veterano", "waterborn": "Figlio delle acque", "wayfinder": "Esploratore",
+    "weaponmaster": "Maestro d’armi", "wildblood": "Sangue selvaggio", "wright": "Artigiano",
+    "augur": "Presagio", "awakening": "Risveglio", "bind": "Vincolo", "communion": "Comunione",
+    "divination": "Divinazione", "invoke": "Invocazione", "keen": "Lamento", "leech": "Sanguisuga",
+    "lightbearer": "Portatore di luce", "scry": "Scrutare", "shadow_walk": "Cammino d’ombra",
+    "sway": "Influenza", "talisman": "Talismano", "tether": "Legame", "totem": "Totem",
+    "visage": "Parvenza", "ward": "Protezione",
+}
+
+_RITUALE = "Quando celebri questo rituale, aggiungi +1 e ottieni +1 Slancio con un successo."
+
+ABILITA_ASSET = {
+    "archer": (
+        "Quando Ottieni un vantaggio prendendoti un momento per mirare, aggiungi +1 e scegli.\n• Fidati dell’istinto: tira con +Astuzia e ottieni +2 Slancio con un colpo forte.\n• Prendi la mira: tira con +Agilità e ottieni +1 Slancio con un successo.",
+        "Una volta per scontro, quando Colpisci o Ti scontri, puoi scoccare altre frecce e perdere 1 Scorte. Decidi prima del tiro. Puoi ritirare qualsiasi dado. Con un successo infliggi +2 danni e ottieni +1 Slancio.",
+        "Quando Ti rifornisci cacciando, aggiungi +1. Con un successo ottieni +1 Slancio.",
+    ),
+    "berserker": (
+        "Quando Ottieni un vantaggio o Convinci qualcuno facendo leva sulla tua natura selvaggia, aggiungi +1. Con un successo ottieni +1 Slancio.",
+        "Quando Colpisci o Ti scontri scatenando la furia, decidi prima di tirare. Con un successo infliggi +1 danno. Poi scegli Resistere al danno (1 danno) o Resistere allo stress (1 stress).",
+        "Quando Resisti al danno in uno scontro e hai più di 0 Salute, puoi lasciare che il dolore alimenti la tua furia. Decidi prima del tiro. Se ottieni un colpo forte e scegli di accogliere il dolore, ottieni Slancio pari alla Salute rimasta. Un colpo debole conta come fallimento.",
+    ),
+    "brawler": (
+        "Quando Ottieni un vantaggio con +Ferro lottando a distanza ravvicinata, aggiungi +1. Con un successo puoi anche infliggere 1 danno.",
+        "Quando Colpisci a mani nude o con un’arma semplice con intento letale, aggiungi +2 e infliggi 2 danni anziché 1 con un successo. Con un colpo debole o un fallimento perdi anche 1 Slancio.",
+        "Quando Affronti il pericolo o Ti scontri contro un attacco da rissa, aggiungi +1. Con un successo ottieni +1 Slancio.",
+    ),
+    "cutthroat": (
+        "Quando puoi Colpire un nemico ignaro, scegli prima di tirare: aggiungi +2 e ottieni +1 Slancio con un successo, oppure infliggi +2 danni con un successo.",
+        "Quando Convinci qualcuno puntandogli la lama contro o Affronti il pericolo contando sulla lama, aggiungi +1.",
+        "Una volta per scontro, quando Ottieni un vantaggio con +Ombra fingendo o depistando, puoi ritirare qualsiasi dado. Con un successo ottieni +1 Slancio.",
+    ),
+    "duelist": (
+        "Quando Colpisci o Ti scontri puoi aggiungere +2, decidendo prima di tirare. Se lo fai, infliggi +1 danno con un colpo forte e considera il colpo debole un fallimento.",
+        "Una volta per scontro, quando Ottieni un vantaggio con +Agilità dando una prova audace di bravura, puoi ritirare qualsiasi dado.",
+        "Quando Tracci il cerchio, scegli prima di tirare se aggiungere +2 oppure ottenere +2 Slancio con un successo.",
+    ),
+    "fletcher": (
+        "Quando Ottieni un vantaggio fabbricando frecce di qualità, aggiungi +1. Con un successo ottieni +1 Scorte o +1 Slancio.",
+        "Quando Ti rifornisci recuperando frecce dopo una battaglia, aggiungi +2.",
+        "Quando fabbrichi una freccia per un nemico preciso, immagina procedimento e materiali e tira con +Astuzia. Colpo forte: ottieni entrambe le qualità; colpo debole: scegline una.\n• Cercatrice: chi usa la freccia per Colpire o Scontrarsi con quel nemico può ritirare qualsiasi dado una volta.\n• Devastatrice: chi infligge danno a quel nemico con la freccia infligge +1d6 danni una volta.",
+    ),
+    "ironclad": (
+        "Quando indossi o sistemi l’armatura, scegli.\n• Armatura leggera: quando Resisti al danno in uno scontro, aggiungi +1 e ottieni +1 Slancio con un successo.\n• Assetto da guerra: segna Ingombrato. Quando Resisti al danno in uno scontro, aggiungi +2 e ottieni +1 Slancio con un successo.",
+        "Quando Ti scontri in assetto da guerra, aggiungi +1.",
+        "Quando Convinci qualcuno in una situazione in cui conta la forza delle armi, aggiungi +2.",
+    ),
+    "long_arm": (
+        "Nelle tue mani un bastone infligge 2 danni. Se lo usi come arma semplice (1 danno), puoi Colpire o Scontrarti con +Agilità al posto di +Ferro. Se lo fai, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Ottieni un vantaggio con +Agilità usando il bastone per disarmare, sgambettare, spingere o stordire un nemico, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Intraprendi un viaggio e ottieni un colpo forte, o accompagni un alleato che lo ottiene, il bastone ti sostiene e ti dà conforto: ottieni +1 Slancio.",
+    ),
+    "shield_bearer": (
+        "Quando Affronti il pericolo usando lo scudo come riparo, aggiungi +1. Quando Ti scontri a distanza ravvicinata, ottieni +1 Slancio con un colpo forte.",
+        "Quando dipingi sullo scudo un simbolo importante, immagina cosa crei. Poi, se Resisti allo stress davanti a un nemico temibile, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando devi Resistere al danno in uno scontro, puoi sacrificare lo scudo e ignorare tutto il danno. Lo scudo è distrutto. Una volta per scontro, quando lo sacrifichi così, prendi anche l’iniziativa.",
+    ),
+    "skirmisher": (
+        "Quando Affronti il pericolo tenendo a bada un nemico con la portata della lancia, tira con +Ferro o +Agilità. Con un successo: con Ferro puoi Colpire (se hai l’iniziativa) o Scontrarti subito e aggiungere +1; con Agilità ottieni +1 Slancio.",
+        "Quando Colpisci da vicino, puoi provare a conficcare la lancia. Decidi prima del tiro. Aggiungi +1 e infliggi +2 danni con un successo. Se hai successo e lo scontro continua, Affronta il pericolo con +Ferro per recuperare la lancia.",
+        "Quando Ottieni un vantaggio piantando la lancia contro un nemico in carica, aggiungi +1 e ottieni +1 Slancio con un successo.",
+    ),
+    "slinger": (
+        "Una pietra scagliata con la fionda infligge 2 danni. Quando Entri nella mischia bersagliando il nemico con la fionda, infliggi danno con un colpo forte.",
+        "Quando Colpisci a fiondate un nemico che avanza, puoi scegliere prima di tirare: trattienilo e mantieni l’iniziativa con un colpo debole, ma infliggi solo 1 danno; oppure colpisci duro, infliggi +1 danno con un successo e perdi 1 Slancio.",
+        "Quando Ottieni un vantaggio preparando pietre di qualità o materiale speciale, aggiungi +1. Con un successo ottieni +1 Slancio o +1 Scorte.",
+    ),
+    "sunderer": (
+        "Quando Colpisci o Ti scontri a distanza ravvicinata, puoi perdere 1 Slancio per infliggere +1 danno con un successo. Decidi prima di tirare.",
+        "Quando impugni l’ascia e minacci violenza per Convincere o Ottenere un vantaggio, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando rendi omaggio a un nemico caduto di rango almeno Formidabile incidendo una runa sul manico dell’ascia, tira con +Cuore. Con un colpo forte infliggi +1d6 danni una volta quando Colpisci o Ti scontri. Con un colpo debole ottieni lo stesso beneficio, ma Resisti allo stress (2 stress).",
+    ),
+    "swordmaster": (
+        "Quando Colpisci o Ti scontri e bruci Slancio per migliorare il risultato, infliggi +2 danni. Se lo scontro continua, aggiungi +1 alla prossima mossa.",
+        "Quando Ti scontri e ottieni un colpo forte, aggiungi +1 se Colpisci subito dopo.",
+        "Quando Giuri un voto di ferro inginocchiandoti e afferrando la lama della spada, aggiungi +1 e ottieni +1 Slancio con un successo. Se lasci che la lama ti tagli le mani, Resisti al danno (1 danno) in cambio di un ulteriore +1 Slancio con un successo.",
+    ),
+    "thunder_bringer": (
+        "Quando Affronti il pericolo, Ottieni un vantaggio o Convinci qualcuno colpendo o rompendo un oggetto, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Colpisci per respingere, stordire o sbilanciare il nemico, con un successo infliggi 1 danno anziché 2 e ottieni +2 Slancio. Con un colpo forte crei un’apertura e aggiungi +1 alla prossima mossa.",
+        "Quando Ribalti le sorti, puoi Colpire con tutta la tua forza. Decidi prima del tiro: puoi ritirare qualsiasi dado e infliggere +2 danni con un colpo forte, ma un colpo debole conta come fallimento.",
+    ),
+    "cave_lion": (
+        "Quando il felino abbatte una grossa preda, puoi Rifornirti con +Agilità anziché +Astuzia. Se lo fai, con un colpo forte ottieni +1 Scorte o +1 Slancio.",
+        "Quando Entri nella mischia o Colpisci mandando il felino all’attacco, tira con +Agilità. Con un successo ottieni +2 Slancio.",
+        "Quando Ti accampi, il felino fa la guardia. Se tu o un alleato scegliete di rilassarvi, ottenete +1 Spirito. Se scegli di concentrarti, ottieni +1 Slancio.",
+    ),
+    "giant_spider": (
+        "Quando Ottieni un vantaggio mandando il ragno a esplorare, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Puoi Affrontare il pericolo con +Ombra mandando il ragno a osservare qualcuno di nascosto. Con un successo, il ragno torna e ti rivela negli occhi le paure più profonde del bersaglio. Puoi usare la scoperta per Raccogliere informazioni ritirando qualsiasi dado.",
+        "Quando il ragno tende una trappola, aggiungi +1 se Entri nella mischia con +Ombra. Con un colpo forte infliggi anche 2 danni.",
+    ),
+    "hawk": (
+        "Quando Intraprendi un viaggio o Ti rifornisci cacciando prede piccole, aggiungi +1.",
+        "Quando Ottieni un vantaggio con +Agilità mandando il falco a distrarre i nemici, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Affronti il pericolo con +Astuzia per avvistare una minaccia in arrivo o Entri nella mischia con +Astuzia contro un’imboscata, aggiungi +2.",
+    ),
+    "horse": (
+        "Quando Affronti il pericolo con +Agilità sfruttando velocità e grazia del cavallo, oppure Intraprendi un viaggio, aggiungi +1.",
+        "Quando Entri nella mischia o Ottieni un vantaggio con +Cuore caricando, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Colpisci o Ti scontri da vicino mentre sei in sella, aggiungi +1 e infliggi +1 danno con un successo.",
+    ),
+    "hound": (
+        "Quando Raccogli informazioni usando il fiuto del segugio per seguire una pista o investigare un luogo, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Colpisci o Ti scontri con il segugio al fianco, con un successo infliggi +1 danno oppure ottieni +1 Slancio.",
+        "Quando Resisti allo stress in compagnia del segugio, aggiungi +1.",
+    ),
+    "kindred": (
+        "Quando fai una mossa fuori dal combattimento con l’aiuto delle competenze di chi ti accompagna, aggiungi +1.",
+        "Quando Ti scontri o Combatti insieme al compagno, o Affronti il pericolo contro un attacco spalleggiandovi, aggiungi +1.",
+        "Dopo aver segnato un legame con il compagno, aggiungi +1 quando Affronti la desolazione in sua presenza.",
+    ),
+    "mammoth": (
+        "Quando Intraprendi un viaggio con il mammut, puoi aggiungere +2 al costo di −1 Slancio. Decidi prima del tiro.",
+        "Quando una mossa richiede di tirare con +Scorte, puoi usare al loro posto la Salute del mammut.",
+        "Quando Colpisci o Ti scontri cavalcando il mammut contro un gruppo di nemici, aggiungi +1 e infliggi +1 danno con un successo.",
+    ),
+    "owl": (
+        "Quando Ti rifornisci di notte mandando il gufo a caccia, ottieni +2 Slancio con un successo. Quando Entri nella mischia con +Astuzia contro un’imboscata al buio, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando sfrutti il sapere segreto del gufo per un rituale, scegli prima del tiro: aggiungi +1 oppure ottieni +1 Slancio con un successo.",
+        "Quando Affronti la morte, ottieni Slancio pari alla Salute del gufo prima di tirare.",
+    ),
+    "raven": (
+        "Quando Ottieni un vantaggio o Affronti il pericolo con +Ombra usando il corvo per un trucco, come distrarre qualcuno o rubare un oggetto piccolo, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Affronti la morte, aggiungi +2 e ottieni +1 Slancio con un successo.",
+        "Quando il corvo porta messaggi, puoi Ottenere un vantaggio, Raccogliere informazioni o Convincere a distanza.",
+    ),
+    "young_wyvern": (
+        "Quando Intraprendi un viaggio e hai successo, puoi perdere 1 Scorte in cambio di +2 Slancio.",
+        "Quando la viverna Resiste al danno come compagno, aggiungi +2 e ottieni +1 Slancio con un successo.",
+        "Quando Colpisci ordinando alla viverna di attaccare, tira con +Cuore. Con un successo infligge 3 danni.",
+    ),
+    "alchemist": (
+        "Quando prepari un elisir scegli un effetto: destrezza (Agilità), audacia (Cuore), vigore (Ferro), scaltrezza (Ombra) o lucidità (Astuzia). Perdi 1 Scorte e tira con +Astuzia. Con un colpo forte crei una dose. Chi la beve deve Affrontare il pericolo con +Ferro: con un successo aggiunge +1 alle mosse della caratteristica scelta finché Salute, Spirito o Slancio non scendono sotto 1. Con un colpo debole ottieni lo stesso risultato pagando un ulteriore punto di Scorte.",
+        "Come per la prima abilità, ma puoi scegliere due effetti per una singola dose oppure preparare due dosi dello stesso effetto.",
+        "Quando prepari un elisir, aggiungi +1. Con un successo ottieni +1 Slancio.",
+    ),
+    "animal_kin": (
+        "Quando fai una mossa per placare, calmare, controllare, aiutare o respingere un animale o un compagno animale o bestia, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Paghi 1 XP in meno per acquisire o potenziare un compagno animale o bestia. Quando tutte le sue abilità sono attive, puoi Stringere un legame con lui con un colpo forte automatico. Segna il legame due volte e ottieni 1 XP.",
+        "Una volta per scontro, quando compi una mossa grazie al compagno animale o bestia, puoi ritirare qualsiasi dado. Con un successo ottieni +1 Slancio.",
+    ),
+    "banner_sworn": (
+        "Quando Giuri un voto di ferro per servire il tuo capo o la tua fazione in missione, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando Soggiorni o Ti accampi in compagnia di chi condivide il tuo vessillo, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Entri nella mischia portando il vessillo, aggiungi +1 e ottieni +1 Slancio con un successo. Se bruci Slancio portando il vessillo in combattimento, ottieni +1 Slancio dopo il ripristino.",
+    ),
+    "battle_scarred": (
+        "Concentra le tue energie: riduci Agilità o Ferro di 1 e aumenta Astuzia o Cuore di 2, oppure entrambi di 1, fino a un massimo di 4.",
+        "Superi le tue limitazioni: riduci la Salute massima di 1. Mutilato cessa di essere una debilitazione e non riduce massimo o valore di ripristino dello Slancio. Quando Resisti allo stress con +Cuore, ottieni +1 Slancio con un colpo forte.",
+        "Hai già guardato in faccia la morte. A 0 Salute, quando Resisti al danno puoi tirare con +Astuzia o +Cuore al posto di +Salute o +Ferro. Se lo fai, ottieni +1 Slancio con un successo.",
+    ),
+    "blade_bound": (
+        "Quando Entri nella mischia o Tracci il cerchio impugnando la lama dei tuoi avi, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Raccogli informazioni ascoltando i sussurri della lama, aggiungi +1 e ottieni +2 Slancio con un successo. Poi Resisti allo stress (2 stress).",
+        "Quando Colpisci con la lama per infliggere danni brutali, decidi prima di tirare. Aggiungi +1 e infliggi +2 danni con un successo. Poi Resisti allo stress (2 stress).",
+    ),
+    "bonded": (
+        "Quando una mossa ti dà un bonus perché condividi un legame, aggiungi un altro +1.",
+        "Quando completi una casella sulla traccia dei legami, immagina cosa hai imparato dai tuoi rapporti. Ottieni 1 XP e +2 Slancio.",
+        "Se fallisci una mossa in un momento cruciale, puoi pensare a chi ti è caro per trovare coraggio e ritirare qualsiasi dado. Se fallisci ancora, oltre all’esito della mossa segna Scosso o Corrotto. Se sono entrambi già segnati, Affronta la desolazione.",
+    ),
+    "commander": (
+        "Comandi una banda con 4 Forza. Tira con +Forza quando la banda Affronta il pericolo, Ottiene un vantaggio, Convince o Combatte. Puoi perdere 1 Forza come costo di un esito negativo. Quando Ti accampi o Soggiorni con un successo, ottieni +1 Forza. A 0 Forza l’asset vale come debilitazione.",
+        "Puoi mandare gli esploratori a Raccogliere informazioni o a Rifornirsi. Se lo fai, tira con +Forza.",
+        "Dopo aver Stretto un legame con la banda, ottieni +1 Slancio con un successo quando usi una sua abilità.",
+    ),
+    "dancer": (
+        "Quando Ottieni un vantaggio con +Agilità danzando davanti a un pubblico, aggiungi +1 e ottieni +2 Slancio con un successo. Con un colpo forte aggiungi anche +2, una sola volta, a una mossa con cui interagisci con qualcuno del pubblico.",
+        "Quando Affronti il pericolo con +Agilità evitando agilmente gli attacchi, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando tu o un alleato riuscite in una mossa di progresso, puoi danzare per commemorarla. Tira con +Agilità. Colpo forte: tu e ogni alleato ottenete +2 Slancio e +1 Spirito. Colpo debole: solo tu ottieni +1 Slancio o +1 Spirito.",
+    ),
+    "devotant": (
+        "Con le preghiere quotidiane puoi Ottenere un vantaggio chiedendo una benedizione alla tua divinità. Tira con la sua caratteristica e ottieni +2 Slancio con un successo.",
+        "Quando Giuri un voto di ferro per una missione divina, puoi tirare con la caratteristica della tua divinità e ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando Soggiorni diffondendo la parola della tua divinità, puoi tirare con la sua caratteristica. Se lo fai, ottieni +1 Slancio con un successo.",
+    ),
+    "empowered": (
+        "Quando Soggiorni e ottieni un colpo debole o un fallimento, puoi rivendicare l’ospitalità dovuta al tuo titolo o lignaggio. Ritira tutti i dadi e aggiungi +1. Se fallisci, vieni respinto e la tua presunzione causa nuovi guai significativi.",
+        "Quando usi titolo o lignaggio per Convincere, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando rinunci a titolo o lignaggio per Stringere un legame da pari, o Giuri un voto di ferro al servizio di qualcuno di rango inferiore, aggiungi +1 e con un successo ottieni +1 Slancio o +1 Spirito.",
+    ),
+    "fated": (
+        "Se il tuo voto epico di fondo è incompiuto e Affronti la morte o la desolazione, puoi ottenere un colpo forte automatico. Se lo fai, l’asset vale come debilitazione e perdi questa protezione finché non Raggiungi un traguardo del voto.",
+        "Quando Raggiungi un traguardo del tuo voto di fondo, ottieni +2 Slancio o +1 Spirito.",
+        "Ogni due caselle piene sulla traccia del voto di fondo ottieni 1 XP. Quando Adempi al voto, immagina il tuo sacrificio finale e puoi ritirare qualsiasi dado.",
+    ),
+    "fortune_hunter": (
+        "Quando Giuri un voto di ferro in cambio di un pagamento, aggiungi +1 e contrassegna la missione. Quando Adempi al voto con successo, ottieni Ricchezza pari al rango della missione. Quando sfrutti la Ricchezza in una mossa in cui le risorse contano, aggiungi la Ricchezza attuale e poi perdine 1.",
+        "In una comunità o durante uno scambio puoi perdere 1 Ricchezza e ottenere +2 Scorte.",
+        "Quando Ti rifornisci recuperando o saccheggiando e ottieni un colpo forte con coincidenza, puoi trovare un oggetto di valore. In tal caso ottieni +1 Scorte anziché +2 e +1 Ricchezza.",
+    ),
+    "herbalist": (
+        "Quando provi a Curare con rimedi vegetali e hai almeno 1 Scorte, scegli prima di tirare: aggiungi +2 oppure con un successo ottieni o assegna un ulteriore +1 Salute.",
+        "Quando Curi un compagno, un alleato o un altro personaggio e hai successo, ottieni +1 Spirito o +1 Slancio.",
+        "Quando Ti accampi e scegli di rifocillarti, puoi preparare un pasto ristoratore. Tu e i tuoi compagni ottenete +1 Salute. Gli alleati che si rifocillano ottengono anch’essi +1 Salute senza perdere Scorte.",
+    ),
+    "honorbound": (
+        "Quando Ribalti le sorti, immagina come i voti ti diano forza. Alla mossa aggiungi +2 anziché +1 e ottieni +1 Slancio con un successo.",
+        "Quando Ottieni un vantaggio o Convinci dicendo una verità scomoda, aggiungi +1 e ottieni +1 Slancio con un successo. Con un colpo debole o un fallimento immagina come la verità complichi la situazione.",
+        "Se fallisci quando Adempi al voto, puoi ritirare un dado sfida. Se fallisci ancora, riduci lo Spirito massimo di 1. Lo recuperi quando ottieni un colpo forte in un successivo Adempiere al voto.",
+    ),
+    "improviser": (
+        "Quando Controlli l’equipaggiamento, puoi tirare con +Astuzia anziché +Scorte. Immagina la soluzione ingegnosa e ottieni +1 Slancio con un successo.",
+        "Quando Ottieni un vantaggio o Affronti il pericolo assemblando uno strumento improvvisato, aggiungi +1 e ottieni +1 Slancio con un successo. Dopo il tiro puoi perdere 1 Scorte per aggiungere un ulteriore +1.",
+        "Quando agisci d’impulso in una situazione rischiosa, puoi aggiungere +2. Se lo fai, ottieni +1 Slancio con un colpo forte, ma un colpo debole conta come fallimento.",
+    ),
+    "infiltrator": (
+        "Quando fai una mossa per penetrare, attraversare o nasconderti in una zona nemica, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Raccogli informazioni in territorio nemico per scoprirne posizioni, piani o metodi, o Ottieni un vantaggio osservando, puoi tirare con +Ombra anziché +Astuzia. Se lo fai ottieni +1 Slancio con un successo.",
+        "Quando Ti rifornisci in territorio nemico recuperando o saccheggiando, puoi tirare con +Ombra anziché +Astuzia. Se lo fai, con un successo ottieni +1 Slancio o +1 Scorte.",
+    ),
+    "lorekeeper": (
+        "Custodisci un archivio mistico. Quando Ottieni un vantaggio o Raccogli informazioni ricordando i tuoi studi, aggiungi +1, oppure +2 se puoi consultare l’archivio per qualche ora. Con un successo immagina il sapere oscuro ma utile che applichi e ottieni +1 Slancio.",
+        "Quando scopri un luogo o oggetto che custodisce conoscenze perdute e Giuri un voto di ferro per recuperarle, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Una sola volta puoi consultare i segreti proibiti dell’archivio. Aumenta Astuzia di 1 e tira un dado d’azione. Con 1–3 devi anche segnare Corrotto oppure Affrontare la desolazione ignorando lo Slancio.",
+    ),
+    "loyalist": (
+        "Quando Aiuti un alleato, aggiungi +1 e ottieni +1 Slancio con un successo, oltre ai benefici dell’alleato.",
+        "Quando un alleato Resiste allo stress in tua compagnia, aggiunge +1 e tu ottieni +1 Slancio con un successo.",
+        "Quando sostieni un alleato durante una mossa di progresso, immagina come lo aiuti e tira un dado sfida. Con 1–9 può sostituire un dado sfida con il tuo. Con 10 immagina come lo ostacoli involontariamente: deve sostituire il suo dado sfida più basso con il tuo.",
+    ),
+    "masked": (
+        "Scegli il materiale della maschera: legno del tuono (Agilità/Salute), legno del sangue (Ferro/Salute), legno spettrale (Ombra/Spirito), legno dei sussurri (Astuzia/Spirito). Quando la indossi e usi la sua caratteristica in una mossa, aggiungi +1. Con 1 sul dado d’azione perdi 1 dall’indicatore associato, oltre all’esito della mossa.",
+        "Come per la prima abilità, oppure aggiungi +2 e, con 1 sul dado d’azione, perdi 2. Decidi prima del tiro.",
+        "Quando Affronti la morte o la desolazione indossando la maschera, puoi tirare con la sua caratteristica anziché +Cuore.",
+    ),
+    "oathbreaker": (
+        "Questo asset vale come debilitazione. Una sola volta, quando Giuri un voto di ferro per redimerti (almeno Estremo), contrassegnalo. Quando Raggiungi un traguardo di quel voto, ottieni +2 Slancio.",
+        "Quando Ottieni un vantaggio o Convinci ribadendo il tuo impegno per quel voto, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Adempi al voto contrassegnato con un successo, ti redimi e attivi gratuitamente questa abilità. Puoi poi aumentare una caratteristica di 1 e scartare l’asset.",
+    ),
+    "outcast": (
+        "Quando le Scorte scendono a 0, sottrai le perdite rimanenti allo Slancio. Poi tira con +Astuzia. Colpo forte: ottieni +1 Scorte. Colpo debole: puoi perdere 2 Slancio per ottenere +1 Scorte. Fallimento: Resti senza scorte.",
+        "Quando Soggiorni puoi ritirare qualsiasi dado, decidendo prima del primo tiro. Se lo fai, i tuoi bisogni sono pochi ma l’isolamento ti separa dagli altri: un colpo forte conta come colpo debole.",
+        "Quando Raggiungi la destinazione con un colpo forte, ricordi o riconosci un particolare utile del luogo. Immagina quale e ottieni +2 Slancio.",
+    ),
+    "pretender": (
+        "Quando crei una falsa identità, tira con +Ombra. Colpo forte: aggiungi +2 alle mosse in cui la usi per ingannare o influenzare. Con 1 sul dado d’azione, qualcuno dubita di te: rassicuralo o impediscigli di rivelare la verità con le mosse adatte. Colpo debole: come sopra, ma aggiungi +1 invece di +2.",
+        "Come per la prima abilità, e puoi tirare con +Ombra anziché +Cuore quando Soggiorni sotto falsa identità. Se lo fai, ottieni +1 Slancio con un successo.",
+        "Quando Ottieni un vantaggio rivelando la tua vera identità in un momento drammatico, puoi ritirare qualsiasi dado.",
+    ),
+    "revenant": (
+        "A 0 Salute aggiungi +1 quando Resisti al danno o Affronti la morte. Se poi bruci Slancio per migliorare il risultato, immagina quale legame o voto ti trattiene in questo mondo e ottieni +2 Slancio dopo il ripristino.",
+        "Quando fai una mossa per investigare, affrontare o interagire con un orrore, uno spirito o un altro non morto, aggiungi +1.",
+        "Quando uccidi un nemico per Porre fine allo scontro, puoi bruciare Slancio per annullare un solo dado sfida se il tuo Slancio è maggiore del suo valore. Se lo fai, Resisti allo stress (2 stress).",
+    ),
+    "rider": (
+        "Quando Curi il cavallo o Affronti il pericolo per calmarlo o incoraggiarlo, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Intraprendi un viaggio, puoi spronare il cavallo e aggiungere +1 dopo il tiro. In tal caso il compagno Resiste al danno (1 danno).",
+        "Quando Ottieni un vantaggio con +Astuzia valutando un pericolo dalla sella, assecondi l’istinto del cavallo. Aggiungi +1 e ottieni +1 Slancio con un successo.",
+    ),
+    "ritualist": (
+        "Quando Ottieni un vantaggio preparandoti a un rituale, immagina come ti prepari. Aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando celebri un rituale, puoi perdere 1 Scorte e aggiungere +1. Decidi prima del tiro.",
+        "Quando ti tatui l’essenza di un nuovo rituale, immagina il segno. Puoi acquistare e potenziare quell’asset rituale spendendo 1 XP in meno.",
+    ),
+    "shadow_kin": (
+        "Indurisci il cuore: riduci Cuore di 1 e aumenta Ombra di 2, fino a un massimo di 4.",
+        "Sei in sintonia con i reami d’ombra. Quando celebri un rituale, aggiungi +1.",
+        "Quando Affronti la morte puoi tirare con +Ombra anziché +Cuore. Con un colpo debole, se accetti la missione della morte, puoi tirare con +Ombra anziché +Cuore e ritirare qualsiasi dado quando Giuri il voto di ferro. Quando Adempi a quel voto e segni XP, ottieni 2 XP extra.",
+    ),
+    "sighted": (
+        "Quando Affronti il pericolo o Raccogli informazioni per riconoscere o individuare forze mistiche, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Convinci, Stringi un legame o Metti alla prova un legame con un mistico o un essere mistico, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Ottieni un vantaggio studiando qualcuno o qualcosa in una situazione tesa, aggiungi +1 e ottieni +1 Slancio con un successo. Se scegli prima di tirare di squarciare il velo per scoprire verità più profonde, puoi ritirare qualsiasi dado, ma un colpo debole conta come fallimento.",
+    ),
+    "slayer": (
+        "Quando Raccogli informazioni seguendo le tracce di una bestia o di un orrore, oppure Ottieni un vantaggio preparandoti a combatterlo, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Giuri un voto di ferro per uccidere una bestia o un orrore, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+        "Quando uccidi una bestia o un orrore di rango almeno Formidabile, puoi prendere un trofeo. Scegli un uso, una sola volta: ritirare qualsiasi dado quando tu o un alleato eseguite un rituale, oppure ritirare qualsiasi dado quando Soggiorni.",
+    ),
+    "spirit_bound": (
+        "Ti perseguita lo spirito di qualcuno la cui morte è dovuta alle tue azioni o omissioni. Quando lo consulti per Ottenere un vantaggio o Raccogliere informazioni, aggiungi +1 e ottieni +2 Slancio con un successo. Con un colpo debole, Resisti anche allo stress (1 stress).",
+        "Quando Affronti la morte guidato dallo spirito, aggiungi +1. Con un colpo forte immagina cosa impari e ottieni 1 XP.",
+        "Una sola volta, quando Adempi con successo a un voto di rango almeno Formidabile al servizio dello spirito, scegli: liberalo, ottieni 2 XP per ogni abilità attiva e scarta l’asset; oppure approfondisci il legame e aggiungi un altro +1 quando sfrutti l’asset.",
+    ),
+    "storyweaver": (
+        "Quando Ottieni un vantaggio, Convinci o Stringi un legame con un canto, una poesia o un racconto ispiratore, immagina cosa racconti. Aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Ti accampi e ti rilassi, puoi narrare una storia agli alleati o comporne una nuova se sei solo. Immaginala e ottieni +1 Spirito o +1 Slancio. Anche gli alleati che si rilassano con te possono scegliere uno di questi benefici.",
+        "Quando Soggiorni in una comunità con cui condividi un legame, aggiungi +2 anziché +1.",
+    ),
+    "trickster": (
+        "Quando Affronti il pericolo, Ottieni un vantaggio o Convinci mentendo, bluffando, rubando o barando, aggiungi +1.",
+        "Quando Raccogli informazioni investigando un intrigo, puoi tirare con +Ombra anziché +Astuzia. In tal caso ottieni +2 Slancio con un successo.",
+        "Quando Stringi un legame fondato su una menzogna, scegli. Se mantieni il segreto, tira con +Ombra anziché +Cuore. Se riveli la verità, tira con +Cuore: con un colpo forte segna il legame due volte e ottieni 1 XP; un colpo debole conta come fallimento.",
+    ),
+    "veteran": (
+        "Quando bruci Slancio per migliorare un tiro in combattimento, immagina come l’esperienza ti avvantaggi. Ottieni +1 Slancio dopo il ripristino e aggiungi +1 alla prossima mossa. Una volta per scontro, se trasformi un fallimento in colpo debole bruciando Slancio, ottieni anche l’iniziativa.",
+        "Quando Giuri un voto di ferro a qualcuno che ha combattuto con te o Stringi un legame con questa persona, aggiungi +2 e ottieni +2 Slancio con un successo.",
+        "Quando Ti rifornisci saccheggiando i caduti sul campo di battaglia, aggiungi +1 e ottieni +1 Slancio con un successo.",
+    ),
+    "waterborn": (
+        "Quando Affronti il pericolo, Raccogli informazioni o Ottieni un vantaggio grazie alla tua conoscenza di imbarcazioni, navigazione, ambienti o creature acquatiche, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Intraprendi un viaggio in barca o nave, aggiungi +1. Con un colpo forte scegli: segna progresso due volte, oppure Accampati subito e ritira qualsiasi dado, oppure Rifornisciti subito e ritira qualsiasi dado.",
+        "Quando Entri nella mischia a bordo di una barca o nave, puoi ritirare qualsiasi dado.",
+    ),
+    "wayfinder": (
+        "Quando Intraprendi un viaggio, ottieni +1 Slancio con un colpo forte. Se bruci Slancio per migliorare l’esito, ottieni anche +1 Slancio dopo il ripristino.",
+        "Quando Ottieni un vantaggio o Raccogli informazioni studiando il paesaggio o esplorando il percorso, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Giuri un voto di ferro per guidare qualcuno in sicurezza durante un viaggio pericoloso, puoi ritirare qualsiasi dado. Quando Adempi al voto e segni XP, ottieni 1 XP extra.",
+    ),
+    "weaponmaster": (
+        "Quando Ottieni un vantaggio valutando il nemico in combattimento o in una situazione tesa che può degenerare, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando studi o ti alleni con una nuova arma o tecnica, puoi acquistare e potenziare il talento di combattimento spendendo 1 XP in meno.",
+        "Quando Ribalti le sorti cambiando arma o tecnica di colpo e la prossima mossa è Colpire, aggiungi +1 e infliggi +2 danni con un colpo forte.",
+    ),
+    "wildblood": (
+        "Quando Affronti il pericolo, Ottieni un vantaggio o Raccogli informazioni grazie alla conoscenza di piste, boschi o creature della foresta, aggiungi +1.",
+        "Quando Affronti il pericolo o Ottieni un vantaggio nascondendoti o muovendoti furtivamente nei boschi, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Quando Ti accampi nei boschi puoi tirare con +Astuzia anziché +Scorte. Con un successo tu e ogni alleato scegliete un’opzione in più.",
+    ),
+    "wright": (
+        "Quando Ottieni un vantaggio fabbricando un oggetto utile con la tua specialità, o Affronti il pericolo per crearlo o ripararlo in una situazione rischiosa, aggiungi +1 e ottieni +1 Slancio con un successo.",
+        "Come per la prima abilità, e puoi perdere 1 Scorte dopo il tiro per aggiungere un ulteriore +1.",
+        "Quando regali l’oggetto per commemorare un evento o un rapporto importante, puoi ritirare qualsiasi dado una sola volta quando Convinci, Stringi un legame o Metti alla prova un legame.",
+    ),
+    "augur": (
+        "Quando evochi uno stormo di corvi e poni una domanda, tira con +Astuzia. Colpo forte: interpreta i richiami come un presagio utile, immagina la risposta (chiedi all’oracolo in caso di dubbio) e ottieni +2 Slancio. Colpo debole: i corvi ignorano la domanda ma rivelano un altro problema o un’opportunità della zona. Immagina la scoperta e ottieni +1 Slancio.",
+        "Come per la prima abilità, e i corvi ti guidano. Con un successo, aggiungi +1 alla prossima tappa di Intraprendere un viaggio.",
+        _RITUALE,
+    ),
+    "awakening": (
+        "Quando crei un simulacro, tira con +Cuore. Colpo forte: la creazione prende vita. Se ti aiuta in una mossa per attaccare o superare un ostacolo con la forza, aggiungi +2. Ha 3 Salute e subisce danni, ma non è un compagno e non può essere curata. A 0 Salute muore. Colpo debole: come sopra, ma con 1 sul dado d’azione in una mossa assistita devi Affrontare il pericolo con +Cuore per impedirle di rivoltarsi contro di te come nemico Formidabile.",
+        "Il tuo simulacro ha 6 Salute.",
+        _RITUALE,
+    ),
+    "bind": (
+        "Quando indossi una pelle animale e danzi al chiaro di luna, tira con +Astuzia. Colpo forte: tu o un alleato potete indossarla e aggiungere +1 alle mosse della caratteristica associata: lupo–Agilità, orso–Ferro, cervo–Cuore, volpe–Ombra, cinghiale–Astuzia. Con 1 sul dado d’azione di una mossa aiutata dalla pelle, la magia svanisce. Colpo debole: come sopra, ma la natura selvaggia ti chiama. Resisti allo stress (2 stress).",
+        "Come per la prima abilità, ma puoi indossare la pelle di una bestia. Scegli la caratteristica associata e aggiungi +2 anziché +1.",
+        _RITUALE,
+    ),
+    "communion": (
+        "Quando circondi con candele accese i resti di una creatura intelligente morta di recente e ne evochi lo spirito, tira con +Cuore. Aggiungi +1 se condividete un legame. Colpo forte: lo spirito appare e puoi parlargli per qualche minuto. Esegui le mosse adatte con +1. Colpo debole: come sopra, ma lo spirito porta anche notizie inquietanti e fuori tema. Immagina cosa dice e Resisti allo stress (1 stress).",
+        "Come per la prima abilità, ma puoi comunicare anche con i morti da tempo.",
+        _RITUALE,
+    ),
+    "divination": (
+        "Quando prelevi una goccia di sangue da un soggetto consenziente diverso da te e lanci le pietre runiche, tira con +Cuore. Colpo forte: le rune rivelano informazioni sul soggetto e chi gli è vicino, anche ignote a entrambi. Aggiungi +1 se usi la lettura per Raccogliere informazioni, Convincere o Stringere un legame. Colpo debole: come sopra, ma la lettura richiede tempo e concentrazione. Perdi 2 Slancio.",
+        "Come per la prima abilità, ma la divinazione può anche rivelare il futuro del soggetto.",
+        _RITUALE,
+    ),
+    "invoke": (
+        "Quando assorbi l’essenza mistica circostante, tira con +Astuzia. Colpo forte: aggiungi il valore del dado d’azione alla traccia Essenza, fino a 6. Per piccoli effetti o illusioni puoi Ottenere un vantaggio o Affrontare il pericolo con +Essenza. In tal caso perdi 1 Essenza e ottieni +1 Slancio con un successo. Colpo debole: come sopra, ma catturare le energie ti scuote. Resisti allo stress (2 stress).",
+        "Puoi Convincere con +Essenza e perdere 1 Essenza dando prova del tuo potere.",
+        "Quando celebri questo rituale, aggiungi +1 e ottieni +1 Essenza con un successo.",
+    ),
+    "keen": (
+        "Quando impugni un’arma e intoni un lamento per chi ha ucciso, tira con +Cuore. Colpo forte: chi la impugna infligge +1 danno quando Colpisce o si Scontra. La magia svanisce con 1 sul dado d’azione di una mossa per infliggere danno. Colpo debole: come sopra, ma le voci dei caduti si uniscono al canto. Resisti allo stress (2 stress).",
+        "Come per la prima abilità, e chi impugna l’arma una volta può aggiungere +1 e ottenere +2 Slancio con un successo quando Traccia il cerchio, Entra nella mischia o Combatte.",
+        _RITUALE,
+    ),
+    "leech": (
+        "Quando incidi con il sangue una runa intricata sulle mani o sull’arma, tira con +Ferro. Colpo forte: la runa è assetata. Una sola volta puoi ritirare qualsiasi dado in una mossa per infliggere danno. Con un successo infliggi +2 danni e per ogni danno inflitto prendi un punto da assegnare a Salute o Slancio. Colpo debole: come sopra, ma l’asset vale come debilitazione finché la runa non si sazia.",
+        "Come per la prima abilità, e puoi toccare un alleato o compagno per assegnargli punti rimasti come Salute o Slancio.",
+        _RITUALE,
+    ),
+    "lightbearer": (
+        "Quando catturi l’essenza di una fonte luminosa, tira con +Astuzia. Colpo forte: imposta Luce a 6. Colpo debole: impostala a 3. Poi, quando una mossa serve a orientarti o a superare il buio, puoi aggiungere +2 e perdere 1 Luce.",
+        "Puoi usare la Luce per Colpire o Scontrarti con un nemico delle tenebre. Scegli quanta Luce liberare, tirando con quel valore anziché +Ferro o +Agilità, e spendila. Con un successo infliggi 1 danno più la Luce liberata.",
+        _RITUALE,
+    ),
+    "scry": (
+        "Quando scruti le fiamme per studiare una persona o un luogo lontano di cui tu o chi ti accompagna avete notizia, tira con +Ombra. Colpo forte: puoi Raccogliere informazioni osservando con +Ombra o +Astuzia. Colpo debole: come sopra, ma scegli cosa sacrificare: il tuo sangue (Resistere al danno, 2 danni), qualcosa di prezioso (Resistere allo stress, 2 stress) oppure −2 Scorte.",
+        "Come per la prima abilità, ma in alternativa puoi studiare un evento passato.",
+        _RITUALE,
+    ),
+    "shadow_walk": (
+        "Quando ti avvolgi nel velo dei reami d’ombra, tira con +Ombra. Colpo forte: ottieni +1 Slancio e puoi ritirare qualsiasi dado una volta in una mossa per tendere un’imboscata, nasconderti o muoverti furtivamente. Colpo debole: come sopra, ma le ombre ti sviano e devi prima Affrontare il pericolo per trovare la strada.",
+        "Come per la prima abilità, e puoi Intraprendere un viaggio per le vie nascoste dei reami d’ombra con +Ombra anziché +Astuzia. Se lo fai, Resisti allo stress (1 stress) e segna progresso due volte con un colpo forte.",
+        _RITUALE,
+    ),
+    "sway": (
+        "Quando pronunci al vento tre volte il nome di qualcuno, tira con +Astuzia. Colpo forte: il vento ti sussurra un suo bisogno. Immaginalo (chiedi all’oracolo in caso di dubbio). Se sfrutti l’informazione o soddisfi il bisogno per Convincerlo, puoi ritirare qualsiasi dado una volta. Colpo debole: come sopra, ma il bisogno crea un dilemma o una complicazione. Resisti allo stress (1 stress).",
+        "Come per la prima abilità, e se ottieni un colpo forte quando Convinci quella persona, puoi ritirare qualsiasi dado una volta quando Raccogli informazioni da lei.",
+        _RITUALE,
+    ),
+    "talisman": (
+        "Quando fabbrichi un amuleto, immaginalo e nomina la persona o creatura da cui protegge. Tira con +Astuzia. Colpo forte: chi lo indossa aggiunge +2 alle mosse contro il bersaglio. Con 1 sul dado d’azione di una mossa aiutata dall’amuleto, la magia svanisce. Colpo debole: come sopra, ma il bonus è +1.",
+        "Come per la prima abilità, ma puoi fabbricare un amuleto contro tutte le minacce soprannaturali, come rituali o orrori.",
+        _RITUALE,
+    ),
+    "tether": (
+        "Quando comunichi con gli spiriti di un luogo, tira con +Cuore; aggiungi +1 se condividi un legame con qualcuno del posto. Colpo forte: sei vincolato al luogo. Per Intraprendere un viaggio di ritorno puoi usare +Spirito o +Cuore anziché +Astuzia e ottenere +1 Slancio con un successo. Quando Raggiungi la destinazione ottieni +2 Slancio con un colpo forte. Il vincolo si spezza se celebri il rituale altrove o Affronti la desolazione. Colpo debole: come sopra, ma gli spiriti rivelano qualcosa di inquietante. Resisti allo stress (2 stress).",
+        "Come per la prima abilità, e puoi ritirare qualsiasi dado quando Soggiorni nel luogo a cui sei vincolato.",
+        _RITUALE,
+    ),
+    "totem": (
+        "Quando stringi un totem del tuo compagno animale o bestia e ti concentri su di esso, tira con +Cuore. Colpo forte: siete legati. Quando usi un’abilità del compagno, aggiungi +1 e ottieni +1 Slancio con un successo. La magia svanisce con 1 sul dado d’azione. Colpo debole: come sopra, ma creare il legame ti turba. Resisti allo stress (1 stress).",
+        "Come per la prima abilità, e nelle mosse in cui il compagno ti aiuta puoi percepire il mondo attraverso i suoi sensi, anche a distanza.",
+        _RITUALE,
+    ),
+    "visage": (
+        "Quando ti dipingi con sangue e cenere, tira con +Astuzia. Colpo forte: quando Ottieni un vantaggio o Convinci con paura o intimidazione, puoi aggiungere +2 e ottenere +1 Slancio con un successo. La magia svanisce con 1 sul dado d’azione in una mossa aiutata dalla parvenza. Colpo debole: come sopra, ma il sangue deve essere tuo. Resisti al danno (2 danni).",
+        "Come per la prima abilità, e puoi anche aggiungere +1 quando Colpisci, ti Scontri o Combatti.",
+        _RITUALE,
+    ),
+    "ward": (
+        "Quando tracci un ampio cerchio spargendo sale, tira con +Astuzia. Colpo forte: scegli due opzioni. Colpo debole: scegline una.\n• Ottieni +1 Slancio la prima volta che un nemico attraversa il cerchio.\n• Infliggi +1 danno la prima volta che danneggi un nemico al suo interno.\n• È probabile (Chiedi all’oracolo) che il cerchio intrappoli il nemico.",
+        "Come per la prima abilità, ma i benefici della protezione diventano +2 Slancio, +2 danni e probabilità quasi certa.",
+        _RITUALE,
+    ),
+}

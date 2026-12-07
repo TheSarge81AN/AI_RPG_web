@@ -141,7 +141,7 @@
     <div id="ironswornCharFields" hidden>
       <label>Origine</label><select id="ironswornCharOrigin"></select>
       <fieldset><legend>Statistiche (assegna 3, 2, 2, 1, 1)</legend><div id="ironswornStats"></div></fieldset>
-      <fieldset><legend>Asset iniziali</legend><div id="ironswornAssets"></div></fieldset>
+      <fieldset><legend>Carte iniziali</legend><div id="ironswornAssets"></div></fieldset>
     </div>
     <p id="characterError" role="alert" hidden></p>
     <div class="character-form-actions">
@@ -156,8 +156,8 @@
     <h2 id="ironswornAdvanceTitle">Avanzamento</h2>
     <p id="ironswornAdvanceBalance" role="status"></p>
     <fieldset id="ironswornUpgradeFields" hidden>
-      <legend>Potenzia un asset</legend>
-      <label for="ironswornUpgradeAsset">Asset posseduto</label>
+      <legend>Potenzia una carta</legend>
+      <label for="ironswornUpgradeAsset">Carta posseduta</label>
       <select id="ironswornUpgradeAsset"></select>
       <label for="ironswornUpgradeAbility">Abilità da sbloccare</label>
       <select id="ironswornUpgradeAbility"></select>
@@ -165,11 +165,11 @@
       <button id="ironswornUpgradeSubmit" type="submit" value="upgrade" disabled>Sblocca abilità</button>
     </fieldset>
     <fieldset id="ironswornBuyFields" hidden>
-      <legend>Aggiungi un asset</legend>
-      <label for="ironswornBuyAsset">Nuovo asset</label>
+      <legend>Aggiungi una carta</legend>
+      <label for="ironswornBuyAsset">Nuova carta</label>
       <select id="ironswornBuyAsset" class="ironsworn-asset"></select>
       <p id="ironswornBuyDescription" class="muted ironsworn-asset-description"></p>
-      <button id="ironswornBuySubmit" type="submit" value="buy" disabled>Acquista asset</button>
+      <button id="ironswornBuySubmit" type="submit" value="buy" disabled>Acquista carta</button>
     </fieldset>
     <p id="ironswornAdvanceMessage" role="status"></p>
     <div class="character-form-actions">
@@ -475,6 +475,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=30" defer></script>
+<script src="/javascript/app.js?v=31" defer></script>
 </body>
 </html>

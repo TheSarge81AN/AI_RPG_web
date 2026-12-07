@@ -21,7 +21,7 @@ AIUTO = (
     "/modalita interattiva|classica — nella web app, scegli i tiri manuali o automatici\n"
     "/mosse — elenca le mosse\n"
     "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
-    "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — subisci danno fisico (Endure Harm)\n"
+    "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — Resistere al danno\n"
     "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro azione\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di Affrontare il pericolo\n"
@@ -31,7 +31,7 @@ AIUTO = (
     "/traccia <tipo> <rango> <nome> — crea una traccia (viaggio, combattimento, legame, altro)\n"
     "/tracce — elenca le tracce\n"
     "/segna <traccia> [n] — segna progresso\n"
-    "/completa <traccia> [mossa] — tiro progresso (default: fulfill_your_vow)\n"
+    "/completa <traccia> [mossa] — tiro di progresso (per un voto: Adempiere al voto)\n"
     "/esitovoto <traccia> rinnova|rinuncia — scegli dopo un voto fallito"
 )
 
@@ -41,6 +41,8 @@ COSTI_PERICOLO = {
     "spirito": "Subisci 1 stress e tira Resistere allo stress",
     "scorte": "Sacrifica risorse (−1 Scorte)",
 }
+_STATISTICHE_COMANDO = {etichetta.casefold(): chiave for chiave, etichetta in
+                       (pgmod.NOMI_STAT | pgmod.NOMI_INDICATORI).items()}
 
 
 def nuovo_stato() -> dict:
@@ -82,8 +84,8 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
             brucia = True
         elif b.startswith(("+", "-")) and b[1:].isdigit():
             bonus += int(b)
-        elif b in dati.STATISTICHE or b in pgmod.INDICATORI:
-            scelta = b
+        elif b in dati.STATISTICHE or b in pgmod.INDICATORI or b in _STATISTICHE_COMANDO:
+            scelta = _STATISTICHE_COMANDO.get(b, b)
         else:
             nome.append(a)
     return " ".join(nome), scelta, bonus, brucia
@@ -239,7 +241,7 @@ def _esegui_comando(stato, attore, testo, rng):
         if cmd == "oracolo":
             if not args:
                 raise ValueError("Indica la tabella, es. /oracolo action")
-            r = oracoli.tira_oracolo(args[0], rng)
+            r = oracoli.tira_oracolo(" ".join(args), rng)
             return f"{r['nome']} (d100 = {r['tiro']}): {r['testo']}"
         if cmd == "si":
             r = oracoli.chiedi_oracolo(args[0] if args else "50/50", rng)

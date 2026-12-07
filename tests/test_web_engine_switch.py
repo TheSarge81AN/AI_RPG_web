@@ -156,7 +156,7 @@ script = """
 	check(dice.textContent === 'Auto' && !manualDiceDialog.open, 'ritorno ai tiri automatici Ironsworn');
 	document.getElementById('action').value = 'Aela: /mossa gather_information wits';
 	await sendAction();
-	check(document.getElementById('messages').textContent.includes('Gather Information'), 'esito della mossa digitata nella cronaca');
+	check(document.getElementById('messages').textContent.includes('Raccogliere informazioni'), 'esito della mossa digitata nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per il comando con prefisso');
 	document.getElementById('commandsBtn').click();
 	const shortcuts = Array.from(document.querySelectorAll('.command-shortcut'));
@@ -273,8 +273,8 @@ script = """
 	const assetSelect = document.querySelector('.ironsworn-asset');
 	const hound = assetSelect.querySelector('option[value="companion/hound"]');
 	const archer = assetSelect.querySelector('option[value="combat_talent/archer"]');
-	check(hound.textContent === 'Hound — Il tuo cane è il tuo compagno fedele.', 'descrizione italiana del compagno nell’opzione');
-	check(archer.textContent.startsWith('Archer — Quando Ottieni un vantaggio'), 'descrizione italiana del talento');
+	check(hound.textContent === 'Segugio — Il tuo cane è il tuo compagno fedele.', 'nome e descrizione italiani del compagno');
+	check(archer.textContent.startsWith('Arciere — Quando Ottieni un vantaggio'), 'nome e descrizione italiani del talento');
 	assetSelect.value = hound.value;
 	assetSelect.dispatchEvent(new Event('change'));
 	check(assetSelect.nextElementSibling.textContent === 'Il tuo cane è il tuo compagno fedele.', 'descrizione italiana dell’asset selezionato');

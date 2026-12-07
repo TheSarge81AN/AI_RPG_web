@@ -15,8 +15,10 @@ NOMI_STAT = {"edge": "Agilità", "heart": "Cuore", "iron": "Ferro", "shadow": "O
 INDICATORE_MAX = 5
 INDICATORE_BLOCCATO_DA = {"health": "wounded", "spirit": "shaken", "supply": "unprepared"}
 IMPATTI = ("wounded", "shaken", "unprepared", "encumbered", "maimed", "corrupted", "cursed", "tormented")
+NOMI_IMPATTI = dict(zip(IMPATTI, ("Ferito", "Scosso", "Impreparato", "Ingombrato", "Mutilato",
+                                  "Corrotto", "Maledetto", "Tormentato")))
 LEGACY = ("quests", "bonds", "discoveries")
-ORIGINI = {"ironlander": "Ironlander", "firstborn": "Firstborn (elfo)"}
+ORIGINI = {"ironlander": "Abitante delle Terre del Ferro", "firstborn": "Primogenito (elfo)"}
 XP_PER_ASSET_NUOVO, XP_PER_ABILITA = 3, 2
 
 
@@ -61,7 +63,7 @@ def crea_personaggio(
 
 def elenca_percorsi() -> dict[str, str]:
     """Asset selezionabili in creazione (in Ironsworn non esistono classi: gli asset ne fanno le veci)."""
-    return {chiave: a["name"] for chiave, a in dati.elenca_asset().items()}
+    return {chiave: dati.nome_asset(chiave) for chiave in dati.elenca_asset()}
 
 
 def numero_impatti(pg: dict) -> int:
@@ -119,7 +121,7 @@ def xp_disponibile(pg: dict) -> int:
 
 def acquista_asset(pg: dict, chiave: str) -> None:
     if any(a["id"] == chiave for a in pg["asset"]):
-        raise ValueError("Possiedi già questo asset.")
+        raise ValueError("Possiedi già questa carta.")
     if xp_disponibile(pg) < XP_PER_ASSET_NUOVO:
         raise ValueError("XP insufficiente.")
     a = dati.get_asset(chiave)
@@ -130,7 +132,7 @@ def acquista_asset(pg: dict, chiave: str) -> None:
 def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
     voce = next((a for a in pg["asset"] if a["id"] == chiave), None)
     if voce is None or not 0 <= indice < len(voce["abilita"]):
-        raise ValueError("Asset o abilità non valida.")
+        raise ValueError("Carta o abilità non valida.")
     if voce["abilita"][indice]:
         raise ValueError("Abilità già acquisita.")
     if xp_disponibile(pg) < XP_PER_ABILITA:
@@ -142,7 +144,7 @@ def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
 def riepilogo(pg: dict) -> str:
     st = " ".join(f"{NOMI_STAT[s]} {v}" for s, v in pg["statistiche"].items())
     ind = " ".join(f"{NOMI_INDICATORI[m]} {v}/{INDICATORE_MAX}" for m, v in pg["indicatori"].items())
-    imp = ", ".join(i for i, a in pg["impatti"].items() if a) or "nessuno"
-    asset = ", ".join(dati.get_asset(a["id"])["name"] for a in pg["asset"])
+    imp = ", ".join(NOMI_IMPATTI.get(i, i) for i, a in pg["impatti"].items() if a) or "nessuno"
+    asset = ", ".join(dati.nome_asset(a["id"]) for a in pg["asset"])
     return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, reset {slancio_reset(pg)})"
-            f"\nImpatti: {imp}\nAsset: {asset}\nXP {xp_disponibile(pg)} disponibili")
+            f"\nImpatti: {imp}\nCarte: {asset}\nXP {xp_disponibile(pg)} disponibili")

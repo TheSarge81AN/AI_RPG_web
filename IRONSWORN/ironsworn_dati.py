@@ -7,6 +7,8 @@ import os
 import re
 from functools import lru_cache
 from typing import Any, Optional
+from IRONSWORN.ironsworn_asset_it import ABILITA_ASSET, NOMI_ASSET
+from IRONSWORN.ironsworn_mosse_it import NOMI_MOSSE
 
 DATASWORN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "datasworn", "datasworn")
 DATASWORN_REPO = "https://github.com/rsek/datasworn"
@@ -58,6 +60,18 @@ def get_asset(chiave: str) -> dict:
     return asset
 
 
+def nome_asset(chiave: str) -> str:
+    return NOMI_ASSET[chiave.split("/")[-1]]
+
+
+def testo_abilita_asset(chiave: str, indice: int) -> str:
+    return ABILITA_ASSET[chiave.split("/")[-1]][indice]
+
+
+def nome_mossa(chiave: str) -> str:
+    return NOMI_MOSSE[chiave.split("/")[-1]]
+
+
 def elenca_mosse() -> dict[str, dict]:
     """Mosse indicizzate come 'categoria/chiave' (es. 'adventure/face_danger')."""
     risultato = {}
@@ -69,12 +83,13 @@ def elenca_mosse() -> dict[str, dict]:
 
 def trova_mossa(nome: str) -> tuple[str, dict]:
     """Trova una mossa per chiave completa, chiave breve o nome (anche con spazi)."""
-    cerca = nome.strip().lower().replace(" ", "_").replace("-", "_")
+    testo = nome.strip().casefold().replace("’", "'")
+    cerca = testo.replace(" ", "_").replace("-", "_")
     mosse = elenca_mosse()
     if cerca in mosse:
         return cerca, mosse[cerca]
     for chiave, mossa in mosse.items():
-        if chiave.split("/")[1] == cerca:
+        if chiave.split("/")[1] == cerca or nome_mossa(chiave).casefold().replace("’", "'") == testo:
             return chiave, mossa
     candidate = [(c, m) for c, m in mosse.items() if c.split("/")[1].startswith(cerca)]
     if len(candidate) == 1:

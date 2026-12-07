@@ -60,7 +60,8 @@ script = """
 	ability.value = '1';
 	ability.onchange();
 	const button = byId('ironswornUpgradeSubmit');
-	check(!button.disabled && byId('ironswornUpgradeDescription').textContent, 'scelta dell’abilità da sbloccare');
+	check(!button.disabled && byId('ironswornUpgradeDescription').textContent.includes('due effetti per una singola dose'),
+	  'descrizione italiana dell’abilità da sbloccare');
 	await byId('ironswornAdvanceForm').onsubmit({preventDefault() {}, submitter:button});
 	check(byId('ironswornAdvanceBalance').textContent === '0 XP disponibili' &&
 	  byId('ironswornAdvanceMessage').textContent === 'Abilità sbloccata.', 'spesa confermata nel popup');

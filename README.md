@@ -280,7 +280,7 @@ Il motore Ironsworn è basato su [Ironsworn](https://shawn-tomkin.itch.io/ironsw
 
 ### Datasworn
 
-Le descrizioni brevi degli asset nella creazione del personaggio sono traduzioni e adattamenti italiani delle carte di Shawn Tomkin, a partire dai dati Ironsworn Classic di Datasworn (CC BY 4.0).
+I nomi, le descrizioni delle carte e delle abilità, gli esiti delle mosse e le voci degli oracoli sono traduzioni e adattamenti italiani del materiale di Shawn Tomkin, a partire dai dati Ironsworn Classic di Datasworn (CC BY 4.0).
 
 [Datasworn](https://github.com/rsek/datasworn), mantenuto da **rsek**, è incluso come submodule in `vendor/datasworn`. La [documentazione della revisione usata](https://github.com/rsek/datasworn/blob/0e995ed485d7f6bf56e30342a4b91b8348282b4c/README.md#licensing) indica la [licenza MIT](https://opensource.org/license/mit) per gli schemi JSON, le definizioni dei tipi e gli strumenti interni. I contenuti di gioco seguono le licenze indicate nei rispettivi dati e nelle fonti. Il [ruleset Ironsworn Classic](https://github.com/rsek/datasworn/blob/0e995ed485d7f6bf56e30342a4b91b8348282b4c/datasworn/classic/classic.json), caricato dal motore, dichiara [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) e attribuisce il materiale a **Shawn Tomkin**.
 

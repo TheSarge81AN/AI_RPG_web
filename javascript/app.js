@@ -756,7 +756,7 @@ function renderIronsworn() {
     const html = ironswornAssetOptions(options.asset);
     const descriptions = new Map(options.asset.map(asset => [asset.id, asset.descrizione]));
     assets.innerHTML = Array.from({length: options.num_asset}, (_, index) =>
-      `<select class="ironsworn-asset" aria-label="Asset iniziale ${index + 1}">${html}</select>` +
+      `<select class="ironsworn-asset" aria-label="Carta iniziale ${index + 1}">${html}</select>` +
       '<p class="muted ironsworn-asset-description"></p>'
     ).join('');
     [...assets.querySelectorAll('select')].forEach((select, index) => {
@@ -1659,12 +1659,12 @@ function renderIronswornAdvancement(details) {
   advancement = details;
   advanceBalance.textContent = `${details.xp} XP disponibili`;
   upgradeSubmit.textContent = `Sblocca abilità · ${details.costo_abilita} XP`;
-  buySubmit.textContent = `Acquista asset · ${details.costo_asset} XP`;
+  buySubmit.textContent = `Acquista carta · ${details.costo_asset} XP`;
   const upgradable = details.asset.filter(asset => asset.abilita.some(ability => !ability.attiva));
-  upgradeAsset.replaceChildren(new Option(upgradable.length ? 'Seleziona un asset' : 'Nessuna abilità da sbloccare', ''));
+  upgradeAsset.replaceChildren(new Option(upgradable.length ? 'Seleziona una carta' : 'Nessuna abilità da sbloccare', ''));
   upgradable.forEach(asset => upgradeAsset.add(new Option(asset.nome, asset.id)));
   const owned = new Set(details.asset.map(asset => asset.id));
-  buyAsset.innerHTML = '<option value="">Seleziona un asset</option>' +
+  buyAsset.innerHTML = '<option value="">Seleziona una carta</option>' +
     ironswornAssetOptions(state.ironsworn.options.asset.filter(asset => !owned.has(asset.id)));
   upgradeFields.hidden = buyFields.hidden = false;
   upgradeAsset.onchange();
@@ -1709,7 +1709,7 @@ document.getElementById('ironswornAdvanceForm').onsubmit = async event => {
   try {
     const result = await api('/api/ironsworn/character/advance', payload);
     renderIronswornAdvancement(result.advancement);
-    advanceMessage.textContent = operation === 'upgrade' ? 'Abilità sbloccata.' : 'Asset aggiunto.';
+    advanceMessage.textContent = operation === 'upgrade' ? 'Abilità sbloccata.' : 'Carta aggiunta.';
     await refresh(true).catch(reportPollingError);
   } catch (error) {
     advanceMessage.textContent = error.message;

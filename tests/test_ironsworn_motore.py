@@ -4,6 +4,8 @@ import unittest
 from IRONSWORN import ironsworn_fork as iw
 from IRONSWORN import ironsworn_dadi as dadi
 from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN.ironsworn_mosse_it import ESITI_MOSSE
+from IRONSWORN.ironsworn_oracoli_it import NOMI_ORACOLI, RIGHE_ORACOLI
 from IRONSWORN import ironsworn_mosse as mosse
 from IRONSWORN import ironsworn_oracoli as oracoli
 from IRONSWORN import ironsworn_personaggio as pgmod
@@ -12,6 +14,20 @@ from IRONSWORN import ironsworn_tracce as tracce
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
+
+def test_catalogo_italiano_copre_i_dati_classic():
+    for key, asset in dati.elenca_asset().items():
+        assert dati.nome_asset(key)
+        assert all(dati.testo_abilita_asset(key, index) for index in range(len(asset["abilities"])))
+    for key, move in dati.elenca_mosse().items():
+        assert dati.trova_mossa(dati.nome_mossa(key))[0] == key
+        if move["outcomes"]:
+            assert len(ESITI_MOSSE[key.split("/")[-1]]) == len(move["outcomes"])
+    for key, oracle in dati.elenca_oracoli().items():
+        assert NOMI_ORACOLI[key]
+        if key != "name/elf":
+            assert len(RIGHE_ORACOLI[key]) == len(oracle["rows"])
+    assert oracoli.tira_oracolo("Regione", FakeRng(1))["testo"] == "Isole Barriera"
 
 
 def eroe():
@@ -111,7 +127,7 @@ class MosseTests(unittest.TestCase):
 class OracoliTests(unittest.TestCase):
     def test_tabella_e_si_no(self):
         r = oracoli.tira_oracolo("action", FakeRng(1))
-        self.assertEqual((r["tiro"], r["testo"]), (1, "Scheme"))
+        self.assertEqual((r["tiro"], r["testo"]), (1, "Tramare"))
         self.assertTrue(oracoli.chiedi_oracolo("probabile", FakeRng(75))["si"])
         self.assertFalse(oracoli.chiedi_oracolo("improbabile", FakeRng(26))["si"])
         with self.assertRaises(KeyError):

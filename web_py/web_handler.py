@@ -513,7 +513,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 asset = data.get("asset")
                 ability = data.get("ability")
                 if operation != "load" and (not isinstance(asset, str) or not asset):
-                    raise ValueError("Seleziona un asset.")
+                    raise ValueError("Seleziona una carta.")
                 if operation == "upgrade" and type(ability) is not int:
                     raise ValueError("Seleziona un’abilità.")
                 with LOCK:
@@ -539,7 +539,7 @@ class WebHandler(BaseHTTPRequestHandler):
                                 else:
                                     ironsworn_personaggio.abilita_abilita(pg, asset, ability)
                             except KeyError as exc:
-                                raise ValueError("Asset sconosciuto.") from exc
+                                raise ValueError("Carta sconosciuta.") from exc
                             IRONSWORN_DB.salva(pg)
                 json_response(self, 200, {"ok": True, "advancement": web_characters.ironsworn_advancement_view(pg)})
                 return

@@ -5,7 +5,7 @@ from copy import deepcopy
 from BECMI import regole_sessione
 from IRONSWORN import ironsworn_fork
 from IRONSWORN import ironsworn_avventura, ironsworn_dadi, ironsworn_dati, ironsworn_personaggio as pgmod
-from IRONSWORN.ironsworn_asset_it import DESCRIZIONI_ASSET
+from IRONSWORN.ironsworn_asset_it import CATEGORIE, DESCRIZIONI_ASSET
 from web_py import web_suggestions
 
 def character_view(character, game):
@@ -133,7 +133,7 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
         "indicatori": pg["indicatori"],
         "slancio": pg["slancio"],
         "morto": bool(pg.get("morto")),
-        "asset": [ironsworn_dati.get_asset(a["id"])["name"] for a in pg["asset"]],
+        "asset": [ironsworn_dati.nome_asset(a["id"]) for a in pg["asset"]],
         "avanzamento_disponibile": not pg.get("morto") and (
             xp >= ironsworn_personaggio.XP_PER_ASSET_NUOVO or (
                 xp >= ironsworn_personaggio.XP_PER_ABILITA and any(
@@ -148,13 +148,12 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
 def ironsworn_advancement_view(pg):
     assets = []
     for owned in pg["asset"]:
-        asset = ironsworn_dati.get_asset(owned["id"])
         assets.append({
             "id": owned["id"],
-            "nome": asset["name"],
+            "nome": ironsworn_dati.nome_asset(owned["id"]),
             "abilita": [
-                {"testo": ironsworn_dati.pulisci_testo(ability["text"]), "attiva": enabled}
-                for ability, enabled in zip(asset["abilities"], owned["abilita"])
+                {"testo": ironsworn_dati.testo_abilita_asset(owned["id"], indice), "attiva": enabled}
+                for indice, enabled in enumerate(owned["abilita"])
             ],
         })
     return {
@@ -219,18 +218,12 @@ def ironsworn_party(adventure, IRONSWORN_DB):
 
 def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
     assets = []
-    for key, asset in ironsworn_dati.elenca_asset().items():
-        description = DESCRIZIONI_ASSET.get(key)
-        if description is None:
-            ability = next((item["text"] for item in asset["abilities"] if item.get("enabled")), "")
-            first_line = ironsworn_dati.pulisci_testo(ability or asset.get("requirement") or "").strip().partition("\n")[0]
-            sentence, separator, _ = first_line.partition(". ")
-            description = sentence + ("." if separator else "")
+    for key in ironsworn_dati.elenca_asset():
         assets.append({
             "id": key,
-            "nome": asset["name"],
-            "categoria": asset["category"],
-            "descrizione": description,
+            "nome": ironsworn_dati.nome_asset(key),
+            "categoria": CATEGORIE[key.split("/", 1)[0]],
+            "descrizione": DESCRIZIONI_ASSET[key],
         })
     return {
         "statistiche": [

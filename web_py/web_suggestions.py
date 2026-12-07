@@ -69,7 +69,7 @@ def _validate(action, ironsworn):
             return None
         action = f"/mossa {key}" + (f" {stat}" if stat else "")
         return {
-            "action": action, "label": move["name"],
+            "action": action, "label": ironsworn_dati.nome_mossa(key),
             "stat": stat or (next(iter(allowed)) if len(allowed) == 1 else None),
         }
     if action[0].isalpha() and not any(char in action for char in "/:[]<>"):

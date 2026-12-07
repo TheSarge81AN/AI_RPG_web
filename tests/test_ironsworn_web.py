@@ -106,7 +106,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': 'Raccolgo la spada dal cadavere'})
 		assert status == 200 and len(data['adventure']['storia']) == 4, data
 		message = data['adventure']['storia'][-1]
-		assert '/mossa' not in message['text'] and message['suggestion']['label'] == 'Face Danger', message
+		assert '/mossa' not in message['text'] and message['suggestion']['label'] == 'Affrontare il pericolo', message
 		assert 'Aela raccoglie la spada.' in message['text'] and 'ESITO DM' not in message['text'], message
 		assert 'Arco' in prompts[-1][1]
 		assert web.IRONSWORN_DB.carica('Aela')['inventario'] == ['Arco', 'Spada']
@@ -121,7 +121,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			status, data, _ = request('/api/action', a, {
 				'adventure_id': adv, 'action': '/costopericolo slancio ' + data['danger_choice']['id'],
 			})
-		assert status == 200 and data['slash'] and 'Face Danger' in data['output'], data
+		assert status == 200 and data['slash'] and 'Affrontare il pericolo' in data['output'], data
 		assert request('/api/action', a, move)[0] == 409
 		assert 'ESITO DEL MOTORE' in prompts[-1][0] and 'PERSONAGGI' in prompts[-1][1]
 		calls = len(prompts)

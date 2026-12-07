@@ -10,14 +10,13 @@ from IRONSWORN import ironsworn_dadi as dadi
 from IRONSWORN import ironsworn_dati as dati
 from IRONSWORN import ironsworn_personaggio as pgmod
 from IRONSWORN import ironsworn_tracce as tracce
+from IRONSWORN.ironsworn_mosse_it import ESITI_MOSSE
 
 SLANCIO = "momentum"
 AFFRONTARE_PERICOLO = "adventure/face_danger"
-ESITI_PERICOLO = {
-    dadi.COLPO_FORTE: "Riesci. Ottieni +1 Slancio.",
-    dadi.COLPO_DEBOLE: "Riesci, ma devi scegliere un costo.",
-    dadi.FALLIMENTO: "Fallisci o un imprevisto compromette il tuo progresso. Paga il prezzo.",
-}
+_ESITI = (dadi.COLPO_FORTE, dadi.COLPO_DEBOLE, dadi.FALLIMENTO)
+_TIPI_TIRO = {"action_roll": "tiro d’azione", "progress_roll": "tiro di progresso", "no_roll": "senza tiro",
+              "special_roll": "tiro speciale"}
 
 EFFETTI_AUTOMATICI: dict[str, dict[str, list[tuple[str, int]]]] = {
     AFFRONTARE_PERICOLO: {dadi.COLPO_FORTE: [(SLANCIO, 1)]},
@@ -86,8 +85,9 @@ def risolvi_azione(
         raise ValueError(f"{mossa['name']} non è una mossa con tiro azione.")
     valore, usato = _scegli_opzione(pg, mossa, scelta)
     esito = dadi.tiro_azione(valore, bonus, pg["slancio"], rng)
-    risultato = RisultatoMossa(chiave, mossa["name"])
-    risultato.note.append(f"+{usato} ({valore})" + (f" {bonus:+d}" if bonus else ""))
+    risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave))
+    nome_stat = pgmod.NOMI_STAT.get(usato) or pgmod.NOMI_INDICATORI[usato]
+    risultato.note.append(f"+{nome_stat} ({valore})" + (f" {bonus:+d}" if bonus else ""))
     if brucia and esito.bruciabile:
         esito = esito.brucia(pg["slancio"])
     if esito.slancio_bruciato:
@@ -101,12 +101,7 @@ def risolvi_azione(
         )
     risultato.bruciabile = esito.bruciabile
     risultato.esito = esito.per_registrazione()
-    risultato.testo = dati.pulisci_testo(
-        (mossa.get("outcomes") or {}).get(dadi.CHIAVE_DATASWORN[esito.esito], {}).get("text", "")
-    )
-    if chiave == AFFRONTARE_PERICOLO:
-        risultato.nome = "Affrontare il pericolo (Face Danger)"
-        risultato.testo = ESITI_PERICOLO[esito.esito]
+    risultato.testo = ESITI_MOSSE[chiave.split("/")[-1]][_ESITI.index(esito.esito)]
     
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
@@ -122,10 +117,8 @@ def risolvi_progresso(
     if mossa["roll_type"] != "progress_roll":
         raise ValueError(f"{mossa['name']} non è una mossa di progresso.")
     esito = dadi.tiro_progresso(traccia["tacche"], rng)
-    risultato = RisultatoMossa(chiave, mossa["name"], esito.per_registrazione())
-    risultato.testo = dati.pulisci_testo(
-        (mossa.get("outcomes") or {}).get(dadi.CHIAVE_DATASWORN[esito.esito], {}).get("text", "")
-    )
+    risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave), esito.per_registrazione())
+    risultato.testo = ESITI_MOSSE[chiave.split("/")[-1]][_ESITI.index(esito.esito)]
     risultato.note.append(f"Progresso {tracce.caselle_piene(traccia)}/10 su {traccia['nome']}")
     if esito.esito != dadi.FALLIMENTO:
         traccia["completata"] = True
@@ -140,7 +133,7 @@ def risolvi_progresso(
 def elenca_mosse_testo() -> str:
     righe = []
     for chiave, mossa in dati.elenca_mosse().items():
-        righe.append(f"{chiave} — {mossa['name']} ({mossa['roll_type']})")
+        righe.append(f"{dati.nome_mossa(chiave)} ({_TIPI_TIRO.get(mossa['roll_type'], 'senza tiro')}) — {chiave}")
     return "\n".join(righe)
 
 def muori(pg: dict) -> RisultatoMossa:
@@ -161,9 +154,9 @@ def muori(pg: dict) -> RisultatoMossa:
     return risultato
 
 TABELLA_CONSEGUENZE = [
-    (10, "mortale", "Il danno è mortale: Face Death."),
-    (20, "morente", "Stai morendo: cura con Heal entro un'ora o due, o Face Death."),
-    (35, "privo_sensi", "Sei privo di sensi. Se sei alla mercé di un nemico spietato, Face Death."),
+    (10, "mortale", "Il danno è mortale. Affronta la morte."),
+    (20, "morente", "Stai morendo. Devi essere curato entro un’ora o due, oppure Affrontare la morte."),
+    (35, "privo_sensi", "Sei privo di sensi. Se sei alla mercé di un nemico spietato, Affronta la morte."),
     (50, "stordito", "Sei stordito: se compi uno sforzo prima di una pausa, tira di nuovo sulla tabella."),
     (100, "in_piedi", "Sei malconcio ma ancora in piedi."),
 ]
@@ -192,8 +185,8 @@ def risolvi_endure_harm(
     if su_zero not in (*DEBILITA_DANNO, "tabella"):
         raise ValueError("su_zero: ferito, mutilato o tabella.")
 
-    chiave, mossa = dati.trova_mossa("endure_harm")
-    risultato = RisultatoMossa(chiave, mossa["name"])
+    chiave, _ = dati.trova_mossa("endure_harm")
+    risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave))
     ind = pg["indicatori"]
 
     perso = min(danno, ind["health"])
@@ -209,10 +202,8 @@ def risolvi_endure_harm(
     if esito.slancio_bruciato:
         risultato.effetti.append(f"Slancio bruciato ({pgmod.brucia_slancio(pg)} → {pg['slancio']})")
     risultato.esito = esito.per_registrazione()
-    risultato.note.append(f"+{usato} ({valore})")
-    risultato.testo = dati.pulisci_testo(
-        (mossa.get("outcomes") or {}).get(dadi.CHIAVE_DATASWORN[esito.esito], {}).get("text", "")
-    )
+    risultato.note.append(f"+{'Ferro' if usato == 'iron' else 'Salute'} ({valore})")
+    risultato.testo = ESITI_MOSSE["endure_harm"][_ESITI.index(esito.esito)]
 
     if esito.esito == dadi.COLPO_FORTE:
         if scelta_forte == "salute" and ind["health"] > 0:
@@ -261,15 +252,15 @@ def _conseguenza_a_zero(pg: dict, risultato: RisultatoMossa, scelta: str, rng) -
         if scelta_effettiva != scelta:
             risultato.note.append(f"{scelta} era già segnato: segnato {scelta_effettiva}.")
         pgmod.imposta_impatto(pg, IMPATTO_DANNO[scelta_effettiva], True)
-        risultato.effetti.append(f"Impatto segnato: {IMPATTO_DANNO[scelta_effettiva]}")
+        risultato.effetti.append(f"Impatto segnato: {pgmod.NOMI_IMPATTI[IMPATTO_DANNO[scelta_effettiva]]}")
         return
     tiro, codice, testo = tira_conseguenza(rng)
     risultato.effetti.append(f"Tabella conseguenze (d100 = {tiro}): {testo}")
     if codice == "mortale":
-        risultato.note.append("Face Death richiesto (usa /morte se il fallimento è confermato).")
+        risultato.note.append("Devi Affrontare la morte (usa /morte se il fallimento è confermato).")
     elif codice == "morente":
-        risultato.note.append("Heal entro un'ora o due, o Face Death.")
+        risultato.note.append("Devi essere curato entro un’ora o due, oppure Affrontare la morte.")
     elif codice == "privo_sensi":
-        risultato.note.append("Sei privo di sensi: se sei alla mercé di un nemico spietato, Face Death.")
+        risultato.note.append("Sei privo di sensi. Se sei alla mercé di un nemico spietato, Affronta la morte.")
     elif codice == "stordito":
         risultato.note.append("Sei stordito: se compi uno sforzo prima di una pausa, tira di nuovo sulla tabella.")

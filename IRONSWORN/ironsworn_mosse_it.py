@@ -1,0 +1,193 @@
+"""Traduzione italiana delle mosse di Ironsworn Classic di Shawn Tomkin (CC BY 4.0)."""
+
+NOMI_MOSSE = {
+    "face_danger": "Affrontare il pericolo", "secure_an_advantage": "Ottenere un vantaggio",
+    "gather_information": "Raccogliere informazioni", "heal": "Curare",
+    "resupply": "Rifornirsi", "make_camp": "Accamparsi",
+    "undertake_a_journey": "Intraprendere un viaggio", "reach_your_destination": "Raggiungere la destinazione",
+    "compel": "Convincere", "sojourn": "Soggiornare", "draw_the_circle": "Tracciare il cerchio",
+    "forge_a_bond": "Stringere un legame", "test_your_bond": "Mettere alla prova un legame",
+    "aid_your_ally": "Aiutare un alleato", "write_your_epilogue": "Scrivere il proprio epilogo",
+    "enter_the_fray": "Entrare nella mischia", "strike": "Colpire", "clash": "Scontrarsi",
+    "turn_the_tide": "Ribaltare le sorti", "end_the_fight": "Porre fine allo scontro", "battle": "Combattere",
+    "endure_harm": "Resistere al danno", "face_death": "Affrontare la morte",
+    "companion_endure_harm": "Il compagno resiste al danno", "endure_stress": "Resistere allo stress",
+    "face_desolation": "Affrontare la desolazione", "out_of_supply": "Restare senza scorte",
+    "face_a_setback": "Affrontare una battuta d’arresto", "swear_an_iron_vow": "Giurare un voto di ferro",
+    "reach_a_milestone": "Raggiungere un traguardo", "fulfill_your_vow": "Adempiere al voto",
+    "forsake_your_vow": "Abbandonare il voto", "advance": "Avanzare",
+    "pay_the_price": "Pagare il prezzo", "ask_the_oracle": "Chiedere all’oracolo",
+}
+
+_RIPOSO = (
+    "\n• Recuperare: +1 Salute per te e i tuoi compagni.\n"
+    "• Rifocillarsi: −1 Scorte e +1 Salute per te e i tuoi compagni.\n"
+    "• Rilassarsi: +1 Spirito.\n• Concentrarsi: +1 Slancio.\n"
+    "• Prepararsi: +1 al tiro di Intraprendere un viaggio quando levi il campo."
+)
+_SOGGIORNO = (
+    "\nRimuovere una debilitazione:\n• Guarire: rimuovi Ferito e ottieni +1 Salute.\n"
+    "• Rincuorarsi: rimuovi Scosso e ottieni +1 Spirito.\n"
+    "• Equipaggiarsi: rimuovi Impreparato e ottieni +1 Scorte.\n"
+    "Recuperare:\n• Riprendersi: +2 Salute per te e i tuoi compagni.\n"
+    "• Socializzare: +2 Spirito.\n• Fare provviste: +2 Scorte.\n• Pianificare: +2 Slancio.\n"
+    "Prestare aiuto: immagina di cosa ha bisogno la comunità o quale problema ha (chiedi all’oracolo in caso di dubbio). "
+    "Se decidi di aiutarla, Giurare un voto di ferro con +1.\n"
+    "Ognuno può concentrarsi su una delle azioni di recupero scelte e tirare di nuovo con +Cuore "
+    "(aggiungi +1 se condividi un legame). Con un colpo forte ottieni +2 extra, con un colpo debole +1 extra. "
+    "Con un fallimento perdi tutti i benefici di quell’azione."
+)
+_DUELLO = (
+    "\n• Concedi il primo colpo: l’avversario ha l’iniziativa.\n"
+    "• Rinuncia alle protezioni: ignora armatura e scudo, e il nemico infligge +1 danno.\n"
+    "• Rinuncia alle armi: infliggi 1 danno.\n• Ferisciti: Resistere al danno (1 danno).\n"
+    "• Fino alla morte: il duello deve concludersi con una morte."
+)
+_DOMANDA_DUELLO = (
+    "\nRisolvi il duello con le mosse. Se vinci, puoi avanzare una richiesta legittima, e l’avversario "
+    "deve soddisfarla o perdere onore e posizione. Se rifiuti la sfida, ti arrendi o perdi, sarà lui a chiederti qualcosa."
+)
+_FINE_SCONTRO = (
+    " Il nemico muore, è fuori combattimento, fugge o si arrende secondo la situazione e il tuo intento "
+    "(chiedi all’oracolo in caso di dubbio)."
+)
+
+# Ordine: colpo forte, colpo debole, fallimento.
+ESITI_MOSSE = {
+    "face_danger": (
+        "Riesci. Ottieni +1 Slancio.",
+        "Riesci, ma devi scegliere un costo.",
+        "Fallisci o un imprevisto compromette il tuo progresso. Paga il prezzo.",
+    ),
+    "secure_an_advantage": (
+        "Ottieni un vantaggio. Scegli: effettua subito un’altra mossa con +1 (esclusi i tiri di progresso), oppure ottieni +2 Slancio.",
+        "Il vantaggio dura poco. Ottieni +1 Slancio.",
+        "Fallisci o le tue supposizioni ti tradiscono. Paga il prezzo.",
+    ),
+    "gather_information": (
+        "Scopri qualcosa di utile e concreto. La strada o l’azione necessaria per progredire diventa chiara. Immagina cosa apprendi (chiedi all’oracolo in caso di dubbio). Ottieni +2 Slancio.",
+        "La scoperta complica la missione o introduce un nuovo pericolo. Immagina cosa apprendi (chiedi all’oracolo in caso di dubbio). Ottieni +1 Slancio.",
+        "La ricerca porta alla luce una grave minaccia o una verità sgradita che compromette la missione. Paga il prezzo.",
+    ),
+    "heal": (
+        "Le cure aiutano. Puoi rimuovere Ferito da te o dall’alleato che stai curando. Poi ottieni o assegna fino a +2 Salute.",
+        "Le cure aiutano, ma perdi 1 Scorte o 1 Slancio, a tua scelta. Puoi rimuovere Ferito da te o dall’alleato che stai curando. Poi ottieni o assegna fino a +2 Salute.",
+        "Le cure sono inefficaci. Paga il prezzo.",
+    ),
+    "resupply": (
+        "Rafforzi le tue risorse. Ottieni +2 Scorte.",
+        "Ottieni fino a +2 Scorte e perdi 1 Slancio per ogni punto di Scorte ottenuto.",
+        "Non trovi nulla di utile. Paga il prezzo.",
+    ),
+    "make_camp": ("Tu e i tuoi alleati scegliete due opzioni ciascuno." + _RIPOSO,
+                  "Tu e i tuoi alleati scegliete un’opzione ciascuno." + _RIPOSO,
+                  "Non trovi ristoro. Paga il prezzo."),
+    "undertake_a_journey": (
+        "Raggiungi una tappa. Se ti è ignota, immaginala (chiedi all’oracolo in caso di dubbio). Scegli se segnare progresso, oppure segnare progresso e ottenere +1 Slancio al costo di −1 Scorte.",
+        "Raggiungi una tappa e segni progresso, ma perdi 1 Scorte.",
+        "Un evento pericoloso ostacola il viaggio. Paga il prezzo.",
+    ),
+    "reach_your_destination": (
+        "Alla destinazione trovi una situazione favorevole. Scegli se fare subito un’altra mossa con +1 (esclusi i tiri di progresso) oppure ottenere +1 Slancio.",
+        "Arrivi, ma affronti un pericolo o una complicazione imprevisti. Immagina cosa trovi (chiedi all’oracolo in caso di dubbio).",
+        "Ti perdi, il tuo obiettivo sfuma o qualcuno ti ha ingannato sulla destinazione. Se il viaggio continua, conserva una sola casella di progresso piena e aumenta il rango di uno, fino a Epico.",
+    ),
+    "compel": (
+        "Fanno ciò che vuoi o condividono ciò che sanno. Ottieni +1 Slancio. Se sfrutti lo scambio per Raccogliere informazioni, effettua subito la mossa con +1.",
+        "Fanno ciò che vuoi o condividono ciò che sanno, ma chiedono qualcosa in cambio. Immagina cosa (chiedi all’oracolo in caso di dubbio). Ottieni +1 Slancio. Se sfrutti lo scambio per Raccogliere informazioni, effettua subito la mossa con +1.",
+        "Rifiutano o pongono una condizione molto onerosa. Paga il prezzo.",
+    ),
+    "sojourn": ("Tu e i tuoi alleati scegliete due opzioni ciascuno." + _SOGGIORNO,
+                "Tu e i tuoi alleati scegliete un’opzione ciascuno." + _SOGGIORNO,
+                "Qui non trovi aiuto. Paga il prezzo."),
+    "draw_the_circle": (
+        "Ottieni +1 Slancio. Puoi anche scegliere fino a due condizioni di sfida e ottenere +1 Slancio per ciascuna." + _DUELLO + _DOMANDA_DUELLO,
+        "Puoi scegliere una condizione di sfida in cambio di +1 Slancio." + _DUELLO + _DOMANDA_DUELLO,
+        "Cominci il duello in svantaggio. Il nemico ha l’iniziativa. Paga il prezzo." + _DOMANDA_DUELLO,
+    ),
+    "forge_a_bond": (
+        "Annota il legame, segna una tacca sulla traccia dei legami e scegli +1 Spirito o +2 Slancio.",
+        "Prima ti chiedono qualcosa. Immagina cosa (chiedi all’oracolo in caso di dubbio), fallo o Giurare un voto di ferro, poi segna il legame. Se rifiuti o fallisci, paga il prezzo.",
+        "Ti respingono. Paga il prezzo.",
+    ),
+    "test_your_bond": (
+        "La prova rafforza il legame. Scegli +1 Spirito o +2 Slancio.",
+        "Il legame è fragile e devi dimostrare la tua lealtà. Immagina la richiesta (chiedi all’oracolo in caso di dubbio), soddisfala o Giurare un voto di ferro. Se rifiuti o fallisci, cancella il legame e paga il prezzo.",
+        "Cancella il legame e paga il prezzo.",
+    ),
+    "write_your_epilogue": (
+        "Le cose vanno come speravi.",
+        "La vita prende una piega imprevista, forse anche favorevole. Trascorri i tuoi giorni con qualcuno o in un luogo inatteso. Immaginalo (chiedi all’oracolo in caso di dubbio).",
+        "I tuoi timori si avverano.",
+    ),
+    "enter_the_fray": (
+        "Ottieni +2 Slancio e hai l’iniziativa.",
+        "Scegli se rafforzare la tua posizione con +2 Slancio o prendere l’iniziativa.",
+        "Inizi a combattere in svantaggio. Paga il prezzo. Il nemico ha l’iniziativa.",
+    ),
+    "strike": (
+        "Infliggi +1 danno e mantieni l’iniziativa.",
+        "Infliggi il tuo danno e perdi l’iniziativa.",
+        "Il tuo attacco fallisce. Paga il prezzo. Il nemico ha l’iniziativa.",
+    ),
+    "clash": (
+        "Infliggi il tuo danno e ottieni l’iniziativa. Scegli se ottenere +1 Slancio o infliggere +1 danno.",
+        "Infliggi il tuo danno, poi paga il prezzo. Il nemico ha l’iniziativa.",
+        "Il nemico ha la meglio. Paga il prezzo. Il nemico ha l’iniziativa.",
+    ),
+    "end_the_fight": (
+        "Il nemico non combatte più." + _FINE_SCONTRO,
+        "Il nemico non combatte più, ma scegli un costo:\n• Resistere al danno.\n• Resistere allo stress.\n"
+        "• Compare una minaccia o un nemico, o peggiora un pericolo esistente.\n"
+        "• Qualcosa di valore va distrutto o perduto, oppure una persona importante paga il prezzo.\n"
+        "• Un obiettivo diventa irraggiungibile.\n• Qualcuno giura vendetta contro di te." + _FINE_SCONTRO,
+        "Hai perso lo scontro. Paga il prezzo.",
+    ),
+    "battle": (
+        "Raggiungi il tuo obiettivo senza condizioni. Ottieni +2 Slancio.",
+        "Raggiungi il tuo obiettivo a un costo. Paga il prezzo.",
+        "Sei sconfitto e perdi il tuo obiettivo. Paga il prezzo.",
+    ),
+    "endure_harm": (
+        "Scegli se ottenere +1 Slancio o, se hai più di 0 Salute, perdere 1 Slancio in cambio di +1 Salute.",
+        "Resisti e prosegui.",
+        "Perdi anche 1 Slancio. A 0 Salute, segna Ferito o Mutilato se disponibile, oppure tira sulla tabella Resistere al danno.",
+    ),
+    "face_death": (
+        "La morte ti respinge nel mondo dei mortali.",
+        "Scegli se morire compiendo prima un nobile sacrificio, oppure se accettare ciò che la morte chiede in cambio della tua vita. "
+        "Nel secondo caso immagina la richiesta (chiedi all’oracolo in caso di dubbio) e Giurare un voto di ferro Formidabile o Estremo. "
+        "Se rifiuti o fallisci il tiro del voto, muori. Altrimenti torni tra i vivi e segni Maledetto, che puoi rimuovere solo completando la missione.",
+        "Muori.",
+    ),
+    "companion_endure_harm": (
+        "Il compagno si riprende. Dagli +1 Salute.",
+        "Il compagno è malconcio. Se ha 0 Salute, non può aiutarti finché non ne recupera almeno 1.",
+        "Perdi anche 1 Slancio. A 0 Salute il compagno è gravemente ferito e fuori combattimento. Senza aiuto muore entro un’ora o due. "
+        "Con un 1 sul dado d’azione e il compagno a 0 Salute, muore subito. Ottieni 1 XP per ogni abilità attiva sulla sua carta e rimuovi l’asset.",
+    ),
+    "endure_stress": (
+        "Scegli se ottenere +1 Slancio o, se hai più di 0 Spirito, perdere 1 Slancio in cambio di +1 Spirito.",
+        "Resisti e prosegui.",
+        "Perdi anche 1 Slancio. A 0 Spirito, segna Scosso o Corrotto se disponibile, oppure tira sulla tabella Resistere allo stress.",
+    ),
+    "face_desolation": (
+        "Resisti e prosegui.",
+        "Scegli se cedere, compiendo prima un nobile sacrificio, oppure affrontare un futuro terribile che hai intravisto. "
+        "Nel secondo caso immagina la visione (chiedi all’oracolo in caso di dubbio) e Giurare un voto di ferro Formidabile o Estremo per impedirla. "
+        "Se rifiuti o fallisci il tiro del voto, sei perduto. Altrimenti torni in te e segni Tormentato, rimovibile solo completando la missione.",
+        "Cedi alla disperazione o all’orrore e sei perduto.",
+    ),
+    "swear_an_iron_vow": (
+        "Ritrovi il coraggio e sai come procedere (chiedi all’oracolo in caso di dubbio). Ottieni +2 Slancio.",
+        "Sei determinato, ma cominci con più domande che risposte. Ottieni +1 Slancio e immagina come trovare una pista.",
+        "Un ostacolo importante ti impedisce di cominciare. Immaginalo (chiedi all’oracolo in caso di dubbio). Scegli se perdere 2 Slancio e affrontarlo oppure abbandonare il voto.",
+    ),
+    "fulfill_your_vow": (
+        "La missione è compiuta. Ottieni XP in base al rango: Problematico 1, Pericoloso 2, Formidabile 3, Estremo 4, Epico 5.",
+        "Resta qualcosa da fare o scopri la verità sulla missione. Immagina cosa scopri (chiedi all’oracolo in caso di dubbio). "
+        "Ottieni XP in base al rango: Problematico 0, Pericoloso 1, Formidabile 2, Estremo 3, Epico 4. Puoi giurare un nuovo voto per rimediare, con +1 al tiro.",
+        "La missione va in fumo. Immagina cosa accade (chiedi all’oracolo in caso di dubbio) e scegli. "
+        "Se rinnovi l’impegno, conserva una sola casella di progresso piena e aumenta il rango di uno, fino a Epico. Altrimenti abbandona il voto.",
+    ),
+}

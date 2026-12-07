@@ -84,7 +84,7 @@ class BestiarioDataswornTests(unittest.TestCase):
     def test_blocco_prompt_segue_il_rango_della_traccia(self):
         blocco = bestiario.blocco_prompt([tracce.nuova_traccia("voto", "Vendetta", "formidable")])
         self.assertIn("BESTIARIO IRONSWORN", blocco)
-        self.assertIn("Bear", blocco)
+        self.assertIn("Orso", blocco)
         self.assertIn("Formidabile", blocco)
 
     def test_prompt_sistema_include_il_bestiario(self):

@@ -26,7 +26,7 @@ ORACOLI_SPUNTO = (
 TITOLO_ORACOLO = "Avventura da oracolo"
 SCENARIO_PREDEFINITO = (
     "Le Terre del Ferro",
-    "Un gruppo di Ironlander è giunto ai margini di un villaggio isolato, dove si mormora di una minaccia "
+    "Un gruppo di abitanti delle Terre del Ferro è giunto ai margini di un villaggio isolato, dove si mormora di una minaccia "
     "antica. Apri la scena in medias res, presenta il luogo e una prima complicazione, poi chiedi "
     "ai giocatori cosa fanno.",
 )
@@ -85,7 +85,8 @@ def esegui(adventure: dict, personaggi: list[dict], attore: str, testo: str,
 def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
     prompt = sessione.prompt_dm(_stato_sessione(adventure, personaggi))
     prompt += (
-        "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano. "
+        "\nSTILE: risposte brevi (massimo tre paragrafi), tono evocativo, sempre in italiano, anche per "
+        "i nomi delle mosse, le condizioni, le categorie dei nemici e i risultati degli oracoli. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
         "Se è indicato il costo scelto di Affrontare il pericolo, narra il successo e applica "

@@ -6,6 +6,7 @@ import random
 from typing import Optional
 
 from IRONSWORN import ironsworn_dati as dati
+from IRONSWORN.ironsworn_oracoli_it import NOMI_ORACOLI, RIGHE_ORACOLI
 
 PROBABILITA = {
     "quasi_certo": 90, "probabile": 75, "50/50": 50, "improbabile": 25, "poco_probabile": 10,
@@ -27,6 +28,10 @@ def trova_oracolo(nome: str) -> tuple[str, dict]:
     oracoli = dati.elenca_oracoli()
     if cerca in oracoli:
         return cerca, oracoli[cerca]
+    titolo = nome.strip().casefold().replace("’", "'")
+    for percorso, nome_it in NOMI_ORACOLI.items():
+        if nome_it.casefold().replace("’", "'") == titolo:
+            return percorso, oracoli[percorso]
     esatte = [(p, o) for p, o in oracoli.items() if p.split("/")[-1] == cerca]
     if len(esatte) == 1:
         return esatte[0]
@@ -41,10 +46,11 @@ def tira_oracolo(nome: str, rng: Optional[random.Random] = None) -> dict:
     generatore = rng or random
     percorso, oracolo = trova_oracolo(nome)
     tiro = _dado(generatore, oracolo["dice"])
-    riga = next((r for r in oracolo["rows"] if r["min"] <= tiro <= r["max"]), None)
-    if riga is None:
-        raise ValueError(f"Nessuna riga per il tiro {tiro} in {percorso}")
-    return {"oracolo": percorso, "nome": oracolo["name"], "tiro": tiro, "testo": dati.pulisci_testo(riga["text"])}
+    for indice, riga in enumerate(oracolo["rows"]):
+        if riga["min"] <= tiro <= riga["max"]:
+            testo = dati.pulisci_testo(riga["text"]) if percorso == "name/elf" else RIGHE_ORACOLI[percorso][indice]
+            return {"oracolo": percorso, "nome": NOMI_ORACOLI[percorso], "tiro": tiro, "testo": testo}
+    raise ValueError(f"Nessuna riga per il tiro {tiro} in {percorso}")
 
 
 def chiedi_oracolo(probabilita: str = "50/50", rng: Optional[random.Random] = None) -> dict:
