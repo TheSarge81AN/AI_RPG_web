@@ -65,8 +65,8 @@ script = """
 	} finally {
 	  page.fetch = fetchBeforeRoll;
 	}
-	await new Promise(resolve => setTimeout(resolve, 260));
 	const panel = doc.getElementById('inventoryPanel');
+	await Promise.allSettled(panel.getAnimations().map(animation => animation.finished));
 	const [burn, keep] = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
 	check(burn.textContent === 'Brucia Slancio' && keep.textContent === 'Mantieni il risultato', 'entrambe le opzioni disponibili');
 	for (const button of [burn, keep]) {
@@ -102,6 +102,8 @@ script = """
 	await page.sendAction();
 	check(doc.body.classList.contains('inventory-open'), 'riapertura dal comando digitato');
 	const costs = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
+	const costText = doc.getElementById('inventoryContent').textContent;
+	check(!costText.includes('/costopericolo') && !/[a-f0-9]{32}/i.test(costText), 'nessun comando o identificativo nel drawer');
 	check(costs.length === 4 && costs[1].textContent.includes('Resistere al danno') &&
 	  costs[2].textContent.includes('Resistere allo stress'), 'tutti i costi in italiano');
 	await costs[3].onclick();

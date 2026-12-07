@@ -496,9 +496,8 @@ def perform_ironsworn_action(
             options = [{"value": value, "label": label}
                        for value, label in ironsworn_sessione.COSTI_PERICOLO.items()]
             summary = pending_cost["riepilogo"]
-            commands = "\n".join(f"{option['label']}\n/costopericolo {option['value']} {cost_id}" for option in options)
             return 200, {
-                "ok": True, "slash": True, "output": f"{summary}\n\n{commands}", "track_actor": actor,
+                "ok": True, "slash": True, "output": summary, "track_actor": actor,
                 "danger_choice": {
                     "id": cost_id, "summary": summary, "options": options,
                 },

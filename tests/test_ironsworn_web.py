@@ -325,8 +325,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			assert {option['value'] for option in choice['options']} == {'slancio', 'salute', 'spirito', 'scorte'}
 			reopened = manual('/costopericolo')[1]
 			assert reopened['danger_choice'] == choice and reopened['slash']
-			assert all(f"/costopericolo {option['value']} {choice['id']}" in reopened['output']
-				for option in choice['options'])
+			assert reopened['output'] == data['output'] == choice['summary']
+			assert choice['id'] not in reopened['output'] and '/costopericolo' not in reopened['output']
 			_, state, _ = request('/api/state', a)
 			view = next(adv for adv in state['adventures'] if adv['id'] == manual_id)
 			assert view['danger_pending'] and view['danger_resumptions'] == [{'actor': 'Aela', 'command': '/costopericolo'}]
