@@ -393,7 +393,9 @@ def perform_ironsworn_action(
     ):
         return 409, {"error": "Risolvi il tiro in sospeso con /slancio prima di continuare."}
     if command in (None, "modalita") and session["costo_pericolo_in_sospeso"]:
-        return 409, {"error": "Scegli il costo del tiro in sospeso con /costopericolo prima di continuare."}
+        pending_choice = next(iter(session["costo_pericolo_in_sospeso"].values()))
+        resume_command = ironsworn_sessione.comando_scelta_mossa(pending_choice)
+        return 409, {"error": f"Risolvi la scelta della mossa con /{resume_command} prima di continuare."}
     if group and not requested and not selected_actor and not action.startswith("/"):
         if manual_roll is not None:
             return 400, {"error": "Questo comando non richiede un tiro manuale."}
@@ -448,10 +450,11 @@ def perform_ironsworn_action(
     original_action = action
     if command == "slancio" and pending and len(action.split()) > 1:
         original_action = pending["comando"]
-    pending_cost = ironsworn_sessione.costo_pericolo_in_attesa(session, actor)
-    if (pending_cost and ironsworn_avventura.tipo_comando(original_action) == "costopericolo"
+    choice_commands = ironsworn_sessione.COMANDI_SCELTA_MOSSA
+    pending_choice = ironsworn_sessione.scelta_mossa_in_attesa(session, actor)
+    if (pending_choice and ironsworn_avventura.tipo_comando(original_action) in choice_commands
             and len(original_action.split()) > 1):
-        original_action = pending_cost["comando"]
+        original_action = pending_choice["comando"]
     original_command = ironsworn_avventura.tipo_comando(original_action)
     narrative = (original_command is None or original_command == "esitogiuramento"
                  or original_command in ironsworn_avventura.COMANDI_NARRATIVI)
@@ -486,7 +489,7 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "roll_required": {"id": roll_id, "faces": exc.facce, "actor": actor}}
     if rng is not None and rng.usati != len(values):
         return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
-    if command in ("mossa", "danno", "giuramento", "slancio", "costopericolo"):
+    if command in ("mossa", "danno", "giuramento", "slancio", *choice_commands):
         pending = ironsworn_sessione.tiro_in_attesa(session, actor)
         if pending:
             with LOCK:
@@ -494,27 +497,32 @@ def perform_ironsworn_action(
             return 200, {
                 "ok": True, "output": output, "momentum_choice": pending["id"], "track_actor": actor,
             }
-        pending_cost = ironsworn_sessione.costo_pericolo_in_attesa(session, actor)
-        if pending_cost:
-            if command != "costopericolo":
+        pending_choice = ironsworn_sessione.scelta_mossa_in_attesa(session, actor)
+        if pending_choice:
+            if command not in choice_commands:
                 with LOCK, DB.conn:
                     IRONSWORN_DB.salva(actor_pg, commit=False)
                     DB.salva_metadati_avventura(adventure, commit=False)
-            cost_id = pending_cost["id"]
+            resume_command = ironsworn_sessione.comando_scelta_mossa(pending_choice)
+            title = ("Scegli il costo di «Affronta un Pericolo»" if resume_command == "costopericolo"
+                     else f"Scelta di «{ironsworn_dati.nome_mossa(pending_choice['mossa'])}»")
             options = [{"value": value, "label": label}
-                       for value, label in ironsworn_sessione.COSTI_PERICOLO.items()]
-            summary = pending_cost["riepilogo"]
+                       for value, label in ironsworn_sessione.opzioni_scelta_mossa(pending_choice).items()]
+            summary = pending_choice["riepilogo"]
             return 200, {
                 "ok": True, "slash": True, "output": summary, "track_actor": actor,
                 "danger_choice": {
-                    "id": cost_id, "summary": summary, "options": options,
+                    "id": pending_choice["id"], "summary": summary, "options": options,
+                    "command": f"/{resume_command}", "title": title,
                 },
             }
     AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
     message = f"[{actor}] {original_action}\n[ESITO DEL MOTORE]\n{web_sicurezza.proteggi_esito_motore(output)}"
     if command == "completa" and track and ironsworn_sessione.voto_in_attesa(track):
         message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il giuramento o rinunciare."
-    user_saved = narrative and (bool(values) or command in ("slancio", "esitogiuramento", "costopericolo"))
+    if command == "sceltacombattimento":
+        message += "\nNarra l'esito rispettando la scelta di combattimento già fatta dal giocatore."
+    user_saved = narrative and (bool(values) or command in ("slancio", "esitogiuramento", *choice_commands))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id
@@ -747,10 +755,10 @@ def build_api_state(user):
             view["danger_pending"] = bool(session.get("costo_pericolo_in_sospeso"))
             view["danger_resumptions"] = [
                 {"actor": pg["nome"], "command": "/slancio" if ironsworn_sessione.tiro_in_attesa(session, pg["nome"])
-                 else "/costopericolo"}
+                 else "/" + ironsworn_sessione.comando_scelta_mossa(choice)}
                 for pg in party_ironsworn
                 if not pg.get("morto") and iron_owners[pg["nome"]] == user["id"]
-                and ironsworn_sessione.costo_pericolo_in_attesa(session, pg["nome"])
+                and (choice := ironsworn_sessione.scelta_mossa_in_attesa(session, pg["nome"]))
             ]
         view["online_member_count"] = online_counts.get(adventure["id"], 0)
         revision_data = [adventure["revisione_cronaca"], {k: v for k, v in view.items() if k != "storia"}]

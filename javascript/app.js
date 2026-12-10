@@ -116,6 +116,7 @@ const IRONSWORN_COMMANDS = [
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
+  {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
   {label:'/giuramento [grado] [testo]', value:'/giuramento ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
@@ -1300,18 +1301,22 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (activeDrawerCommand === '/riassunto' || activeDrawerCommand === '/costopericolo') closeInventory();
+    if (['/riassunto', '/costopericolo', '/sceltacombattimento'].includes(activeDrawerCommand)) closeInventory();
   }
   renderActionActor(adv);
   const resumptions = document.getElementById('dangerResumptions');
   resumptions.replaceChildren();
   resumptions.hidden = !adv?.danger_pending;
   for (const {actor, command} of adv?.danger_resumptions || []) {
-    const label = command === '/slancio' ? 'Riprendi la scelta dello Slancio' : 'Scegli il costo del tiro';
+    const label = {
+      '/slancio': 'Riprendi la scelta dello Slancio',
+      '/costopericolo': 'Scegli il costo del tiro',
+      '/sceltacombattimento': 'Riprendi la scelta di combattimento',
+    }[command];
     appendIronswornAction(resumptions, label, command, actor, adv.id, `${label} per ${actor}`);
   }
   if (adv?.danger_pending && !resumptions.hasChildNodes()) {
-    resumptions.textContent = 'Il gruppo è in attesa della scelta di un costo.';
+    resumptions.textContent = 'Il gruppo è in attesa di una scelta per il tiro.';
   }
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
@@ -2296,15 +2301,15 @@ async function sendAction(suggestion) {
       return;
     }
     if (result.danger_choice) {
-      const {id, options, summary: recap} = result.danger_choice;
+      const {id, options, summary: recap, command, title} = result.danger_choice;
       const content = document.createDocumentFragment();
       const summary = document.createElement('p');
       summary.textContent = recap || result.output;
       content.append(summary);
       for (const {value, label} of options) {
-        appendIronswornAction(content, label, `/costopericolo ${value} ${id}`, result.track_actor, payload.adventure_id);
+        appendIronswornAction(content, label, `${command} ${value} ${id}`, result.track_actor, payload.adventure_id);
       }
-      openDrawer('Scegli il costo di «Affronta un Pericolo»', content, null, '/costopericolo');
+      openDrawer(title, content, null, command);
       void refresh().catch(() => {});
       return;
     }
@@ -2319,7 +2324,7 @@ async function sendAction(suggestion) {
       const command = action.split(/\s+/, 1)[0].toLowerCase();
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,
         command === '/riassunto' ? command : null);
-    } else if (action.startsWith('/slancio ') || action.startsWith('/costopericolo ')) {
+    } else if (['/slancio ', '/costopericolo ', '/sceltacombattimento '].some(command => action.startsWith(command))) {
       closeInventory();
     } else if (typeof result.rule_result === 'string') {
       openDrawer('Esito deterministico /regola', result.rule_result);

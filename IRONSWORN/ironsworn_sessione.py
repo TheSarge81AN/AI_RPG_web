@@ -25,6 +25,7 @@ AIUTO = (
     "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro di azione\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
+    "/sceltacombattimento — riapri la scelta di combattimento in sospeso\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
     "/giuramento <grado> <testo> — fai un giuramento di ferro (preoccupante, pericoloso, spaventoso, estremo, epico)\n"
@@ -41,6 +42,11 @@ COSTI_PERICOLO = {
     "spirito": "Subisci 1 stress e tira Sopporta lo Stress",
     "scorte": "Sacrifica risorse (−1 Provviste)",
 }
+SCELTE_COMBATTIMENTO = {
+    "combat/clash": {"slancio": "Ottieni +1 Slancio", "danno": "Infliggi +1 danno"},
+    "combat/enter_the_fray": {"slancio": "Ottieni +2 Slancio", "iniziativa": "Prendi l’iniziativa"},
+}
+COMANDI_SCELTA_MOSSA = ("costopericolo", "sceltacombattimento")
 _STATISTICHE_COMANDO = {etichetta.casefold(): chiave for chiave, etichetta in
                        (pgmod.NOMI_STAT | pgmod.NOMI_INDICATORI).items()}
 _STATISTICHE_COMANDO.update({"agilità": "edge", "astuzia": "wits", "scorte": "supply"})
@@ -102,8 +108,17 @@ def tiro_in_attesa(stato, attore):
     return pending if "comando" in pending else None
 
 
-def costo_pericolo_in_attesa(stato, attore):
+def scelta_mossa_in_attesa(stato, attore):
+    # La chiave già salvata nelle avventure accoglie anche le scelte di combattimento.
     return stato.get("costo_pericolo_in_sospeso", {}).get(attore)
+
+
+def comando_scelta_mossa(scelta):
+    return "sceltacombattimento" if scelta.get("mossa") in SCELTE_COMBATTIMENTO else "costopericolo"
+
+
+def opzioni_scelta_mossa(scelta):
+    return SCELTE_COMBATTIMENTO.get(scelta.get("mossa"), COSTI_PERICOLO)
 
 
 def voto_in_attesa(traccia):
@@ -133,8 +148,9 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
     if cmd not in {"help", "aiuto", "scheda", "inventario", "zaino", "mosse", "tracce"}:
         if any(tiro_in_attesa(stato, nome) for nome in stato.get("tiro_in_sospeso", {})):
             raise ValueError("Risolvi il tiro in sospeso con /slancio prima di continuare.")
-        if cmd != "costopericolo" and stato.get("costo_pericolo_in_sospeso"):
-            raise ValueError("Scegli il costo del tiro in sospeso con /costopericolo prima di continuare.")
+        if cmd not in COMANDI_SCELTA_MOSSA and stato.get("costo_pericolo_in_sospeso"):
+            comando = comando_scelta_mossa(next(iter(stato["costo_pericolo_in_sospeso"].values())))
+            raise ValueError(f"Risolvi la scelta della mossa con /{comando} prima di continuare.")
     if cmd in ("mossa", "giuramento", "danno", "costopericolo"):
         try:
             return _esegui_comando(stato, attore, testo, mosse.dadi.DadiConSlancio(rng))
@@ -155,8 +171,8 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
 
 
 def _risolvi_costo_pericolo(stato, attore, pg, args, rng):
-    pending = costo_pericolo_in_attesa(stato, attore)
-    if not pending:
+    pending = scelta_mossa_in_attesa(stato, attore)
+    if not pending or comando_scelta_mossa(pending) != "costopericolo":
         raise ValueError("Non hai un costo di «Affronta un Pericolo» in sospeso.")
     if not args:
         return pending["riepilogo"] + "\n" + "\n".join(
@@ -184,6 +200,26 @@ def _risolvi_costo_pericolo(stato, attore, pg, args, rng):
     return f"{pending['riepilogo']}\nCosto scelto: {COSTI_PERICOLO[scelta]}.\n{effetto}"
 
 
+def _risolvi_scelta_combattimento(stato, attore, pg, args):
+    pending = scelta_mossa_in_attesa(stato, attore)
+    if not pending or comando_scelta_mossa(pending) != "sceltacombattimento":
+        raise ValueError("Non hai una scelta di combattimento in sospeso.")
+    if not args:
+        return pending["riepilogo"]
+    opzioni = opzioni_scelta_mossa(pending)
+    if len(args) != 2 or args[0] not in opzioni or args[1] != pending["id"]:
+        raise ValueError("Scelta non valida o già risolta. Usa /sceltacombattimento per controllare.")
+    scelta = args[0]
+    esito = f"Scelta di combattimento: {opzioni[scelta]}."
+    if scelta == "slancio":
+        bonus = 1 if pending["mossa"] == "combat/clash" else 2
+        esito += f" Slancio {bonus:+d} → {pgmod.cambia_slancio(pg, bonus)}."
+    elif scelta == "danno":
+        esito += " Aggiungi 1 al danno inflitto al nemico con questa mossa."
+    stato["costo_pericolo_in_sospeso"].pop(attore)
+    return f"{pending['riepilogo']}\n{esito}"
+
+
 def _esegui_comando(stato, attore, testo, rng):
     rng = rng or None
     parti = shlex.split(testo.strip())
@@ -196,6 +232,8 @@ def _esegui_comando(stato, attore, testo, rng):
     try:
         if cmd == "costopericolo":
             return _risolvi_costo_pericolo(stato, attore, pg, args, rng)
+        if cmd == "sceltacombattimento":
+            return _risolvi_scelta_combattimento(stato, attore, pg, args)
         if cmd in ("help", "aiuto"):
             return AIUTO
         if cmd == "scheda":
@@ -238,10 +276,17 @@ def _esegui_comando(stato, attore, testo, rng):
             stato["registro"].append(
                 {"attore": attore, **risultato.per_registrazione()}
             )
+            esito = risultato.esito["esito"]
+            scelta_combattimento = (risultato.mossa, esito) in (
+                ("combat/clash", mosse.dadi.COLPO_FORTE), ("combat/enter_the_fray", mosse.dadi.COLPO_DEBOLE),
+            )
+            if scelta_combattimento:
+                risultato.testo = ("Infliggi il tuo danno e ottieni l’iniziativa."
+                                   if risultato.mossa == "combat/clash" else "")
             output = _formatta(risultato)
-            if risultato.mossa == mosse.AFFRONTARE_PERICOLO and risultato.esito["esito"] == mosse.dadi.COLPO_DEBOLE:
+            if scelta_combattimento or (risultato.mossa == mosse.AFFRONTARE_PERICOLO and esito == mosse.dadi.COLPO_DEBOLE):
                 stato.setdefault("costo_pericolo_in_sospeso", {})[attore] = {
-                    "id": uuid.uuid4().hex, "comando": testo, "riepilogo": output,
+                    "id": uuid.uuid4().hex, "comando": testo, "riepilogo": output, "mossa": risultato.mossa,
                 }
             return output
         if cmd == "oracolo":

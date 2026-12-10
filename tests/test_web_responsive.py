@@ -121,8 +121,20 @@ script = """
 	    'pulsante Slancio nel viewport: ' + button.textContent);
 	}
 	await burn.onclick();
+	check(doc.getElementById('inventoryTitle').textContent === 'Scelta di «Scontrati»' &&
+	  doc.body.classList.contains('inventory-open'), 'scelta di combattimento dopo avere bruciato lo Slancio');
+	check(!doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'il DM aspetta anche la scelta di combattimento');
+	doc.getElementById('inventoryClose').click();
+	await page.refresh(true);
+	const resumeCombat = doc.getElementById('dangerResumptions').querySelector('button');
+	check(resumeCombat?.textContent === 'Riprendi la scelta di combattimento', 'scelta di combattimento riapribile');
+	await resumeCombat.onclick();
+	const [gain, damage] = [...doc.getElementById('inventoryContent').querySelectorAll('button')];
+	check(gain.textContent === 'Ottieni +1 Slancio' && damage.textContent === 'Infliggi +1 danno', 'opzioni di Scontrati in italiano');
+	await damage.onclick();
 	check(!doc.body.classList.contains('inventory-open') &&
-	  doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'Slancio risolto e narrato');
+	  doc.getElementById('messages').textContent.includes('Scelta di combattimento: Infliggi +1 danno.') &&
+	  doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'bonus confermato e narrato');
 
 	action.value = '/mossa face_danger iron';
 	const danger = page.sendAction();

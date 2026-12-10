@@ -295,6 +295,27 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(action, roll, [6, 4, 3])[0] == 409
 		hero = web.IRONSWORN_DB.carica('Aela')
 		assert hero['slancio'] == 3
+		for action, dice, expected_options, bonus in (
+			('/mossa combat/clash iron', [5, 1, 4], {'slancio', 'danno'}, 1),
+			('/mossa combat/enter_the_fray wits', [5, 1, 8], {'slancio', 'iniziativa'}, 2),
+		):
+			roll = manual(action)[1]['roll_required']
+			calls = len(prompts)
+			status, data = manual(action, roll, dice)
+			assert status == 200 and len(prompts) == calls, data
+			choice = data['danger_choice']
+			assert choice['command'] == '/sceltacombattimento'
+			assert {option['value'] for option in choice['options']} == expected_options
+			assert manual('/sceltacombattimento')[1]['danger_choice'] == choice
+			assert manual('Proseguo subito.')[0] == 409
+			assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela')['slancio'] == hero['slancio']
+			command = f"/sceltacombattimento slancio {choice['id']}"
+			assert manual(command)[0] == 200
+			assert len(prompts) == calls + 1 and f'Ottieni +{bonus} Slancio' in prompts[-1][0]
+			assert manual(command)[0] == 400
+			after_choice = web.IRONSWORN_DB.carica('Aela')
+			assert after_choice['slancio'] == hero['slancio'] + bonus
+			hero = after_choice
 		hero['slancio'] = 9
 		web.IRONSWORN_DB.salva(hero)
 		calls = len(prompts)
