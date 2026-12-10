@@ -156,6 +156,13 @@ script = """
 	check(dice.textContent === 'Auto' && !manualDiceDialog.open, 'ritorno ai tiri automatici Ironsworn');
 	document.getElementById('action').value = 'Aela: /mossa gather_information wits';
 	await sendAction();
+	if (document.body.classList.contains('inventory-open')) {
+	  check(document.getElementById('inventoryTitle').textContent === 'Scelta di «Raccogli Informazioni»',
+	    'il fallimento del tiro automatico apre Paga il Prezzo');
+	  const price = document.querySelector('#inventoryContent details form');
+	  check(price, 'conseguenza narrativa disponibile nel drawer');
+	  await price.onsubmit(new Event('submit', {cancelable:true}));
+	}
 	check(document.getElementById('messages').textContent.includes('Raccogli Informazioni'), 'esito della mossa digitata nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per il comando con prefisso');
 	document.getElementById('commandsBtn').click();
