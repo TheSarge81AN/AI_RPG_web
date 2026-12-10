@@ -137,6 +137,9 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 400, data
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/dm Cosa vedo?'})
 		assert status == 200 and 'fuori gioco' in prompts[-1][0]
+		assert '/mossa Soggiorna cuore' in prompts[-1][1]
+		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/allevia'})
+		assert status == 400 and '/mossa Soggiorna cuore' in data['error'], data
 		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': '/scheda'})
 		assert status == 403
 

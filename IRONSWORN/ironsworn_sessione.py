@@ -421,6 +421,8 @@ def _esegui_comando(stato, attore, testo, rng):
             return output
     except KeyError as e:
         raise ValueError(str(e.args[0])) from e
+    if cmd == "allevia":
+        raise ValueError("Per recuperare Spirito in una comunità usa /mossa Soggiorna cuore e scegli Socializzare.")
     raise ValueError(f"Comando sconosciuto: /{cmd}. Usa /help.")
 
 def prompt_dm(stato: dict) -> str:
