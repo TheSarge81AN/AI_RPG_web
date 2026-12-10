@@ -75,7 +75,11 @@ script = """
 	const action = doc.getElementById('action');
 	action.focus();
 	action.value = '/mossa clash iron';
-	const submitted = page.sendAction();
+	const send = doc.getElementById('sendBtn');
+	check(action.dispatchEvent(new page.KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})),
+	  'Invio nella casella lascia al browser il ritorno a capo');
+	check(action.enterKeyHint === 'enter' && !send.disabled, 'la tastiera suggerisce di andare a capo senza inviare');
+	const submitted = send.onclick();
 	const dice = doc.getElementById('manualDiceDialog');
 	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
 	  await new Promise(resolve => setTimeout(resolve, 20));

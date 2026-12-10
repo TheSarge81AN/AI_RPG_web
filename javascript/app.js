@@ -2130,9 +2130,6 @@ createAdventureButton.onclick = async (event) => {
 };
 
 document.getElementById('sendBtn').onclick = sendAction;
-document.getElementById('action').onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAction(); }
-};
 function isExportCommand(action) {
   const command = action.trim().toLowerCase().replace(/\s+/g, ' ');
   return command === '/help pdf' || command === '/comandi pdf' || command.startsWith('/esporta') ||
