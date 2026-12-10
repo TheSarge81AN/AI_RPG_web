@@ -44,6 +44,10 @@ script = """
 	doc.defaultView.selectAdventure(adventureId);
 	const arrow = doc.querySelector('#party .level-up-button');
 	check(arrow, 'freccia per spendere gli XP accanto al nome');
+	const name = arrow.dataset.character;
+	const ownCard = () => [...byId('ironswornCharacterList').querySelectorAll('.hero')]
+	  .find(card => card.querySelector('strong').textContent === name);
+	check(!ownCard().textContent.includes('Alchimista +'), 'nessun segno prima di spendere XP');
 	await arrow.onclick();
 	const dialog = byId('ironswornAdvanceDialog');
 	check(dialog.open && byId('ironswornAdvanceBalance').textContent === '2 XP disponibili', 'saldo XP nel popup');
@@ -67,6 +71,10 @@ script = """
 	  byId('ironswornAdvanceMessage').textContent === 'Abilità sbloccata.', 'spesa confermata nel popup');
 	byId('ironswornAdvanceClose').click();
 	check(!doc.querySelector('#party .level-up-button'), 'freccia rimossa quando il saldo è esaurito');
+	check(ownCard().textContent.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato in I miei personaggi');
+	doc.querySelector('#party .character-sheet').click();
+	check(byId('inventoryContent').textContent.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato nella scheda');
+	byId('inventoryClose').click();
   }
   async function checkMomentum(doc, adventureId) {
 	const page = doc.defaultView;

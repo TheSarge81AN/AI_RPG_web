@@ -229,7 +229,7 @@ EDITABLE_CHARACTER_FIELDS = (
 
 
 def ironsworn_character_view(pg):
-    return web_characters.ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati)
+    return web_characters.ironsworn_character_view(pg, ironsworn_personaggio)
 
 
 def adventure_engine(adventure):
@@ -250,7 +250,7 @@ def ironsworn_options():
 
 def adventure_view(adventure, user, *, party_ironsworn=None, proprietari_ironsworn=None):
     return web_characters.adventure_view(
-        adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati,
+        adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio,
         party_ironsworn=party_ironsworn, proprietari_ironsworn=proprietari_ironsworn,
     )
 

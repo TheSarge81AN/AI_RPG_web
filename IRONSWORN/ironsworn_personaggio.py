@@ -141,10 +141,27 @@ def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
     voce["abilita"][indice] = True
 
 
+def nomi_vantaggi(pg: dict) -> list[str]:
+    """Aggiunge «+» ai vantaggi con almeno un'abilità sbloccata."""
+    catalogo = dati.elenca_asset()
+    nomi = []
+    for posizione, vantaggio in enumerate(pg["asset"]):
+        chiave = vantaggio["id"]
+        iniziale = posizione < NUM_ASSET_INIZIALI
+        # La creazione attiva sempre la prima abilità dei tre vantaggi iniziali.
+        sviluppato = any(
+            attiva and not base.get("enabled") and not (iniziale and indice == 0)
+            for indice, (attiva, base) in enumerate(zip(vantaggio["abilita"], catalogo[chiave]["abilities"]))
+        )
+        nome = dati.nome_asset(chiave)
+        nomi.append(f"{nome} +" if sviluppato else nome)
+    return nomi
+
+
 def riepilogo(pg: dict) -> str:
     st = " ".join(f"{NOMI_STAT[s]} {v}" for s, v in pg["statistiche"].items())
     ind = " ".join(f"{NOMI_INDICATORI[m]} {v}/{INDICATORE_MAX}" for m, v in pg["indicatori"].items())
     imp = ", ".join(NOMI_IMPATTI.get(i, i) for i, a in pg["impatti"].items() if a) or "nessuna"
-    asset = ", ".join(dati.nome_asset(a["id"]) for a in pg["asset"])
+    asset = ", ".join(nomi_vantaggi(pg))
     return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, ripristino {slancio_reset(pg)})"
             f"\nDebolezze: {imp}\nVantaggi: {asset}\nXP {xp_disponibile(pg)} disponibili")

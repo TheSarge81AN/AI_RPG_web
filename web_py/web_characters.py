@@ -124,7 +124,7 @@ EDITABLE_CHARACTER_FIELDS = (
 )
 
 
-def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
+def ironsworn_character_view(pg, ironsworn_personaggio):
     xp = ironsworn_personaggio.xp_disponibile(pg)
     return {
         "nome": pg["nome"],
@@ -133,7 +133,7 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
         "indicatori": pg["indicatori"],
         "slancio": pg["slancio"],
         "morto": bool(pg.get("morto")),
-        "asset": [ironsworn_dati.nome_asset(a["id"]) for a in pg["asset"]],
+        "asset": ironsworn_personaggio.nomi_vantaggi(pg),
         "avanzamento_disponibile": not pg.get("morto") and (
             xp >= ironsworn_personaggio.XP_PER_ASSET_NUOVO or (
                 xp >= ironsworn_personaggio.XP_PER_ABILITA and any(
@@ -237,7 +237,7 @@ def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
 
 
 def adventure_view(
-    adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati, *,
+    adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, *,
     party_ironsworn=None, proprietari_ironsworn=None,
 ):
     party = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
@@ -249,7 +249,7 @@ def adventure_view(
     for pg in party_ironsworn:
         owner = (IRONSWORN_DB.proprietario(pg["nome"]) if proprietari_ironsworn is None
                  else proprietari_ironsworn.get(pg["nome"]))
-        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati),
+        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio),
                        "owned_by_current_user": owner == user["id"]})
     story = []
     for message in storia[-200:]:

@@ -92,6 +92,15 @@ class PersonaggioTests(unittest.TestCase):
     def test_percorsi_disponibili(self):
         self.assertIn("path/alchemist", pgmod.elenca_percorsi())
 
+    def test_vantaggi_segnano_solo_le_abilita_sbloccate(self):
+        pg = eroe()
+        pgmod.guadagna_xp(pg, 7)
+        pgmod.acquista_asset(pg, "companion/owl")
+        self.assertEqual(pgmod.nomi_vantaggi(pg), ["Alchimista", "Arciere", "Segugio", "Gufo"])
+        pgmod.abilita_abilita(pg, "companion/owl", 0)
+        pgmod.abilita_abilita(pg, "path/alchemist", 1)
+        self.assertEqual(pgmod.nomi_vantaggi(pg), ["Alchimista +", "Arciere", "Segugio", "Gufo +"])
+
 
 class MosseTests(unittest.TestCase):
     def test_face_danger_colpo_forte(self):
