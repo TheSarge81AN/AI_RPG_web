@@ -5,7 +5,7 @@ import json
 import re
 import shlex
 
-from IRONSWORN import ironsworn_avventura, ironsworn_dati, ironsworn_tracce
+from IRONSWORN import ironsworn_avventura, ironsworn_dati, ironsworn_mosse, ironsworn_tracce
 
 
 _MARKER = re.compile(r"\[AZIONE PROPOSTA:[ \t]*([^\]\r\n]{1,280})\]", re.I)
@@ -13,6 +13,7 @@ _LEGACY_MOVE = re.compile(
     r"[, ]*\b(?:digita|usa|scrivi|esegui)\s+`\s*(/mossa[^\r\n`]+)`\s*[.!]?\s*\Z", re.I
 )
 _MOVE = re.compile(r"/mossa[ \t]+([a-z0-9_/-]+)(?:[ \t]+([a-z]+))?", re.I)
+_DANNO = re.compile(r"/danno[ \t]+([1-5])", re.I)
 
 BECMI_PROMPT = (
     "\nQuando la scena lascia al giocatore una scelta, puoi proporre una sola azione concreta e facoltativa. "
@@ -24,6 +25,9 @@ IRONSWORN_PROMPT = (
     "\nQuando proponi una prossima mossa, descrivi in italiano cosa potrebbe fare il personaggio. "
     "Aggiungi il comando solo nella riga [AZIONE PROPOSTA: /mossa face_danger iron], adattando mossa e statistica. "
     "Proponi al massimo un comando. Proponi il tiro senza bonus e lascia al giocatore la scelta sullo Slancio.\n"
+    "Se il costo narrato è un danno fisico, dichiarane l'entità e proponi [AZIONE PROPOSTA: /danno 2] "
+    "adattando il numero al grado della minaccia. Il giocatore deve ancora confermarlo. "
+    "Dopo l'esito di /danno narra le conseguenze senza proporre di applicare lo stesso danno due volte.\n"
     "Se il giocatore ha già giurato esplicitamente nella cronaca e il giuramento manca dalle TRACCE, "
     "dai priorità alla proposta [AZIONE PROPOSTA: /traccia giuramento pericoloso Recuperare la mappa]. "
     "Adatta grado e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
@@ -54,6 +58,10 @@ def _validate(action, ironsworn):
     if not action:
         return None
     if ironsworn:
+        danno = _DANNO.fullmatch(action)
+        if danno:
+            punti = danno[1]
+            return {"action": f"/danno {punti}", "label": f"Sopporta il Danno ({punti})"}
         match = _MOVE.fullmatch(action)
         if not match:
             return None
@@ -62,6 +70,8 @@ def _validate(action, ironsworn):
         try:
             key, move = ironsworn_dati.trova_mossa(key)
         except KeyError:
+            return None
+        if key == ironsworn_mosse.SOPPORTA_DANNO:
             return None
         allowed = {option[option["using"]] for option in ironsworn_dati.opzioni_tiro(move)
                    if option["using"] in ("stat", "condition_meter")}

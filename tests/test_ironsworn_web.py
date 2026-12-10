@@ -405,6 +405,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			if not closed:
 				assert t['tacche'] == 4 and t['rango'] == 'formidable', t
 
+		status, data = manual('/mossa suffer/endure_harm iron')
+		assert status == 400 and '/danno' in data['error'], data
 		status, data = manual('/danno 4 tabella')
 		roll = data['roll_required']
 		status, data = manual('/danno 4 tabella', roll, [1, 10, 10])
@@ -413,6 +415,11 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		status, data = manual('/danno 4 tabella', roll, [1, 10, 10, 55])
 		assert status == 200 and 'd100 = 55' in data['output'], data
 		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 0
+		assert any('Salute -4 → 0' in msg['text'] for msg in data['adventure']['storia']), data
+
+		from web_py import web_suggestions
+		harm_proposal = {'storia': [{'role': 'model', 'parts': [{'text': 'Il guerriero ti ferisce.\n[AZIONE PROPOSTA: /danno 2]'}]}]}
+		assert web_suggestions.latest(harm_proposal, True)['action'] == '/danno 2'
 
 		def send(adventure_id, command, cookie=a):
 			return request('/api/action', cookie, {'adventure_id': adventure_id, 'action': command})[:2]

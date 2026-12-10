@@ -23,6 +23,7 @@ AIUTO = (
     "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
     "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — Sopporta il Danno\n"
     "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro di azione\n"
+    "/mossa Colpisci felino — manda il leone all’attacco se la sua seconda abilità è sbloccata\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
     "/sceltacombattimento — riapri la scelta di combattimento in sospeso\n"
@@ -269,10 +270,11 @@ def _esegui_comando(stato, attore, testo, rng):
             stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
             return _formatta(risultato)
         if cmd == "mossa":
-            nome, scelta, bonus, brucia = _parse_mossa(args)
+            felino = any(arg.casefold() == "felino" for arg in args)
+            nome, scelta, bonus, brucia = _parse_mossa([arg for arg in args if arg.casefold() != "felino"])
             if brucia:
                 raise ValueError("Tira la mossa e scegli dopo con /slancio brucia.")
-            risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, rng=rng)
+            risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, rng=rng, felino=felino)
             stato["registro"].append(
                 {"attore": attore, **risultato.per_registrazione()}
             )

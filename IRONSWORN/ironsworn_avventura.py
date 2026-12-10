@@ -12,7 +12,7 @@ from IRONSWORN import ironsworn_sessione as sessione
 from rpg_core import prompt_contesto_narrativo
 
 CHIAVE_STATO = "ironsworn"
-COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "giuramento", "completa")
+COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "giuramento", "completa", "danno")
 COMANDI_DM = ("dm", "info")
 INIZIO_ORACOLO = "__oracolo__"
 ORACOLI_SPUNTO = (

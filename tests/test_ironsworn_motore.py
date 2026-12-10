@@ -108,6 +108,20 @@ class PersonaggioTests(unittest.TestCase):
 
 
 class MosseTests(unittest.TestCase):
+    def test_seconda_abilita_del_felino_nelle_mosse_di_combattimento(self):
+        pg = pgmod.crea_personaggio("Aela", STAT, [*ASSET[:2], "companion/cave_lion"])
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        with self.assertRaisesRegex(ValueError, "seconda abilità"):
+            sessione.esegui_comando(stato, pg["nome"], "/mossa Colpisci felino", FakeRng())
+        pgmod.guadagna_xp(pg, 2)
+        pgmod.abilita_abilita(pg, "companion/cave_lion", 1)
+        output = sessione.esegui_comando(stato, pg["nome"], "/mossa Colpisci felino", FakeRng(3, 5, 6))
+        self.assertIn("+Scatto (3)", output)
+        self.assertIn("Leone delle caverne: Slancio +2 → 4", output)
+        output = sessione.esegui_comando(stato, pg["nome"], "/mossa Entra nella Mischia felino", FakeRng(6, 3, 4))
+        self.assertIn("Leone delle caverne: Slancio +2 → 8", output)
+
     def test_face_danger_colpo_forte(self):
         pg = eroe()
         r = mosse.risolvi_azione(pg, "face_danger", "edge", rng=FakeRng(6, 2, 3))

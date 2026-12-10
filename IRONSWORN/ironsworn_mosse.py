@@ -14,6 +14,8 @@ from IRONSWORN.ironsworn_mosse_it import ESITI_MOSSE
 
 SLANCIO = "momentum"
 AFFRONTARE_PERICOLO = "adventure/face_danger"
+SOPPORTA_DANNO = "suffer/endure_harm"
+MOSSE_ATTACCO_FELINO = ("combat/enter_the_fray", "combat/strike")
 _ESITI = (dadi.COLPO_FORTE, dadi.COLPO_DEBOLE, dadi.FALLIMENTO)
 _TIPI_TIRO = {"action_roll": "tiro d’azione", "progress_roll": "tiro di progresso", "no_roll": "senza tiro",
               "special_roll": "tiro speciale"}
@@ -81,17 +83,30 @@ def _applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
 
 def risolvi_azione(
     pg: dict, chiave_mossa: str, scelta: Optional[str] = None, bonus: int = 0,
-    brucia: bool = False, rng: Optional[random.Random] = None,
+    brucia: bool = False, rng: Optional[random.Random] = None, *, felino: bool = False,
 ) -> RisultatoMossa:
     """Tira una mossa con tiro di azione e applica gli effetti automatici."""
     chiave, mossa = dati.trova_mossa(chiave_mossa)
+    if chiave == SOPPORTA_DANNO:
+        raise ValueError("Per Sopporta il Danno usa /danno <punti>, così il motore può aggiornare la Salute.")
     if mossa["roll_type"] != "action_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa con tiro di azione.")
-    valore, usato = _scegli_opzione(pg, mossa, scelta)
+    if felino:
+        if chiave not in MOSSE_ATTACCO_FELINO:
+            raise ValueError("Puoi mandare il felino all’attacco con Entra nella Mischia o Colpisci.")
+        if not any(a["id"] == "companion/cave_lion" and a["abilita"][1] for a in pg["asset"]):
+            raise ValueError("Per mandare il felino all’attacco devi sbloccare la seconda abilità del Leone delle caverne.")
+        if scelta not in (None, "edge"):
+            raise ValueError("Quando mandi il felino all’attacco, tira con Scatto.")
+        valore, usato = pg["statistiche"]["edge"], "edge"
+    else:
+        valore, usato = _scegli_opzione(pg, mossa, scelta)
     esito = dadi.tiro_azione(valore, bonus, pg["slancio"], rng)
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave))
     nome_stat = pgmod.NOMI_STAT.get(usato) or pgmod.NOMI_INDICATORI[usato]
     risultato.note.append(f"+{nome_stat} ({valore})" + (f" {bonus:+d}" if bonus else ""))
+    if felino:
+        risultato.note.append("Il felino attacca.")
     if brucia and esito.bruciabile:
         esito = esito.brucia(pg["slancio"])
     if esito.slancio_bruciato:
@@ -109,6 +124,8 @@ def risolvi_azione(
     
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
+    if felino and esito.esito != dadi.FALLIMENTO:
+        risultato.effetti.append("Leone delle caverne: " + _applica_effetto(pg, SLANCIO, 2))
 
     return risultato
 

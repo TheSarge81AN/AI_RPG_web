@@ -835,6 +835,7 @@ document.getElementById('manualDiceCancel').onclick = () => manualDiceDialog.clo
 
 function requestManualDice(roll) {
   const fields = document.getElementById('manualDiceFields');
+  const rollButton = document.getElementById('manualDiceRoll');
   document.getElementById('manualDiceActor').textContent = roll.actor;
   const actionRoll = roll.faces.length === 3 && roll.faces[0] === 6;
   fields.innerHTML = roll.faces.map((faces, index) => {
@@ -842,6 +843,16 @@ function requestManualDice(roll) {
       : faces === 10 && roll.faces.length > 1 ? `Dado sfida ${index + 1 - Number(actionRoll)} (d10)` : `Dado d${faces}`;
     return `<label>${label}<input type="number" inputmode="numeric" min="1" max="${faces}" step="1" required></label>`;
   }).join('');
+  const counts = new Map();
+  for (const faces of roll.faces) counts.set(faces, (counts.get(faces) || 0) + 1);
+  rollButton.textContent = 'Lancia ' + [...counts].map(([faces, count]) => `${count}d${faces}`).join(' + ');
+  rollButton.disabled = false;
+  rollButton.onclick = () => {
+    fields.querySelectorAll('input').forEach((input, index) => {
+      input.valueAsNumber = Math.floor(Math.random() * roll.faces[index]) + 1;
+    });
+    rollButton.disabled = true;
+  };
   manualDiceDialog.returnValue = '';
   return new Promise(resolve => {
     manualDiceDialog.addEventListener('close', () => resolve(manualDiceDialog.returnValue === 'confirm'

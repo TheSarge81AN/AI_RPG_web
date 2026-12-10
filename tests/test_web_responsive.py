@@ -96,6 +96,11 @@ script = """
 	  await new Promise(resolve => setTimeout(resolve, 20));
 	}
 	check(dice.open, 'finestra dadi manuali: ' + doc.getElementById('output').textContent);
+	const configuredRoll = doc.getElementById('manualDiceRoll');
+	check(configuredRoll.textContent === 'Lancia 1d6 + 2d10', 'lanciatore configurato per il tiro di Ironsworn');
+	configuredRoll.click();
+	check(dice.open && [...dice.querySelectorAll('input')].every(input => input.valueAsNumber >= 1 && input.validity.valid),
+	  'dadi lanciati e valori pronti per la conferma');
 	const fetchBeforeRoll = page.fetch;
 	page.fetch = (url, options) => url.startsWith('/api/state')
 	  ? Promise.reject(new TypeError('Connessione al polling non disponibile'))

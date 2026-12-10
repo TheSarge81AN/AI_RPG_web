@@ -466,7 +466,7 @@ def perform_ironsworn_action(
             if track and (track.get("completata") or ironsworn_sessione.voto_in_attesa(track)):
                 narrative = False
     key = api_key_active() if narrative else None
-    if narrative and not key:
+    if narrative and not key and original_command != "danno":
         return 400, {"error": "Chiave Gemini non configurata."}
     if command is None:
         AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
@@ -522,7 +522,7 @@ def perform_ironsworn_action(
         message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il giuramento o rinunciare."
     if command == "sceltacombattimento":
         message += "\nNarra l'esito rispettando la scelta di combattimento già fatta dal giocatore."
-    user_saved = narrative and (bool(values) or command in ("slancio", "esitogiuramento", *choice_commands))
+    user_saved = narrative and (bool(values) or command in ("danno", "slancio", "esitogiuramento", *choice_commands))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id
@@ -534,7 +534,7 @@ def perform_ironsworn_action(
             DB.aggiungi_messaggio(adventure_id, "model", output, commit=False)
     if track_confirmation:
         adventure["storia"].append({"role": "model", "parts": [{"text": output}]})
-    if narrative:
+    if narrative and key:
         try:
             ironsworn_narrate(
                 adventure, party, key,
