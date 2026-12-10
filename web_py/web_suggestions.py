@@ -13,7 +13,7 @@ _LEGACY_MOVE = re.compile(
     r"[, ]*\b(?:digita|usa|scrivi|esegui)\s+`\s*(/mossa[^\r\n`]+)`\s*[.!]?\s*\Z", re.I
 )
 _MOVE = re.compile(r"/mossa[ \t]+([a-z0-9_/-]+)(?:[ \t]+([a-z]+))?", re.I)
-_DANNO = re.compile(r"/danno[ \t]+([1-5])", re.I)
+_CONSEGUENZA = re.compile(r"/(danno|stress)[ \t]+([1-5])", re.I)
 
 BECMI_PROMPT = (
     "\nQuando la scena lascia al giocatore una scelta, puoi proporre una sola azione concreta e facoltativa. "
@@ -27,7 +27,8 @@ IRONSWORN_PROMPT = (
     "Proponi al massimo un comando. Proponi il tiro senza bonus e lascia al giocatore la scelta sullo Slancio.\n"
     "Se il costo narrato è un danno fisico, dichiarane l'entità e proponi [AZIONE PROPOSTA: /danno 2] "
     "adattando il numero al grado della minaccia. Il giocatore deve ancora confermarlo. "
-    "Dopo l'esito di /danno narra le conseguenze senza proporre di applicare lo stesso danno due volte.\n"
+    "Per un costo di stress usa invece [AZIONE PROPOSTA: /stress 2], adattando il numero. "
+    "Dopo l'esito di /danno o /stress narra le conseguenze senza proporre di applicare lo stesso costo due volte.\n"
     "Se il giocatore ha già giurato esplicitamente nella cronaca e il giuramento manca dalle TRACCE, "
     "dai priorità alla proposta [AZIONE PROPOSTA: /traccia giuramento pericoloso Recuperare la mappa]. "
     "Adatta grado e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
@@ -58,10 +59,11 @@ def _validate(action, ironsworn):
     if not action:
         return None
     if ironsworn:
-        danno = _DANNO.fullmatch(action)
-        if danno:
-            punti = danno[1]
-            return {"action": f"/danno {punti}", "label": f"Sopporta il Danno ({punti})"}
+        conseguenza = _CONSEGUENZA.fullmatch(action)
+        if conseguenza:
+            comando, punti = conseguenza[1].lower(), conseguenza[2]
+            titolo = "Sopporta il Danno" if comando == "danno" else "Sopporta lo Stress"
+            return {"action": f"/{comando} {punti}", "label": f"{titolo} ({punti})"}
         match = _MOVE.fullmatch(action)
         if not match:
             return None
@@ -71,7 +73,7 @@ def _validate(action, ironsworn):
             key, move = ironsworn_dati.trova_mossa(key)
         except KeyError:
             return None
-        if key == ironsworn_mosse.SOPPORTA_DANNO:
+        if key in (ironsworn_mosse.SOPPORTA_DANNO, ironsworn_mosse.SOPPORTA_STRESS):
             return None
         allowed = {option[option["using"]] for option in ironsworn_dati.opzioni_tiro(move)
                    if option["using"] in ("stat", "condition_meter")}

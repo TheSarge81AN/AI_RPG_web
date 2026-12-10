@@ -118,6 +118,9 @@ const IRONSWORN_COMMANDS = [
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
   {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
   {label:'/sceltasoggiorno', value:'/sceltasoggiorno', description:'Riprendi la scelta di recupero di Soggiorna.'},
+  {label:'/sceltamossa', value:'/sceltamossa', description:'Riprendi una scelta dopo il tiro.'},
+  {label:'/stress [n]', value:'/stress ', description:'Sopporta lo Stress con il personaggio selezionato.'},
+  {label:'/prezzo', value:'/prezzo', description:'Scegli come risolvere Paga il Prezzo.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
   {label:'/giuramento [grado] [testo]', value:'/giuramento ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
@@ -1313,7 +1316,7 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (['/riassunto', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno'].includes(activeDrawerCommand)) closeInventory();
+    if (['/riassunto', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa'].includes(activeDrawerCommand)) closeInventory();
   }
   renderActionActor(adv);
   const resumptions = document.getElementById('dangerResumptions');
@@ -1325,6 +1328,7 @@ function renderActive(allowAutoScroll = true) {
       '/costopericolo': 'Scegli il costo del tiro',
       '/sceltacombattimento': 'Riprendi la scelta di combattimento',
       '/sceltasoggiorno': 'Riprendi la scelta di Soggiorna',
+      '/sceltamossa': 'Riprendi la scelta della mossa',
     }[command];
     appendIronswornAction(resumptions, label, command, actor, adv.id, `${label} per ${actor}`);
   }
@@ -2319,13 +2323,37 @@ async function sendAction(suggestion) {
       const summary = document.createElement('p');
       summary.textContent = recap || result.output;
       content.append(summary);
-      for (const {value, label} of options) {
-        appendIronswornAction(content, label, `${command} ${value} ${id}`, result.track_actor, payload.adventure_id);
+      for (const {value, label, field} of options) {
+        const choice = `${command} ${value} ${id}`;
+        if (!field) {
+          appendIronswornAction(content, label, choice, result.track_actor, payload.adventure_id);
+          continue;
+        }
+        const details = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = label;
+        const form = document.createElement('form');
+        const instruction = document.createElement('label');
+        const input = document.createElement('input');
+        input.maxLength = 280;
+        instruction.append(field, input);
+        const confirm = document.createElement('button');
+        confirm.textContent = 'Conferma';
+        form.append(instruction, confirm);
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          if (activeId !== payload.adventure_id) return;
+          const text = input.value.trim().replaceAll("'", "'\\''");
+          return sendAction({action: `${choice} '${text}'`, actor: result.track_actor});
+        };
+        details.append(title, form);
+        content.append(details);
       }
       openDrawer(title, content, null, command);
       void refresh().catch(() => {});
       return;
     }
+    if (result.choice_resolved && drawerRequestId === startingDrawer) closeInventory();
     await refresh();
     if (activeId !== payload.adventure_id) return;
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
@@ -2333,6 +2361,8 @@ async function sendAction(suggestion) {
       showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
     } else if (sheet) {
       showIronswornSheet(sheet);
+    } else if (result.choice_resolved) {
+      output.textContent = result.output.split('\n').at(-1);
     } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
       const command = action.split(/\s+/, 1)[0].toLowerCase();
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,

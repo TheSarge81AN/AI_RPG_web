@@ -118,8 +118,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert request('/api/action', a, {**move, 'action': '/mossa gather_information wits'})[0] == 409
 		status, data, _ = request('/api/action', a, move)
 		if data.get('danger_choice'):
+			choice = data['danger_choice']
+			option = 'slancio' if choice['command'] == '/costopericolo' else 'ovvio'
 			status, data, _ = request('/api/action', a, {
-				'adventure_id': adv, 'action': '/costopericolo slancio ' + data['danger_choice']['id'],
+				'adventure_id': adv, 'action': f"{choice['command']} {option} {choice['id']}",
 			})
 		assert status == 200 and data['slash'] and 'Affronta un Pericolo' in data['output'], data
 		assert request('/api/action', a, move)[0] == 409
@@ -129,6 +131,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and 'Aela' in data['output'] and len(prompts) == calls
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/giuramento spaventoso Trovare la spada'})
 		assert status == 200, data
+		if choice := data.get('danger_choice'):
+			assert request('/api/action', a, {'adventure_id': adv, 'action': f"/sceltamossa continua {choice['id']}"} )[0] == 200
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/tracce'})
 		assert 'Trovare la spada' in data['output'], data
 		assert web.adventure_engine(web.safe_adventures()[adv]) == 'ironsworn'
@@ -286,6 +290,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and roll['faces'] == [10, 10], data
 		status, data = manual('/completa Costa', roll, [1, 2])
 		assert status == 200 and 'contro dadi sfida 1 e 2' in data['output'] and 'd6' not in data['output'], data
+		assert manual(f"/sceltamossa slancio {data['danger_choice']['id']}")[0] == 200
 		hero = web.IRONSWORN_DB.carica('Aela')
 		original_momentum = hero['slancio']
 		hero['slancio'] = 1
@@ -341,6 +346,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		calls = len(prompts)
 		status, data = manual('/slancio mantieni ' + data['momentum_choice'])
 		assert status == 200 and 'Fallimento' in data['output'], data
+		assert len(prompts) == calls
+		assert manual(f"/sceltamossa ovvio {data['danger_choice']['id']}")[0] == 200
 		assert len(prompts) == calls + 1 and web.IRONSWORN_DB.carica('Aela')['slancio'] == 9
 		hero = web.IRONSWORN_DB.carica('Aela')
 		hero['slancio'] = original_momentum
@@ -399,8 +406,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(f"/sceltasoggiorno rincuorarsi {choice['id']}")[0] == 400
 		resolve = f"/sceltasoggiorno socializzare {choice['id']}"
 		status, data = manual(resolve)
+		assert status == 200 and len(prompts) == calls, data
+		status, data = manual(f"/sceltasoggiorno conferma {data['danger_choice']['id']}")
 		assert status == 200 and 'Spirito +2 → 3' in data['output'], data
-		assert len(prompts) == calls + 1 and 'Scelta di Soggiorna: Socializzare' in prompts[-1][0]
+		assert len(prompts) == calls + 1 and 'Scelta: Socializzare' in prompts[-1][0]
 		assert manual(resolve)[0] == 400
 		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['spirit'] == 3
 
@@ -425,7 +434,11 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			assert manual(command)[1]['progress_tracks'][0]['vow_choice'] == decision
 			assert len(prompts) == retry_calls
 			resolve = f'/esitogiuramento {track_id} {choice} {decision}'
-			assert manual(resolve)[0] == 200
+			status, data = manual(resolve)
+			if choice == 'rinuncia':
+				assert data['roll_required']['faces'] == [6, 10, 10]
+				status, data = manual(resolve, data['roll_required'], [4, 1, 8])
+			assert status == 200, data
 			assert manual(resolve)[0] == 400
 			t = next(t for t in web.safe_adventures()[manual_id]['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
 			assert t['completata'] is closed and t['decisione_fallimento'] == choice, t

@@ -12,7 +12,7 @@ from IRONSWORN import ironsworn_sessione as sessione
 from rpg_core import prompt_contesto_narrativo
 
 CHIAVE_STATO = "ironsworn"
-COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "giuramento", "completa", "danno")
+COMANDI_NARRATIVI = ("mossa", "oracolo", "si", "giuramento", "completa", "danno", "stress", "prezzo")
 COMANDI_DM = ("dm", "info")
 INIZIO_ORACOLO = "__oracolo__"
 ORACOLI_SPUNTO = (
@@ -38,6 +38,7 @@ def stato_avventura(adventure: dict) -> dict:
     stato.setdefault("registro", [])
     stato.setdefault("tiro_in_sospeso", {})
     stato.setdefault("costo_pericolo_in_sospeso", {})
+    stato.setdefault("bonus_mossa", {})
     return stato
 
 
@@ -54,6 +55,7 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
         "registro": stato["registro"],
         "tiro_in_sospeso": stato["tiro_in_sospeso"],
         "costo_pericolo_in_sospeso": stato["costo_pericolo_in_sospeso"],
+        "bonus_mossa": stato["bonus_mossa"],
     }
 
 

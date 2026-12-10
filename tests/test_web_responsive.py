@@ -190,6 +190,10 @@ script = """
 	  .find(button => button.textContent === 'Socializzare (+2 Spirito)');
 	check(socializza, 'Socializzare disponibile dopo avere riaperto il drawer');
 	await socializza.onclick();
+	const conferma = [...doc.getElementById('inventoryContent').querySelectorAll('button')]
+	  .find(button => button.textContent === 'Conferma i recuperi scelti');
+	check(conferma, 'conferma del recupero o tiro aggiuntivo');
+	await conferma.onclick();
 	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
 	  doc.getElementById('party').textContent.includes('Spirito 3/5'), 'Spirito aggiornato dopo la conferma');
   }

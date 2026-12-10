@@ -12,6 +12,7 @@ from IRONSWORN import ironsworn_dati as dati
 from IRONSWORN import ironsworn_mosse as mosse
 from IRONSWORN import ironsworn_oracoli as oracoli
 from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_scelte as scelte
 from IRONSWORN import ironsworn_tracce as tracce
 
 AIUTO = (
@@ -22,7 +23,13 @@ AIUTO = (
     "/mosse — elenca le mosse\n"
     "/morte — segna il personaggio come morto e lo manda nel cimitero\n"
     "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — Sopporta il Danno\n"
+    "/stress <n> — Sopporta lo Stress\n"
+    "/prezzo — scegli come risolvere Paga il Prezzo\n"
+    "/sceltamossa — riapri la scelta dopo il tiro\n"
     "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro di azione\n"
+    "/mossa Soggiorna cuore [con-legame] [con-alleati] — recupera in una comunità\n"
+    "/mossa Accampati provviste [con-alleati] — recupera all’aperto\n"
+    '/mossa Guarisci "su=Nome" — cura un alleato. Ometti il destinatario per curare te stesso\n'
     "/mossa Colpisci felino — manda il leone all’attacco se la sua seconda abilità è sbloccata\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
@@ -59,7 +66,7 @@ SCELTE_SOGGIORNO = {
     "equipaggiarsi": ("Equipaggiarsi (rimuovi Impreparato e ottieni +1 Provviste)", "supply", 1, "unprepared"),
     "aiutare": ("Prestare aiuto alla comunità", None, 0, None),
 }
-COMANDI_SCELTA_MOSSA = ("costopericolo", "sceltacombattimento", "sceltasoggiorno")
+COMANDI_SCELTA_MOSSA = ("costopericolo", "sceltacombattimento", "sceltasoggiorno", "sceltamossa")
 _STATISTICHE_COMANDO = {etichetta.casefold(): chiave for chiave, etichetta in
                        (pgmod.NOMI_STAT | pgmod.NOMI_INDICATORI).items()}
 _STATISTICHE_COMANDO.update({"agilità": "edge", "astuzia": "wits", "scorte": "supply"})
@@ -77,6 +84,7 @@ def nuovo_stato() -> dict:
         "registro": [],
         "tiro_in_sospeso": {},
         "costo_pericolo_in_sospeso": {},
+        "bonus_mossa": {},
     }
 
 
@@ -127,12 +135,18 @@ def scelta_mossa_in_attesa(stato, attore):
 
 
 def comando_scelta_mossa(scelta):
+    if scelta.get("flusso") == SOGGIORNA:
+        return "sceltasoggiorno"
+    if scelta.get("flusso"):
+        return "sceltamossa"
     if scelta.get("mossa") == SOGGIORNA:
         return "sceltasoggiorno"
     return "sceltacombattimento" if scelta.get("mossa") in SCELTE_COMBATTIMENTO else "costopericolo"
 
 
-def opzioni_scelta_mossa(scelta, pg):
+def opzioni_scelta_mossa(scelta, pg, stato=None):
+    if scelta.get("flusso"):
+        return {voce.chiave: voce.etichetta for voce in scelte.opzioni(stato, pg, scelta)}
     if scelta.get("mossa") == SOGGIORNA:
         opzioni = {}
         for chiave, (etichetta, indicatore, _, condizione) in SCELTE_SOGGIORNO.items():
@@ -174,7 +188,7 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
         if cmd not in COMANDI_SCELTA_MOSSA and stato.get("costo_pericolo_in_sospeso"):
             comando = comando_scelta_mossa(next(iter(stato["costo_pericolo_in_sospeso"].values())))
             raise ValueError(f"Risolvi la scelta della mossa con /{comando} prima di continuare.")
-    if cmd in ("mossa", "giuramento", "danno", "costopericolo"):
+    if cmd in ("mossa", "giuramento", "danno", "stress", "esitogiuramento", *COMANDI_SCELTA_MOSSA):
         try:
             return _esegui_comando(stato, attore, testo, mosse.dadi.DadiConSlancio(rng))
         except mosse.dadi.SlancioRichiesto as exc:
@@ -208,12 +222,19 @@ def _risolvi_costo_pericolo(stato, attore, pg, args, rng):
     if scelta in ("salute", "spirito"):
         aggiornato = deepcopy(pg)
         if scelta == "salute":
-            risultato = mosse.risolvi_endure_harm(aggiornato, 1, rng=rng)
-            risultato.testo = "Le conseguenze del tiro sono indicate sopra."
+            risultato = mosse.risolvi_endure_harm(aggiornato, 1, rng=rng, rinvia_scelta=True)
         else:
-            risultato = mosse.risolvi_resistenza_stress(aggiornato, 1, rng)
+            risultato = mosse.risolvi_resistenza_stress(aggiornato, 1, rng, rinvia_scelta=True)
         pg.update(aggiornato)
         stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+        risorsa = "health" if scelta == "salute" else "spirit"
+        scelta_secondaria = scelte.apri(
+            risultato, pending["comando"], f"{pending['riepilogo']}\nCosto scelto: {COSTI_PERICOLO[scelta]}.\n{_formatta(risultato)}",
+            a_zero=pg["indicatori"][risorsa] == 0,
+        )
+        if scelta_secondaria:
+            stato["costo_pericolo_in_sospeso"][attore] = scelta_secondaria
+            return scelta_secondaria["riepilogo"]
         effetto = _formatta(risultato)
     elif scelta == "slancio":
         effetto = f"Slancio -1 → {pgmod.cambia_slancio(pg, -1)}"
@@ -266,6 +287,55 @@ def _risolvi_scelta_soggiorno(stato, attore, pg, args):
     return "\n".join(righe)
 
 
+def _apri_scelta(stato, attore, risultato, comando, **contesto):
+    testo = risultato.testo
+    risultato.testo = ""
+    scelta = scelte.apri(risultato, comando, _formatta(risultato), testo_esito=testo, **contesto)
+    risultato.testo = testo
+    if scelta:
+        pending = stato.setdefault("costo_pericolo_in_sospeso", {})
+        pending[attore] = scelta
+        if scelta.pop("con_alleati", False) and scelta["fase"] == "benefici":
+            scelta["gruppo"] = scelta["id"]
+            scelta["riepilogo"] = f"{scelta['riepilogo']}\nOgni alleato conferma il proprio recupero."
+            for nome, pg in stato["personaggi"].items():
+                if nome != attore and not pg.get("morto"):
+                    pending[nome] = {**scelta, "id": uuid.uuid4().hex, "scelte": []}
+        return scelta["riepilogo"]
+    return None
+
+
+def _risolvi_scelta_mossa(stato, attore, pg, args, rng):
+    pending = scelta_mossa_in_attesa(stato, attore)
+    if not pending or not pending.get("flusso"):
+        raise ValueError("Non hai una scelta della mossa in sospeso.")
+    if not args:
+        return pending["riepilogo"]
+    if len(args) not in (2, 3) or args[1] != pending["id"]:
+        raise ValueError("Scelta non valida o già risolta. Usa /sceltamossa per controllare.")
+    opzioni = scelte.opzioni(stato, pg, pending)
+    opzione = next((voce for voce in opzioni if voce.chiave == args[0]), None)
+    if opzione is None:
+        raise ValueError("Questa opzione non è disponibile.")
+    testo = args[2].strip() if len(args) == 3 else ""
+    if len(testo) > 280 or (testo and not opzione.campo):
+        raise ValueError("Il testo della scelta non è valido.")
+    output, conclusa = scelte.risolvi(stato, pg, pending, opzione, testo, rng)
+    if conclusa:
+        if continuazione := pending.get("ritorna"):
+            continuazione.update(id=uuid.uuid4().hex, riepilogo=output)
+            stato["costo_pericolo_in_sospeso"][attore] = continuazione
+            return output
+        stato["costo_pericolo_in_sospeso"].pop(attore)
+        if gruppo := pending.get("gruppo"):
+            per_alleati = [altra for altra in stato["costo_pericolo_in_sospeso"].values()
+                          if altra.get("gruppo") == gruppo]
+            for altra in per_alleati:
+                confermato = output.removeprefix(pending["riepilogo"]).strip()
+                altra["riepilogo"] += f"\nRecupero di {attore}: {confermato}"
+    return output
+
+
 def _esegui_comando(stato, attore, testo, rng):
     rng = rng or None
     parti = shlex.split(testo.strip())
@@ -281,7 +351,20 @@ def _esegui_comando(stato, attore, testo, rng):
         if cmd == "sceltacombattimento":
             return _risolvi_scelta_combattimento(stato, attore, pg, args)
         if cmd == "sceltasoggiorno":
+            if (scelta_mossa_in_attesa(stato, attore) or {}).get("flusso") == SOGGIORNA:
+                return _risolvi_scelta_mossa(stato, attore, pg, args, rng)
             return _risolvi_scelta_soggiorno(stato, attore, pg, args)
+        if cmd == "sceltamossa":
+            return _risolvi_scelta_mossa(stato, attore, pg, args, rng)
+        if cmd == "prezzo":
+            if args:
+                raise ValueError("Uso: /prezzo")
+            pending = {
+                "id": uuid.uuid4().hex, "comando": testo, "riepilogo": "Paga il Prezzo. Scegli come risolvere il costo.",
+                "mossa": "fate/pay_the_price", "flusso": "fate/pay_the_price", "fase": "prezzo", "scelte": [],
+            }
+            stato.setdefault("costo_pericolo_in_sospeso", {})[attore] = pending
+            return pending["riepilogo"]
         if cmd in ("help", "aiuto"):
             return AIUTO
         if cmd == "scheda":
@@ -300,9 +383,11 @@ def _esegui_comando(stato, attore, testo, rng):
                 {"attore": attore, **risultato.per_registrazione()}
             )
             return _formatta(risultato)
-        if cmd == "danno":
+        if cmd in ("danno", "stress"):
             if not args or not args[0].isdigit():
-                raise ValueError("Uso: /danno <n> [salute|slancio] [ferito|mutilato|tabella]")
+                raise ValueError(f"Uso: /{cmd} <n>")
+            if cmd == "stress" and len(args) != 1:
+                raise ValueError("Uso: /stress <n>")
             scelta_forte, su_zero = "slancio", "ferito"
             for a in (x.lower() for x in args[1:]):
                 if a in ("salute", "slancio"):
@@ -312,16 +397,57 @@ def _esegui_comando(stato, attore, testo, rng):
                 else:
                     raise ValueError(f"Opzione sconosciuta: {a}")
             aggiornato = deepcopy(pg)
-            risultato = mosse.risolvi_endure_harm(aggiornato, int(args[0]), scelta_forte, su_zero, rng)
+            id_mossa = mosse.SOPPORTA_DANNO if cmd == "danno" else scelte.STRESS
+            bonus = scelte.bonus_mossa(stato, pg, id_mossa)
+            if cmd == "stress":
+                risultato = mosse.risolvi_resistenza_stress(aggiornato, int(args[0]), rng, rinvia_scelta=True, bonus=bonus)
+            else:
+                risultato = mosse.risolvi_endure_harm(
+                    aggiornato, int(args[0]), scelta_forte, su_zero, rng, rinvia_scelta=len(args) == 1, bonus=bonus,
+                )
+            scelte.consuma_bonus(stato, pg, id_mossa)
             pg.update(aggiornato)
             stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
+            if len(args) == 1:
+                risorsa = "health" if cmd == "danno" else "spirit"
+                output = _apri_scelta(stato, attore, risultato, testo, a_zero=pg["indicatori"][risorsa] == 0)
+                if output:
+                    return output
             return _formatta(risultato)
         if cmd == "mossa":
             felino = any(arg.casefold() == "felino" for arg in args)
-            nome, scelta, bonus, brucia = _parse_mossa([arg for arg in args if arg.casefold() != "felino"])
+            legame = "con-legame" in args
+            con_alleati = "con-alleati" in args
+            destinatari = [arg[3:] for arg in args if arg.startswith("su=")]
+            nome, scelta, bonus, brucia = _parse_mossa([
+                arg for arg in args if arg.casefold() != "felino" and arg not in ("con-legame", "con-alleati")
+                and not arg.startswith("su=")
+            ])
             if brucia:
                 raise ValueError("Tira la mossa e scegli dopo con /slancio brucia.")
-            risultato = mosse.risolvi_azione(pg, nome, scelta, bonus, rng=rng, felino=felino)
+            mossa, _ = dati.trova_mossa(nome)
+            if mossa == scelte.GIURAMENTO:
+                raise ValueError("Per iniziare un giuramento con una traccia usa /giuramento <grado> <testo>.")
+            if mossa == scelte.STRESS:
+                raise ValueError("Per Sopporta lo Stress usa /stress <punti>, così il motore può aggiornare lo Spirito.")
+            if con_alleati and mossa not in (SOGGIORNA, scelte.ACCAMPATI):
+                raise ValueError("L’opzione con-alleati si usa con Soggiorna o Accampati.")
+            if legame and mossa != SOGGIORNA:
+                raise ValueError("L’opzione con-legame si usa con Soggiorna.")
+            if destinatari and (mossa != scelte.GUARISCI or len(destinatari) != 1):
+                raise ValueError('Usa "su=Nome del personaggio" solo con Guarisci.')
+            destinatario = pg
+            if mossa == scelte.GUARISCI:
+                destinatario = next((p for p in stato["personaggi"].values()
+                                     if p["nome"].casefold() == destinatari[0].casefold()), None) if destinatari else pg
+                if not destinatario or destinatario.get("morto"):
+                    raise ValueError("Scegli un personaggio vivo da curare.")
+                scelta = min(("wits", "iron"), key=pg["statistiche"].get) if destinatario is pg else "wits"
+            bonus += int(legame) + scelte.bonus_mossa(stato, pg, mossa)
+            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino)
+            scelte.consuma_bonus(stato, pg, mossa)
+            if mossa in scelte.CONSEGUENZE and risultato.esito["esito"] == mosse.dadi.FALLIMENTO:
+                risultato.effetti.extend(mosse.muori(pg).effetti)
             stato["registro"].append(
                 {"attore": attore, **risultato.per_registrazione()}
             )
@@ -332,16 +458,16 @@ def _esegui_comando(stato, attore, testo, rng):
             if scelta_combattimento:
                 risultato.testo = ("Infliggi il tuo danno e ottieni l’iniziativa."
                                    if risultato.mossa == "combat/clash" else "")
-            scelta_soggiorno = risultato.mossa == SOGGIORNA and esito == mosse.dadi.COLPO_DEBOLE
-            if scelta_soggiorno:
-                risultato.testo = ""
             output = _formatta(risultato)
-            if scelta_combattimento or scelta_soggiorno or (
+            if scelta_combattimento or (
                 risultato.mossa == mosse.AFFRONTARE_PERICOLO and esito == mosse.dadi.COLPO_DEBOLE
             ):
                 stato.setdefault("costo_pericolo_in_sospeso", {})[attore] = {
                     "id": uuid.uuid4().hex, "comando": testo, "riepilogo": output, "mossa": risultato.mossa,
                 }
+            else:
+                output = _apri_scelta(stato, attore, risultato, testo, legame=legame, con_alleati=con_alleati,
+                                      destinatario=destinatario["nome"]) or output
             return output
         if cmd == "oracolo":
             if not args:
@@ -378,11 +504,14 @@ def _esegui_comando(stato, attore, testo, rng):
                 pg,
                 "swear_an_iron_vow",
                 None,
-                0,
+                scelte.bonus_mossa(stato, pg, scelte.GIURAMENTO),
                 False,
                 rng,
             )
+            scelte.consuma_bonus(stato, pg, scelte.GIURAMENTO)
             stato["tracce"].append(t)
+            if output := _apri_scelta(stato, attore, risultato, shlex.join(parti), traccia=t["id"]):
+                return output
             return f"Giuramento di ferro: {tracce.descrivi(t)}\n" + _formatta(risultato)
         if cmd == "traccia":
             if len(args) < 3:
@@ -414,21 +543,19 @@ def _esegui_comando(stato, attore, testo, rng):
                 raise ValueError("Non c'è un fallimento in attesa di una scelta per questo giuramento.")
             if t.get("proprietario") and t["proprietario"] != attore:
                 raise ValueError("Seleziona il personaggio che ha fatto il giuramento.")
-            t["decisione_fallimento"] = args[1]
-            t["completata"] = args[1] == "rinuncia"
             if args[1] == "rinnova":
+                t["decisione_fallimento"] = "rinnova"
+                t["completata"] = False
                 ranghi = list(tracce.RANGHI)
                 t["rango"] = ranghi[min(ranghi.index(t["rango"]) + 1, len(ranghi) - 1)]
                 t["tacche"] = min(4, t["tacche"])
                 return f"Giuramento rinnovato: {tracce.descrivi(t)}"
             stress = list(tracce.RANGHI).index(t["rango"]) + 1
-            perso = min(stress, pg["indicatori"]["spirit"])
-            spirito = pgmod.cambia_indicatore(pg, "spirit", -perso)
-            nota = f"Spirito −{perso} → {spirito}."
-            if stress > perso:
-                slancio = pgmod.cambia_slancio(pg, -(stress - perso))
-                nota += f" Slancio −{stress - perso} → {slancio}."
-            return f"Giuramento abbandonato: {t['nome']}. {nota}\nOra tira /mossa endure_stress."
+            risultato = scelte.subisci(pg, "stress", str(stress), rng)
+            t["decisione_fallimento"] = "rinuncia"
+            t["completata"] = True
+            risultato.note.insert(0, f"Giuramento abbandonato: {t['nome']}.")
+            return _apri_scelta(stato, attore, risultato, testo, a_zero=pg["indicatori"]["spirit"] == 0) or _formatta(risultato)
         if cmd == "completa":
             if not args:
                 raise ValueError("Uso: /completa <traccia> [mossa]")
@@ -457,6 +584,10 @@ def _esegui_comando(stato, attore, testo, rng):
                 args[1] if len(args) > 1 else predefinita,
                 rng,
             )
+            if t.get("fardello") and risultato.esito["esito"] == mosse.dadi.COLPO_FORTE:
+                impatto = t["fardello"]
+                pgmod.imposta_impatto(pg, impatto, False)
+                risultato.effetti.append(f"Fardello rimosso: {pgmod.NOMI_IMPATTI[impatto]}.")
 
             t.pop("decisione_fallimento", None)
             fallimento_voto = (t["tipo"] == "voto" and risultato.mossa == "quest/fulfill_your_vow"
@@ -470,6 +601,10 @@ def _esegui_comando(stato, attore, testo, rng):
             output = _formatta(risultato)
             if fallimento_voto:
                 output += "\nScegli se rinnovare l'impegno o rinunciare al giuramento."
+            elif scelta_output := _apri_scelta(stato, attore, risultato, testo, traccia=t["id"]):
+                if risultato.mossa in (scelte.LOTTA, scelte.DESTINAZIONE) and risultato.esito["esito"] != mosse.dadi.COLPO_FORTE:
+                    t["completata"] = False
+                return scelta_output
             return output
     except KeyError as e:
         raise ValueError(str(e.args[0])) from e

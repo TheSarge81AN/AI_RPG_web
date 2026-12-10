@@ -159,7 +159,7 @@ ESITI_MOSSE = {
                 "Tu e i tuoi alleati scegliete un’opzione ciascuno." + _SOGGIORNO,
                 "Qui non trovi aiuto. Paga il prezzo."),
     "draw_the_circle": (
-        "Ottieni +1 Slancio. Puoi anche scegliere fino a due condizioni di sfida e ottenere +1 Slancio per ciascuna." + _DUELLO + _DOMANDA_DUELLO,
+        "Ottieni +1 Slancio. Puoi anche scegliere fino a tre vanterie e ottenere +1 Slancio per ciascuna." + _DUELLO + _DOMANDA_DUELLO,
         "Puoi scegliere una condizione di sfida in cambio di +1 Slancio." + _DUELLO + _DOMANDA_DUELLO,
         "Cominci il duello in svantaggio. Il nemico ha l’iniziativa. Paga il prezzo." + _DOMANDA_DUELLO,
     ),

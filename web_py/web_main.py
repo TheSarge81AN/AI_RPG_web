@@ -13,6 +13,7 @@ import uuid
 import webbrowser
 import zipfile
 from contextlib import ExitStack
+from copy import deepcopy
 from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,7 @@ from IRONSWORN import ironsworn_dadi
 from IRONSWORN import ironsworn_fork
 from IRONSWORN import ironsworn_personaggio
 from IRONSWORN import ironsworn_sessione
+from IRONSWORN import ironsworn_scelte
 from IRONSWORN import ironsworn_tracce
 from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
@@ -419,7 +421,8 @@ def perform_ironsworn_action(
         if actor is None:
             return 403, cemetery_error if owned else not_yours_error
     command = ironsworn_avventura.tipo_comando(action)
-    if manual_roll is not None and command not in ("mossa", "danno", "giuramento", "completa", "oracolo", "si", "slancio", "costopericolo"):
+    choice_commands = ironsworn_sessione.COMANDI_SCELTA_MOSSA
+    if manual_roll is not None and command not in ("mossa", "danno", "stress", "giuramento", "completa", "oracolo", "si", "slancio", "esitogiuramento", *choice_commands):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
     track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
     if track_confirmation and command == "segna":
@@ -450,8 +453,8 @@ def perform_ironsworn_action(
     original_action = action
     if command == "slancio" and pending and len(action.split()) > 1:
         original_action = pending["comando"]
-    choice_commands = ironsworn_sessione.COMANDI_SCELTA_MOSSA
     pending_choice = ironsworn_sessione.scelta_mossa_in_attesa(session, actor)
+    resumed_choice = pending_choice
     if (pending_choice and ironsworn_avventura.tipo_comando(original_action) in choice_commands
             and len(original_action.split()) > 1):
         original_action = pending_choice["comando"]
@@ -466,7 +469,7 @@ def perform_ironsworn_action(
             if track and (track.get("completata") or ironsworn_sessione.voto_in_attesa(track)):
                 narrative = False
     key = api_key_active() if narrative else None
-    if narrative and not key and original_command != "danno":
+    if narrative and not key and original_command not in ("danno", "stress", "prezzo"):
         return 400, {"error": "Chiave Gemini non configurata."}
     if command is None:
         AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
@@ -474,6 +477,7 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     actor_pg = next(pg for pg in party if pg["nome"] == actor)
+    other_sheets = {pg["nome"]: deepcopy(pg) for pg in party if pg is not actor_pg} if command in (*choice_commands, "slancio") else {}
     values = manual_roll["values"] if manual_roll is not None else []
     rng = ironsworn_dadi.DadiManuali(values) if is_manual else None
     roll_id = None
@@ -489,7 +493,14 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "roll_required": {"id": roll_id, "faces": exc.facce, "actor": actor}}
     if rng is not None and rng.usati != len(values):
         return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
-    if command in ("mossa", "danno", "giuramento", "slancio", *choice_commands):
+    if resumed_choice and resumed_choice.get("gruppo") and any(
+        name != actor and choice.get("gruppo") == resumed_choice["gruppo"]
+        for name, choice in session["costo_pericolo_in_sospeso"].items()
+    ):
+        narrative = False
+    changed_sheets = [pg for pg in party if pg is actor_pg or
+                      (pg["nome"] in other_sheets and pg != other_sheets[pg["nome"]])]
+    if command in ("mossa", "danno", "stress", "prezzo", "completa", "giuramento", "slancio", "esitogiuramento", *choice_commands):
         pending = ironsworn_sessione.tiro_in_attesa(session, actor)
         if pending:
             with LOCK:
@@ -499,15 +510,20 @@ def perform_ironsworn_action(
             }
         pending_choice = ironsworn_sessione.scelta_mossa_in_attesa(session, actor)
         if pending_choice:
-            if command not in choice_commands:
+            if command not in choice_commands or len(shlex.split(action)) > 1:
                 with LOCK, DB.conn:
-                    IRONSWORN_DB.salva(actor_pg, commit=False)
+                    for pg in changed_sheets:
+                        IRONSWORN_DB.salva(pg, commit=False)
                     DB.salva_metadati_avventura(adventure, commit=False)
             resume_command = ironsworn_sessione.comando_scelta_mossa(pending_choice)
             title = ("Scegli il costo di «Affronta un Pericolo»" if resume_command == "costopericolo"
                      else f"Scelta di «{ironsworn_dati.nome_mossa(pending_choice['mossa'])}»")
-            options = [{"value": value, "label": label}
-                       for value, label in ironsworn_sessione.opzioni_scelta_mossa(pending_choice, actor_pg).items()]
+            if pending_choice.get("flusso"):
+                options = [{"value": voce.chiave, "label": voce.etichetta, "field": voce.campo}
+                           for voce in ironsworn_scelte.opzioni(session, actor_pg, pending_choice)]
+            else:
+                options = [{"value": value, "label": label}
+                           for value, label in ironsworn_sessione.opzioni_scelta_mossa(pending_choice, actor_pg).items()]
             summary = pending_choice["riepilogo"]
             return 200, {
                 "ok": True, "slash": True, "output": summary, "track_actor": actor,
@@ -524,11 +540,14 @@ def perform_ironsworn_action(
         message += "\nNarra l'esito rispettando la scelta di combattimento già fatta dal giocatore."
     if command == "sceltasoggiorno":
         message += "\nNarra il soggiorno rispettando la scelta già fatta e gli effetti registrati sulla scheda."
-    user_saved = narrative and (bool(values) or command in ("danno", "slancio", "esitogiuramento", *choice_commands))
+    if command == "sceltamossa":
+        message += "\nNarra la scelta già confermata e gli effetti registrati. Non chiedere di scegliere di nuovo."
+    user_saved = narrative and (bool(values) or command in ("danno", "stress", "slancio", "esitogiuramento", *choice_commands))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id
-        IRONSWORN_DB.salva(actor_pg, commit=False)
+        for pg in changed_sheets:
+            IRONSWORN_DB.salva(pg, commit=False)
         DB.salva_metadati_avventura(adventure, commit=False)
         if user_saved:
             DB.aggiungi_messaggio(adventure_id, "user", message, commit=False)
@@ -548,6 +567,8 @@ def perform_ironsworn_action(
         "ok": True, "output": output, "slash": True, "show_output": original_command != "mossa",
         "adventure": adventure_view(adventure, user),
     }
+    if command == "sceltamossa" or (command in (*choice_commands, "slancio") and resumed_choice and resumed_choice.get("flusso")):
+        result["choice_resolved"] = True
     if command == "scheda":
         result["sheet_actor"] = actor
     if command in ("traccia", "tracce", "segna") or (track and ironsworn_sessione.voto_in_attesa(track)):

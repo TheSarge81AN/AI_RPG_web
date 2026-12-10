@@ -181,6 +181,96 @@ class SessioneTests(unittest.TestCase):
         self.assertIn("Aela", sessione.prompt_dm(stato))
 
 
+class ScelteDopoTiroTests(unittest.TestCase):
+    def setUp(self):
+        self.stato = sessione.nuovo_stato()
+        self.pg = eroe()
+        sessione.aggiungi_personaggio(self.stato, self.pg)
+
+    def tira(self, comando, *dadi):
+        return sessione.esegui_comando(self.stato, "Aela", comando, FakeRng(*dadi))
+
+    def scegli(self, opzione, *dadi, testo="", attore="Aela"):
+        attesa = sessione.scelta_mossa_in_attesa(self.stato, attore)
+        comando = sessione.comando_scelta_mossa(attesa)
+        argomento = f' "{testo}"' if testo else ""
+        return sessione.esegui_comando(
+            self.stato, attore, f"/{comando} {opzione} {attesa['id']}{argomento}", FakeRng(*dadi),
+        )
+
+    def test_rifornimento_debole_addebita_solo_le_provviste_mancanti(self):
+        self.pg["indicatori"]["supply"] = 4
+        self.tira("/mossa Rifornisciti", 3, 1, 8)
+        with self.assertRaisesRegex(ValueError, "non è disponibile"):
+            self.scegli("2")
+        self.scegli("1")
+        self.assertEqual((self.pg["indicatori"]["supply"], self.pg["slancio"]), (5, 1))
+
+    def test_guarisci_debole_applica_la_cura_al_destinatario(self):
+        alleata = pgmod.crea_personaggio("Mara", STAT, ASSET)
+        alleata["indicatori"]["health"] = 1
+        pgmod.imposta_impatto(alleata, "wounded")
+        sessione.aggiungi_personaggio(self.stato, alleata)
+        self.tira('/mossa Guarisci "su=Mara"', 3, 1, 8)
+        self.assertEqual(alleata["indicatori"]["health"], 1)
+        self.scegli("provviste")
+        self.assertEqual((alleata["indicatori"]["health"], self.pg["indicatori"]["supply"]), (3, 4))
+        self.assertFalse(alleata["impatti"]["wounded"])
+
+    def test_accampati_e_bonus_del_viaggio_si_applicano_una_volta(self):
+        self.pg["indicatori"].update(supply=3, spirit=2)
+        self.tira("/mossa Accampati", 5, 1, 6)
+        self.scegli("prepararsi")
+        self.assertEqual(self.pg["indicatori"]["spirit"], 2)
+        self.scegli("rilassarsi")
+        self.assertEqual(self.pg["indicatori"]["spirit"], 3)
+        viaggio = tracce.nuova_traccia("viaggio", "Costa", "pericoloso")
+        self.stato["tracce"].append(viaggio)
+        risultato = self.tira("/mossa Intraprendi un Viaggio", 3, 1, 8)
+        self.assertIn("punteggio 5", risultato)
+        self.assertEqual(viaggio["tacche"], 0)
+        self.scegli(f"traccia-{viaggio['id']}")
+        self.assertEqual((viaggio["tacche"], self.pg["indicatori"]["supply"]), (8, 2))
+        self.assertEqual(self.stato["bonus_mossa"]["Aela"], [])
+
+    def test_soggiorno_di_gruppo_ripartisce_le_scelte_e_applica_il_focus(self):
+        alleata = pgmod.crea_personaggio("Mara", STAT, ASSET)
+        sessione.aggiungi_personaggio(self.stato, alleata)
+        self.pg["indicatori"]["spirit"] = 1
+        alleata["indicatori"]["health"] = 2
+        self.tira("/mossa Soggiorna con-alleati", 3, 1, 8)
+        self.scegli("socializzare")
+        self.scegli("socializzare", 3, 1, 8)
+        self.assertEqual(self.pg["indicatori"]["spirit"], 4)
+        self.assertIsNone(sessione.scelta_mossa_in_attesa(self.stato, "Aela"))
+        self.scegli("riprendersi", attore="Mara")
+        risultato = self.scegli("conferma", attore="Mara")
+        self.assertEqual(alleata["indicatori"]["health"], 4)
+        self.assertIn("Recupero di Aela", risultato)
+
+    def test_finisci_la_lotta_attende_la_scelta_di_danno_e_il_suo_esito(self):
+        scontro = tracce.nuova_traccia("combattimento", "Duello", "pericoloso")
+        scontro["tacche"] = 20
+        self.stato["tracce"].append(scontro)
+        self.tira("/completa Duello", 3, 8)
+        self.assertFalse(scontro["completata"])
+        self.scegli("danno", 4, 1, 6, testo="1")
+        self.assertEqual(self.pg["indicatori"]["health"], 4)
+        self.scegli("recupero")
+        self.assertEqual((self.pg["indicatori"]["health"], self.pg["slancio"]), (5, 1))
+        self.assertTrue(scontro["completata"])
+
+    def test_affronta_la_morte_collega_il_fardello_al_giuramento(self):
+        self.tira("/mossa Affronta la Morte", 3, 1, 8)
+        self.scegli("giuramento", 5, 1, 4, testo="spaventoso Riportare la reliquia")
+        giuramento = self.stato["tracce"][0]
+        self.assertEqual(giuramento["fardello"], "cursed")
+        self.assertTrue(self.pg["impatti"]["cursed"])
+        giuramento["tacche"] = 20
+        self.tira('/completa "Riportare la reliquia"', 1, 3)
+        self.assertFalse(self.pg["impatti"]["cursed"])
+
+
 class DatabaseTests(unittest.TestCase):
     def test_tabella_indipendente(self):
         import db_backend
