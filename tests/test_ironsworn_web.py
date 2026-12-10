@@ -380,6 +380,30 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 				assert after_cost['slancio'] == 1
 			web.IRONSWORN_DB.salva(before_cost)
 
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['indicatori']['spirit'] = 1
+		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa Soggiorna cuore'
+		roll = manual(action)[1]['roll_required']
+		calls = len(prompts)
+		status, data = manual(action, roll, [5, 1, 9])
+		assert status == 200 and 'Successo debole' in data['output'], data
+		choice = data['danger_choice']
+		assert choice['command'] == '/sceltasoggiorno'
+		assert {option['value'] for option in choice['options']} == {
+			'riprendersi', 'socializzare', 'provviste', 'pianificare', 'aiutare',
+		}
+		assert manual('/sceltasoggiorno')[1]['danger_choice'] == choice
+		assert manual('Socializzare')[0] == 409
+		assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela')['indicatori']['spirit'] == 1
+		assert manual(f"/sceltasoggiorno rincuorarsi {choice['id']}")[0] == 400
+		resolve = f"/sceltasoggiorno socializzare {choice['id']}"
+		status, data = manual(resolve)
+		assert status == 200 and 'Spirito +2 → 3' in data['output'], data
+		assert len(prompts) == calls + 1 and 'Scelta di Soggiorna: Socializzare' in prompts[-1][0]
+		assert manual(resolve)[0] == 400
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['spirit'] == 3
+
 		for choice, closed in [('rinnova', False), ('rinuncia', True)]:
 			title = 'Voto da ' + choice
 			status, data = manual('/traccia voto pericoloso ' + title)

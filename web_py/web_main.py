@@ -507,7 +507,7 @@ def perform_ironsworn_action(
             title = ("Scegli il costo di «Affronta un Pericolo»" if resume_command == "costopericolo"
                      else f"Scelta di «{ironsworn_dati.nome_mossa(pending_choice['mossa'])}»")
             options = [{"value": value, "label": label}
-                       for value, label in ironsworn_sessione.opzioni_scelta_mossa(pending_choice).items()]
+                       for value, label in ironsworn_sessione.opzioni_scelta_mossa(pending_choice, actor_pg).items()]
             summary = pending_choice["riepilogo"]
             return 200, {
                 "ok": True, "slash": True, "output": summary, "track_actor": actor,
@@ -522,6 +522,8 @@ def perform_ironsworn_action(
         message += "\nNarra la complicazione senza decidere al posto del giocatore se rinnovare il giuramento o rinunciare."
     if command == "sceltacombattimento":
         message += "\nNarra l'esito rispettando la scelta di combattimento già fatta dal giocatore."
+    if command == "sceltasoggiorno":
+        message += "\nNarra il soggiorno rispettando la scelta già fatta e gli effetti registrati sulla scheda."
     user_saved = narrative and (bool(values) or command in ("danno", "slancio", "esitogiuramento", *choice_commands))
     with LOCK, DB.conn:
         if values:

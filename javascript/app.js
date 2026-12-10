@@ -117,6 +117,7 @@ const IRONSWORN_COMMANDS = [
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
   {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
+  {label:'/sceltasoggiorno', value:'/sceltasoggiorno', description:'Riprendi la scelta di recupero di Soggiorna.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
   {label:'/giuramento [grado] [testo]', value:'/giuramento ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
@@ -1312,7 +1313,7 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (['/riassunto', '/costopericolo', '/sceltacombattimento'].includes(activeDrawerCommand)) closeInventory();
+    if (['/riassunto', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno'].includes(activeDrawerCommand)) closeInventory();
   }
   renderActionActor(adv);
   const resumptions = document.getElementById('dangerResumptions');
@@ -1323,6 +1324,7 @@ function renderActive(allowAutoScroll = true) {
       '/slancio': 'Riprendi la scelta dello Slancio',
       '/costopericolo': 'Scegli il costo del tiro',
       '/sceltacombattimento': 'Riprendi la scelta di combattimento',
+      '/sceltasoggiorno': 'Riprendi la scelta di Soggiorna',
     }[command];
     appendIronswornAction(resumptions, label, command, actor, adv.id, `${label} per ${actor}`);
   }
@@ -2335,7 +2337,7 @@ async function sendAction(suggestion) {
       const command = action.split(/\s+/, 1)[0].toLowerCase();
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,
         command === '/riassunto' ? command : null);
-    } else if (['/slancio ', '/costopericolo ', '/sceltacombattimento '].some(command => action.startsWith(command))) {
+    } else if (['/slancio ', '/costopericolo ', '/sceltacombattimento ', '/sceltasoggiorno '].some(command => action.startsWith(command))) {
       closeInventory();
     } else if (typeof result.rule_result === 'string') {
       openDrawer('Esito deterministico /regola', result.rule_result);

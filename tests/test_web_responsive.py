@@ -25,6 +25,7 @@ for suffix in ('wide', 'mobile'):
                                   ['path/alchemist', 'combat_talent/archer', 'companion/hound'])
     hero['slancio'] = 9
     hero['xp_guadagnata'] = 2
+    hero['indicatori']['spirit'] = 1
     web.IRONSWORN_DB.crea(hero, owner['id'])
     adventure_id = 'momentum-' + suffix
     web.DB.salva_metadati_avventura({
@@ -171,6 +172,26 @@ script = """
 	await costs[3].onclick();
 	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
 	  doc.getElementById('messages').textContent.includes('Costo scelto: Sacrifica risorse'), 'costo registrato e drawer chiuso');
+	action.value = '/mossa Soggiorna cuore';
+	const soggiorno = page.sendAction();
+	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
+	  await new Promise(resolve => setTimeout(resolve, 20));
+	}
+	check(dice.open, 'tiro di Soggiorna');
+	[...dice.querySelectorAll('input')].forEach((input, i) => { input.value = [5, 1, 9][i]; });
+	dice.querySelector('button[type="submit"]').click();
+	await soggiorno;
+	check(doc.getElementById('inventoryTitle').textContent === 'Scelta di «Soggiorna»' &&
+	  doc.body.classList.contains('inventory-open'), 'drawer di Soggiorna sul successo debole');
+	doc.getElementById('inventoryClose').click();
+	await page.refresh(true);
+	await resume.querySelector('button').onclick();
+	const socializza = [...doc.getElementById('inventoryContent').querySelectorAll('button')]
+	  .find(button => button.textContent === 'Socializzare (+2 Spirito)');
+	check(socializza, 'Socializzare disponibile dopo avere riaperto il drawer');
+	await socializza.onclick();
+	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
+	  doc.getElementById('party').textContent.includes('Spirito 3/5'), 'Spirito aggiornato dopo la conferma');
   }
   async function checkRecap(doc, adventureId, otherAdventureId) {
 	const page = doc.defaultView;

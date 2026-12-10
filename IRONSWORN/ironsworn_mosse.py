@@ -73,7 +73,7 @@ def _scegli_opzione(pg: dict, mossa: dict, scelta: Optional[str]) -> tuple[int, 
     return max((_valore_opzione(pg, o) for o in candidate), key=lambda x: x[0])
 
 
-def _applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
+def applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
     if bersaglio == SLANCIO:
         valore = pgmod.cambia_slancio(pg, delta)
         return f"Slancio {delta:+d} → {valore}"
@@ -123,9 +123,9 @@ def risolvi_azione(
     risultato.testo = ESITI_MOSSE[chiave.split("/")[-1]][_ESITI.index(esito.esito)]
     
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
-        risultato.effetti.append(_applica_effetto(pg, bersaglio, delta))
+        risultato.effetti.append(applica_effetto(pg, bersaglio, delta))
     if felino and esito.esito != dadi.FALLIMENTO:
-        risultato.effetti.append("Leone delle caverne: " + _applica_effetto(pg, SLANCIO, 2))
+        risultato.effetti.append("Leone delle caverne: " + applica_effetto(pg, SLANCIO, 2))
 
     return risultato
 
@@ -213,9 +213,9 @@ def risolvi_endure_harm(
     perso = min(danno, ind["health"])
     residuo = danno - perso
     if perso:
-        risultato.effetti.append(_applica_effetto(pg, "health", -perso))
+        risultato.effetti.append(applica_effetto(pg, "health", -perso))
     if residuo:
-        risultato.effetti.append(_applica_effetto(pg, SLANCIO, -residuo))
+        risultato.effetti.append(applica_effetto(pg, SLANCIO, -residuo))
 
     forza, salute = pg["statistiche"]["iron"], ind["health"]
     usato, valore = ("iron", forza) if forza >= salute else ("health", salute)
@@ -228,12 +228,12 @@ def risolvi_endure_harm(
 
     if esito.esito == dadi.COLPO_FORTE:
         if scelta_forte == "salute" and ind["health"] > 0:
-            risultato.effetti.append(_applica_effetto(pg, SLANCIO, -1))
-            risultato.effetti.append(_applica_effetto(pg, "health", +1))
+            risultato.effetti.append(applica_effetto(pg, SLANCIO, -1))
+            risultato.effetti.append(applica_effetto(pg, "health", +1))
         else:
-            risultato.effetti.append(_applica_effetto(pg, SLANCIO, +1))
+            risultato.effetti.append(applica_effetto(pg, SLANCIO, +1))
     elif esito.esito == dadi.FALLIMENTO:
-        risultato.effetti.append(_applica_effetto(pg, SLANCIO, -1))
+        risultato.effetti.append(applica_effetto(pg, SLANCIO, -1))
         if ind["health"] == 0:
             _conseguenza_a_zero(pg, risultato, su_zero, rng)
     return risultato
@@ -241,14 +241,14 @@ def risolvi_endure_harm(
 
 def risolvi_resistenza_stress(pg: dict, stress: int, rng) -> RisultatoMossa:
     perso = min(stress, pg["indicatori"]["spirit"])
-    costo = [_applica_effetto(pg, "spirit", -perso)]
+    costo = [applica_effetto(pg, "spirit", -perso)]
     if stress > perso:
-        costo.append(_applica_effetto(pg, SLANCIO, -(stress - perso)))
+        costo.append(applica_effetto(pg, SLANCIO, -(stress - perso)))
     risultato = risolvi_azione(pg, "endure_stress", rng=rng)
     esito = risultato.esito["esito"]
     risultato.testo = "Sopporti lo stress e prosegui."
     if esito == dadi.COLPO_FORTE:
-        risultato.effetti.append(_applica_effetto(pg, SLANCIO, 1))
+        risultato.effetti.append(applica_effetto(pg, SLANCIO, 1))
     if esito == dadi.FALLIMENTO:
         risultato.testo = "Lo stress ti costa ulteriore Slancio."
     if esito == dadi.FALLIMENTO and pg["indicatori"]["spirit"] == 0:

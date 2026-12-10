@@ -27,6 +27,7 @@ AIUTO = (
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
     "/sceltacombattimento — riapri la scelta di combattimento in sospeso\n"
+    "/sceltasoggiorno — riapri la scelta di recupero di Soggiorna\n"
     "/oracolo <tabella> — tira su una tabella (es. action, theme, pay_the_price)\n"
     "/si <probabilita> — domanda sì/no (quasi_certo, probabile, 50/50, improbabile, poco_probabile)\n"
     "/giuramento <grado> <testo> — fai un giuramento di ferro (preoccupante, pericoloso, spaventoso, estremo, epico)\n"
@@ -47,7 +48,18 @@ SCELTE_COMBATTIMENTO = {
     "combat/clash": {"slancio": "Ottieni +1 Slancio", "danno": "Infliggi +1 danno"},
     "combat/enter_the_fray": {"slancio": "Ottieni +2 Slancio", "iniziativa": "Prendi l’iniziativa"},
 }
-COMANDI_SCELTA_MOSSA = ("costopericolo", "sceltacombattimento")
+SOGGIORNA = "relationship/sojourn"
+SCELTE_SOGGIORNO = {
+    "riprendersi": ("Riprendersi (+2 Salute)", "health", 2, None),
+    "socializzare": ("Socializzare (+2 Spirito)", "spirit", 2, None),
+    "provviste": ("Fare provviste (+2 Provviste)", "supply", 2, None),
+    "pianificare": ("Pianificare (+2 Slancio)", None, 2, None),
+    "guarire": ("Guarire (rimuovi Ferito e ottieni +1 Salute)", "health", 1, "wounded"),
+    "rincuorarsi": ("Rincuorarsi (rimuovi Sconvolto e ottieni +1 Spirito)", "spirit", 1, "shaken"),
+    "equipaggiarsi": ("Equipaggiarsi (rimuovi Impreparato e ottieni +1 Provviste)", "supply", 1, "unprepared"),
+    "aiutare": ("Prestare aiuto alla comunità", None, 0, None),
+}
+COMANDI_SCELTA_MOSSA = ("costopericolo", "sceltacombattimento", "sceltasoggiorno")
 _STATISTICHE_COMANDO = {etichetta.casefold(): chiave for chiave, etichetta in
                        (pgmod.NOMI_STAT | pgmod.NOMI_INDICATORI).items()}
 _STATISTICHE_COMANDO.update({"agilità": "edge", "astuzia": "wits", "scorte": "supply"})
@@ -110,15 +122,25 @@ def tiro_in_attesa(stato, attore):
 
 
 def scelta_mossa_in_attesa(stato, attore):
-    # La chiave già salvata nelle avventure accoglie anche le scelte di combattimento.
+    # La chiave storica accoglie tutte le scelte di una mossa in sospeso.
     return stato.get("costo_pericolo_in_sospeso", {}).get(attore)
 
 
 def comando_scelta_mossa(scelta):
+    if scelta.get("mossa") == SOGGIORNA:
+        return "sceltasoggiorno"
     return "sceltacombattimento" if scelta.get("mossa") in SCELTE_COMBATTIMENTO else "costopericolo"
 
 
-def opzioni_scelta_mossa(scelta):
+def opzioni_scelta_mossa(scelta, pg):
+    if scelta.get("mossa") == SOGGIORNA:
+        opzioni = {}
+        for chiave, (etichetta, indicatore, _, condizione) in SCELTE_SOGGIORNO.items():
+            impatto = pgmod.INDICATORE_BLOCCATO_DA.get(indicatore)
+            disponibile = pg["impatti"].get(condizione) if condizione else not pg["impatti"].get(impatto)
+            if disponibile:
+                opzioni[chiave] = etichetta
+        return opzioni
     return SCELTE_COMBATTIMENTO.get(scelta.get("mossa"), COSTI_PERICOLO)
 
 
@@ -207,7 +229,7 @@ def _risolvi_scelta_combattimento(stato, attore, pg, args):
         raise ValueError("Non hai una scelta di combattimento in sospeso.")
     if not args:
         return pending["riepilogo"]
-    opzioni = opzioni_scelta_mossa(pending)
+    opzioni = opzioni_scelta_mossa(pending, pg)
     if len(args) != 2 or args[0] not in opzioni or args[1] != pending["id"]:
         raise ValueError("Scelta non valida o già risolta. Usa /sceltacombattimento per controllare.")
     scelta = args[0]
@@ -219,6 +241,29 @@ def _risolvi_scelta_combattimento(stato, attore, pg, args):
         esito += " Aggiungi 1 al danno inflitto al nemico con questa mossa."
     stato["costo_pericolo_in_sospeso"].pop(attore)
     return f"{pending['riepilogo']}\n{esito}"
+
+
+def _risolvi_scelta_soggiorno(stato, attore, pg, args):
+    pending = scelta_mossa_in_attesa(stato, attore)
+    if not pending or pending.get("mossa") != SOGGIORNA:
+        raise ValueError("Non hai una scelta di Soggiorna in sospeso.")
+    if not args:
+        return pending["riepilogo"]
+    opzioni = opzioni_scelta_mossa(pending, pg)
+    if len(args) != 2 or args[0] not in opzioni or args[1] != pending["id"]:
+        raise ValueError("Scelta non valida o già risolta. Usa /sceltasoggiorno per controllare.")
+    scelta = args[0]
+    etichetta, indicatore, delta, condizione = SCELTE_SOGGIORNO[scelta]
+    righe = [pending["riepilogo"], f"Scelta di Soggiorna: {etichetta}."]
+    if condizione:
+        pgmod.imposta_impatto(pg, condizione, False)
+        righe.append(f"Debolezza rimossa: {pgmod.NOMI_IMPATTI[condizione]}.")
+    if delta:
+        righe.append(mosse.applica_effetto(pg, indicatore or mosse.SLANCIO, delta))
+    else:
+        righe.append("Chiedi di cosa ha bisogno la comunità. Un eventuale giuramento richiede una nuova mossa.")
+    stato["costo_pericolo_in_sospeso"].pop(attore)
+    return "\n".join(righe)
 
 
 def _esegui_comando(stato, attore, testo, rng):
@@ -235,6 +280,8 @@ def _esegui_comando(stato, attore, testo, rng):
             return _risolvi_costo_pericolo(stato, attore, pg, args, rng)
         if cmd == "sceltacombattimento":
             return _risolvi_scelta_combattimento(stato, attore, pg, args)
+        if cmd == "sceltasoggiorno":
+            return _risolvi_scelta_soggiorno(stato, attore, pg, args)
         if cmd in ("help", "aiuto"):
             return AIUTO
         if cmd == "scheda":
@@ -285,8 +332,13 @@ def _esegui_comando(stato, attore, testo, rng):
             if scelta_combattimento:
                 risultato.testo = ("Infliggi il tuo danno e ottieni l’iniziativa."
                                    if risultato.mossa == "combat/clash" else "")
+            scelta_soggiorno = risultato.mossa == SOGGIORNA and esito == mosse.dadi.COLPO_DEBOLE
+            if scelta_soggiorno:
+                risultato.testo = ""
             output = _formatta(risultato)
-            if scelta_combattimento or (risultato.mossa == mosse.AFFRONTARE_PERICOLO and esito == mosse.dadi.COLPO_DEBOLE):
+            if scelta_combattimento or scelta_soggiorno or (
+                risultato.mossa == mosse.AFFRONTARE_PERICOLO and esito == mosse.dadi.COLPO_DEBOLE
+            ):
                 stato.setdefault("costo_pericolo_in_sospeso", {})[attore] = {
                     "id": uuid.uuid4().hex, "comando": testo, "riepilogo": output, "mossa": risultato.mossa,
                 }
