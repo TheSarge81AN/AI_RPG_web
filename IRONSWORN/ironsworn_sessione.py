@@ -199,7 +199,7 @@ def _esegui_comando(stato, attore, testo, rng):
         if cmd in ("help", "aiuto"):
             return AIUTO
         if cmd == "scheda":
-            return pgmod.riepilogo(pg)
+            return "\n\n".join(filter(None, (pgmod.riepilogo(pg), pgmod.testo_abilita_sbloccate(pg))))
         if cmd in ("inventario", "zaino"):
             if args:
                 raise ValueError(f"Usa /{cmd} oppure Nome: /{cmd}.")

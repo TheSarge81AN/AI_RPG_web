@@ -23,6 +23,10 @@ EFFETTI_AUTOMATICI: dict[str, dict[str, list[tuple[str, int]]]] = {
     "adventure/secure_an_advantage": {dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
     "adventure/gather_information": {dadi.COLPO_FORTE: [(SLANCIO, 2)], dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
     "adventure/resupply": {dadi.COLPO_FORTE: [("supply", 2)]},
+    "relationship/compel": {dadi.COLPO_FORTE: [(SLANCIO, 1)], dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
+    "relationship/draw_the_circle": {dadi.COLPO_FORTE: [(SLANCIO, 1)]},
+    "combat/enter_the_fray": {dadi.COLPO_FORTE: [(SLANCIO, 2)]},
+    "combat/battle": {dadi.COLPO_FORTE: [(SLANCIO, 2)]},
     "quest/swear_an_iron_vow": {dadi.COLPO_FORTE: [(SLANCIO, 2)], dadi.COLPO_DEBOLE: [(SLANCIO, 1)]},
     "suffer/endure_stress": {dadi.FALLIMENTO: [(SLANCIO, -1)]},
 }

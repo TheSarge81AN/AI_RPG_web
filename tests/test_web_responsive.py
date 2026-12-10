@@ -73,7 +73,10 @@ script = """
 	check(!doc.querySelector('#party .level-up-button'), 'freccia rimossa quando il saldo è esaurito');
 	check(ownCard().textContent.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato in I miei personaggi');
 	doc.querySelector('#party .character-sheet').click();
-	check(byId('inventoryContent').textContent.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato nella scheda');
+	const sheet = byId('inventoryContent').textContent;
+	check(sheet.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato nella scheda');
+	check(sheet.includes('Abilità sbloccate') && sheet.includes('due effetti per una singola dose'),
+	  'testo dell’abilità sbloccata nella scheda');
 	byId('inventoryClose').click();
   }
   async function checkMomentum(doc, adventureId) {

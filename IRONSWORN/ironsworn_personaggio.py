@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Iterator, Optional
 
 from IRONSWORN import ironsworn_dadi as dadi
 from IRONSWORN import ironsworn_dati as dati
@@ -141,21 +141,33 @@ def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
     voce["abilita"][indice] = True
 
 
-def nomi_vantaggi(pg: dict) -> list[str]:
-    """Aggiunge «+» ai vantaggi con almeno un'abilità sbloccata."""
+def _avanzamenti_vantaggi(pg: dict) -> Iterator[tuple[str, list[int]]]:
     catalogo = dati.elenca_asset()
-    nomi = []
     for posizione, vantaggio in enumerate(pg["asset"]):
         chiave = vantaggio["id"]
         iniziale = posizione < NUM_ASSET_INIZIALI
         # La creazione attiva sempre la prima abilità dei tre vantaggi iniziali.
-        sviluppato = any(
-            attiva and not base.get("enabled") and not (iniziale and indice == 0)
+        sbloccate = [
+            indice
             for indice, (attiva, base) in enumerate(zip(vantaggio["abilita"], catalogo[chiave]["abilities"]))
-        )
-        nome = dati.nome_asset(chiave)
-        nomi.append(f"{nome} +" if sviluppato else nome)
-    return nomi
+            if attiva and not base.get("enabled") and not (iniziale and indice == 0)
+        ]
+        yield chiave, sbloccate
+
+
+def nomi_vantaggi(pg: dict) -> list[str]:
+    """Aggiunge «+» ai vantaggi con almeno un'abilità sbloccata."""
+    return [dati.nome_asset(chiave) + (" +" if sbloccate else "")
+            for chiave, sbloccate in _avanzamenti_vantaggi(pg)]
+
+
+def testo_abilita_sbloccate(pg: dict) -> str:
+    gruppi = []
+    for chiave, sbloccate in _avanzamenti_vantaggi(pg):
+        if sbloccate:
+            abilita = "\n".join(f"• {dati.testo_abilita_asset(chiave, indice)}" for indice in sbloccate)
+            gruppi.append(f"{dati.nome_asset(chiave)}\n{abilita}")
+    return "Abilità sbloccate\n\n" + "\n\n".join(gruppi) if gruppi else ""
 
 
 def riepilogo(pg: dict) -> str:

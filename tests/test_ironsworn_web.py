@@ -285,6 +285,16 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and 'contro dadi sfida 1 e 2' in data['output'] and 'd6' not in data['output'], data
 		hero = web.IRONSWORN_DB.carica('Aela')
 		original_momentum = hero['slancio']
+		hero['slancio'] = 1
+		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa combat/enter_the_fray wits'
+		roll = manual(action)[1]['roll_required']
+		status, data = manual(action, roll, [6, 4, 3])
+		assert status == 200 and 'Slancio +2 → 3' in data['output'], data
+		assert data['adventure']['schede_ironsworn'][0]['slancio'] == 3
+		assert manual(action, roll, [6, 4, 3])[0] == 409
+		hero = web.IRONSWORN_DB.carica('Aela')
+		assert hero['slancio'] == 3
 		hero['slancio'] = 9
 		web.IRONSWORN_DB.salva(hero)
 		calls = len(prompts)

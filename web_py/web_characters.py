@@ -142,6 +142,7 @@ def ironsworn_character_view(pg, ironsworn_personaggio):
             )
         ),
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
+        "abilita_sbloccate": ironsworn_personaggio.testo_abilita_sbloccate(pg),
     }
 
 

@@ -1763,6 +1763,7 @@ function showIronswornSheet(character) {
     `<div><dt>${ironswornStatIcon(key)}${escapeHtml(nome)}</dt><dd>${escapeHtml(character.statistiche[key])}</dd></div>`
   ).join('');
   content.append(character.origine, stats, character.riepilogo.split('\n').slice(1).join('\n'));
+  if (character.abilita_sbloccate) content.append('\n\n', character.abilita_sbloccate);
   openDrawer(`Scheda — ${character.nome}`, content);
 }
 

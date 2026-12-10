@@ -97,9 +97,14 @@ class PersonaggioTests(unittest.TestCase):
         pgmod.guadagna_xp(pg, 7)
         pgmod.acquista_asset(pg, "companion/owl")
         self.assertEqual(pgmod.nomi_vantaggi(pg), ["Alchimista", "Arciere", "Segugio", "Gufo"])
+        self.assertEqual(pgmod.testo_abilita_sbloccate(pg), "")
         pgmod.abilita_abilita(pg, "companion/owl", 0)
         pgmod.abilita_abilita(pg, "path/alchemist", 1)
         self.assertEqual(pgmod.nomi_vantaggi(pg), ["Alchimista +", "Arciere", "Segugio", "Gufo +"])
+        self.assertEqual(pgmod.testo_abilita_sbloccate(pg), (
+            "Abilità sbloccate\n\nAlchimista\n• " + dati.testo_abilita_asset("path/alchemist", 1)
+            + "\n\nGufo\n• " + dati.testo_abilita_asset("companion/owl", 0)
+        ))
 
 
 class MosseTests(unittest.TestCase):
