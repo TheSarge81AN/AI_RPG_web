@@ -467,7 +467,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 }
             else:
                 output = _apri_scelta(stato, attore, risultato, testo, legame=legame, con_alleati=con_alleati,
-                                      destinatario=destinatario["nome"]) or output
+                                      destinatario=destinatario["nome"], legami=bool(pg.get("legami"))) or output
             return output
         if cmd == "oracolo":
             if not args:

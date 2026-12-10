@@ -102,6 +102,8 @@ def apri(risultato, comando, riepilogo, **contesto):
             return None
     elif (mossa, esito) in SCELTE_FISSE:
         fase = "scelta"
+    elif mossa == LEGAME[1] and esito == FALLIMENTO and contesto.get("legami"):
+        fase = "legame_perso"
     elif "paga il prezzo" in testo_esito.casefold():
         fase = "prezzo"
     else:
@@ -173,6 +175,11 @@ def opzioni(stato, pg, scelta):
     fase, mossa = scelta["fase"], scelta["mossa"]
     if fase == "prezzo":
         return PREZZI
+    if fase == "legame_perso":
+        return tuple(Opzione(f"legame-{indice}", f"Cancella il legame con «{nome}»")
+                     for indice, nome in enumerate(pg.get("legami", []))) + (
+            Opzione("non-registrato", "Il legame perso non era registrato"),
+        )
     if fase == "sopporta":
         risorsa = "health" if mossa == mosse.SOPPORTA_DANNO else "spirit"
         recuperabile = pg["indicatori"][risorsa] > 0 and not pg["impatti"].get(pgmod.INDICATORE_BLOCCATO_DA[risorsa])
@@ -204,12 +211,14 @@ def opzioni(stato, pg, scelta):
     if fase == "benefici":
         riposo = RISORSE_SOGGIORNO if mossa == SOGGIORNA else RISORSE_RIPOSO
         disponibili = []
+        da_rimuovere = {RIMUOVI_CONDIZIONE.get(chiave) for chiave in scelta["scelte"]}
         for voce in riposo:
             condizione = RIMUOVI_CONDIZIONE.get(voce.chiave)
             if condizione and not pg["impatti"].get(condizione):
                 continue
             if (not condizione and any(
                 delta > 0 and pg["impatti"].get(pgmod.INDICATORE_BLOCCATO_DA.get(risorsa))
+                and pgmod.INDICATORE_BLOCCATO_DA.get(risorsa) not in da_rimuovere
                 for risorsa, delta in voce.effetti
             )):
                 continue
@@ -273,7 +282,7 @@ def _prossima(scelta, fase, testo):
 
 def _recupera(stato, pg, scelte, repertorio, focus="", aggiunta=0):
     righe = []
-    for voce in repertorio:
+    for voce in sorted(repertorio, key=lambda voce: voce.chiave not in RIMUOVI_CONDIZIONE):
         if voce.chiave not in scelte or (voce.chiave == focus and aggiunta < 0):
             continue
         righe.append(voce.etichetta)
@@ -318,6 +327,13 @@ def risolvi(stato, pg, scelta, voce, testo, rng):
         righe.append(_prezzo(scelta, voce, testo, rng))
         if mossa == LOTTA and scelta.get("traccia"):
             tracce.trova_traccia(stato["tracce"], scelta["traccia"])["completata"] = True
+    elif fase == "legame_perso":
+        if chiave != "non-registrato":
+            indice = int(chiave.removeprefix("legame-"))
+            nome = pg["legami"].pop(indice)
+            pg["legacy"]["bonds"] = max(0, pg["legacy"].get("bonds", 0) - 1)
+            righe.append(f"Legame cancellato con «{nome}».")
+        return _prossima(scelta, "prezzo", "\n".join(righe))
     elif fase == "benefici":
         if chiave != "passa":
             scelta["scelte"].append(chiave)

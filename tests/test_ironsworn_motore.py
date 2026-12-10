@@ -248,6 +248,16 @@ class ScelteDopoTiroTests(unittest.TestCase):
         self.assertEqual(alleata["indicatori"]["health"], 4)
         self.assertIn("Recupero di Aela", risultato)
 
+    def test_soggiorno_puo_rimuovere_una_condizione_e_recuperare_la_risorsa(self):
+        self.pg["indicatori"]["health"] = 1
+        pgmod.imposta_impatto(self.pg, "wounded")
+        self.tira("/mossa Soggiorna", 6, 1, 4)
+        self.scegli("guarire")
+        self.scegli("riprendersi")
+        self.scegli("conferma")
+        self.assertFalse(self.pg["impatti"]["wounded"])
+        self.assertEqual(self.pg["indicatori"]["health"], 4)
+
     def test_finisci_la_lotta_attende_la_scelta_di_danno_e_il_suo_esito(self):
         scontro = tracce.nuova_traccia("combattimento", "Duello", "pericoloso")
         scontro["tacche"] = 20
