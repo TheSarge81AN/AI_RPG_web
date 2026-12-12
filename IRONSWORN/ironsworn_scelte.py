@@ -28,6 +28,7 @@ LOTTA = "combat/end_the_fight"
 ADEMPI = "quest/fulfill_your_vow"
 CERCHIO = "relationship/draw_the_circle"
 CONSEGUENZE = ("suffer/face_death", "suffer/face_desolation")
+BATTUTA_ARRESTO = "suffer/face_a_setback"
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,22 @@ SCELTE_FISSE = {
 
 def opzioni(stato, pg, scelta):
     fase, mossa = scelta["fase"], scelta["mossa"]
+    if fase == "battuta_arresto":
+        risorse = tuple(
+            Opzione(risorsa, f"Perdi 1 {pgmod.NOMI_INDICATORI[risorsa]}")
+            for risorsa in ("health", "spirit", "supply")
+            if pg["indicatori"][risorsa] > scelta["scelte"].count(risorsa)
+        )
+        tracce_attive = tuple(
+            Opzione(f"traccia-{t['id']}", f"Perdi progresso su «{t['nome']}»")
+            for t in stato["tracce"]
+            if t["tipo"] in ("voto", "viaggio", "combattimento") and not t["completata"] and t["tacche"] > 0
+            and (t["tipo"] != "voto" or t.get("proprietario") in ("", None, pg["nome"]))
+        )
+        return risorse + tracce_attive or (
+            Opzione("narrativa", "Conferma una battuta d’arresto narrativa",
+                    campo="Conseguenza se mancano risorse e tracce (facoltativa)"),
+        )
     if fase == "prezzo":
         return PREZZI
     if fase == "legame_perso":
@@ -323,7 +340,27 @@ def risolvi(stato, pg, scelta, voce, testo, rng):
     mossa, fase = scelta["mossa"], scelta["fase"]
     chiave = voce.chiave
     righe = [f"Scelta: {voce.etichetta}."]
-    if fase == "prezzo":
+    if fase == "battuta_arresto":
+        if chiave.startswith("traccia-"):
+            t = tracce.trova_traccia(stato["tracce"], chiave.removeprefix("traccia-"))
+            prima = t["tacche"]
+            tracce.segna_tacche(t, -tracce.RANGHI[t["rango"]][1] * scelta["punti"])
+            righe.append(f"Perse {prima - t['tacche']} tacche su «{t['nome']}». "
+                         + tracce.descrivi(t, mostra_id=False))
+        else:
+            if chiave == "narrativa":
+                righe.append(testo or "Il DM descrive la battuta d’arresto per i punti senza risorse o tracce disponibili.")
+            else:
+                scelta["scelte"].append(chiave)
+                restano = scelta["punti"] - len(scelta["scelte"])
+                if restano:
+                    return _prossima(scelta, fase, f"{voce.etichetta} in attesa di conferma. "
+                                     f"Restano {restano} punti da assegnare, oppure scegli una traccia.")
+            for risorsa in dict.fromkeys(scelta["scelte"]):
+                righe.append(mosse.applica_effetto(pg, risorsa, -scelta["scelte"].count(risorsa)))
+        stato["registro"].append({"attore": pg["nome"], "mossa": mossa, "nome": dati.nome_mossa(mossa),
+                                 "esito": None, "effetti": righe})
+    elif fase == "prezzo":
         righe.append(_prezzo(scelta, voce, testo, rng))
         if mossa == LOTTA and scelta.get("traccia"):
             tracce.trova_traccia(stato["tracce"], scelta["traccia"])["completata"] = True

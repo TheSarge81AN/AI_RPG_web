@@ -98,9 +98,15 @@ def _formatta(r: mosse.RisultatoMossa) -> str:
     e = r.esito
     righe = [f"{r.nome}: {' '.join(r.note)}"]
     if e:
-        dado = f"Dado azione d6 {e['dado_azione']} → " if e["dado_azione"] is not None else ""
+        dado = f"Dado azione d6 {e['dado_azione']}" if e["dado_azione"] is not None else ""
+        if e.get("dado_azione_annullato"):
+            dado += " (annullato dallo Slancio negativo)"
+        if dado:
+            dado += " → "
+        annullati = [str(d) for d in e["sfida"] if d < (e.get("slancio_usato") or 0)]
+        effetto_slancio = f" (annullati dallo Slancio: {', '.join(annullati)})" if annullati else ""
         righe.append(
-            f"{dado}punteggio {e['punteggio']} contro dadi sfida {e['sfida'][0]} e {e['sfida'][1]}: "
+            f"{dado}punteggio {e['punteggio']} contro dadi sfida {e['sfida'][0]} e {e['sfida'][1]}{effetto_slancio}: "
             f"{mosse.dadi.NOMI_ESITO[e['esito']]}{' (dadi doppi)' if e['coincidenza'] else ''}"
         )
     righe.extend(f"• {x}" for x in r.effetti)
@@ -166,6 +172,28 @@ def voto_in_attesa(traccia):
 
 
 def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Random] = None) -> str:
+    scelta_iniziale = scelta_mossa_in_attesa(stato, attore)
+    output = _esegui_con_slancio(stato, attore, testo, rng)
+    pg = stato["personaggi"].get(attore)
+    if not pg:
+        return output
+    costo = pg.pop("costo_battuta_arresto", 0)
+    if not costo or pg.get("morto"):
+        return output
+    pending = stato.setdefault("costo_pericolo_in_sospeso", {})
+    precedente = pending.get(attore)
+    riepilogo = f"{output}\nAffronta una Battuta d’Arresto. Compensa {costo} punti di Slancio."
+    pending[attore] = {
+        "id": uuid.uuid4().hex, "comando": scelta_iniziale["comando"] if scelta_iniziale else testo,
+        "riepilogo": riepilogo,
+        "mossa": scelte.BATTUTA_ARRESTO, "flusso": scelte.BATTUTA_ARRESTO, "fase": "battuta_arresto",
+        "punti": costo, "scelte": [], "ritorna": precedente,
+        "gruppo": precedente.get("gruppo") if precedente else None,
+    }
+    return riepilogo
+
+
+def _esegui_con_slancio(stato, attore, testo, rng):
     """Tiene in sospeso un tiro migliorabile fino alla scelta dello Slancio."""
     parti = shlex.split(testo.strip())
     cmd = canonico_comando(parti[0][1:]) if parti and parti[0].startswith("/") else ""
@@ -237,7 +265,7 @@ def _risolvi_costo_pericolo(stato, attore, pg, args, rng):
             return scelta_secondaria["riepilogo"]
         effetto = _formatta(risultato)
     elif scelta == "slancio":
-        effetto = f"Slancio -1 → {pgmod.cambia_slancio(pg, -1)}"
+        effetto = mosse.applica_effetto(pg, mosse.SLANCIO, -1)
     else:
         effetto = f"Provviste -1 → {pgmod.cambia_indicatore(pg, 'supply', -1)}"
     stato["costo_pericolo_in_sospeso"].pop(attore)

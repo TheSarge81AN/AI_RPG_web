@@ -48,14 +48,23 @@ class FakeRng(random.Random):
 
 class DadiTests(unittest.TestCase):
     def test_slancio_negativo_annulla_dado(self):
-        esito = dadi.tiro_azione(2, slancio=-3, rng=FakeRng(3, 5, 5))
-        self.assertEqual(esito.punteggio, 2)
+        esito = dadi.tiro_azione(2, bonus=1, slancio=-3, rng=FakeRng(3, 2, 5))
+        self.assertEqual(esito.punteggio, 3)
+        self.assertEqual(esito.esito, dadi.COLPO_DEBOLE)
+        self.assertTrue(esito.dado_azione_annullato)
 
     def test_bruciare_slancio(self):
         esito = dadi.tiro_azione(1, slancio=9, rng=FakeRng(1, 5, 6))
         self.assertEqual(esito.esito, dadi.FALLIMENTO)
         self.assertEqual(esito.esito_se_bruci, dadi.COLPO_FORTE)
         self.assertEqual(esito.brucia(9).esito, dadi.COLPO_FORTE)
+
+    def test_bruciare_annulla_solo_il_dado_inferiore(self):
+        esito = dadi.tiro_azione(3, slancio=8, rng=FakeRng(1, 5, 8))
+        bruciato = esito.brucia(8)
+        self.assertEqual(bruciato.esito, dadi.COLPO_DEBOLE)
+        self.assertEqual(bruciato.punteggio, 4)
+        self.assertEqual(bruciato.slancio_usato, 8)
 
     def test_slancio_in_parita_non_batte_i_dadi_sfida(self):
         pg = eroe()
@@ -70,6 +79,16 @@ class DadiTests(unittest.TestCase):
 
 
 class PersonaggioTests(unittest.TestCase):
+    def test_tre_valori_di_ripristino_dello_slancio(self):
+        pg = eroe()
+        for impatto, reset in ((None, 2), ("wounded", 1), ("shaken", 0), ("unprepared", 0)):
+            with self.subTest(impatto=impatto):
+                if impatto:
+                    pgmod.imposta_impatto(pg, impatto)
+                pgmod.imposta_slancio(pg, 7)
+                self.assertEqual(pgmod.brucia_slancio(pg), 7)
+                self.assertEqual(pg["slancio"], reset)
+
     def test_creazione_e_validazione(self):
         pg = eroe()
         self.assertEqual(pg["slancio"], 2)
@@ -108,6 +127,39 @@ class PersonaggioTests(unittest.TestCase):
 
 
 class MosseTests(unittest.TestCase):
+    def test_battuta_arresto_compensa_solo_il_residuo_e_riprende_la_mossa(self):
+        pg = eroe()
+        pg["slancio"] = -5
+        pg["indicatori"]["spirit"] = 0
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        output = sessione.esegui_comando(stato, pg["nome"], "/stress 2", FakeRng(3, 1, 2))
+        scelta = sessione.scelta_mossa_in_attesa(stato, pg["nome"])
+        self.assertIn("Battuta d’Arresto", output)
+        self.assertEqual(scelta["punti"], 1)
+        self.assertEqual((pg["slancio"], pg["indicatori"]["health"]), (-6, 5))
+        sessione.esegui_comando(stato, pg["nome"], f"/sceltamossa health {scelta['id']}")
+        self.assertEqual((pg["slancio"], pg["indicatori"]["health"]), (-6, 4))
+        self.assertEqual(sessione.scelta_mossa_in_attesa(stato, pg["nome"])["fase"], "sopporta")
+        with self.assertRaises(ValueError):
+            sessione.esegui_comando(stato, pg["nome"], f"/sceltamossa health {scelta['id']}")
+
+    def test_battuta_arresto_rimuove_progresso_in_base_al_grado(self):
+        pg = eroe()
+        pg["slancio"] = -6
+        pg["indicatori"] = {"health": 0, "spirit": 0, "supply": 0}
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        t = tracce.nuova_traccia("viaggio", "Skerry", "extreme")
+        tracce.segna_progresso(t, 3)
+        stato["tracce"].append(t)
+        sessione.esegui_comando(stato, pg["nome"], "/stress 2", FakeRng(3, 1, 2))
+        scelta = sessione.scelta_mossa_in_attesa(stato, pg["nome"])
+        output = sessione.esegui_comando(stato, pg["nome"], f"/sceltamossa traccia-{t['id']} {scelta['id']}")
+        self.assertIn("Perse 4 tacche", output)
+        self.assertEqual(t["tacche"], 2)
+        self.assertEqual(pg["slancio"], -6)
+
     def test_seconda_abilita_del_felino_nelle_mosse_di_combattimento(self):
         pg = pgmod.crea_personaggio("Aela", STAT, [*ASSET[:2], "companion/cave_lion"])
         stato = sessione.nuovo_stato()

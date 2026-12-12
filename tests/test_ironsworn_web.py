@@ -335,6 +335,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		momentum = '/slancio brucia ' + data['momentum_choice']
 		status, data = manual(momentum)
 		assert status == 200 and 'd6 1' in data['output'] and 'Successo forte' in data['output'], data
+		assert 'punteggio 2 contro dadi sfida 5 e 8 (annullati dallo Slancio: 5, 8)' in data['output'], data
 		assert len(prompts) == calls + 1 and 'Successo forte' in prompts[-1][0]
 		assert web.IRONSWORN_DB.carica('Aela')['slancio'] == 3
 		assert manual(momentum)[0] == 400
@@ -350,7 +351,27 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(f"/sceltamossa ovvio {data['danger_choice']['id']}")[0] == 200
 		assert len(prompts) == calls + 1 and web.IRONSWORN_DB.carica('Aela')['slancio'] == 9
 		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['slancio'] = -6
+		before_supply = hero['indicatori']['supply']
+		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa face_danger iron'
+		_, data = manual(action)
+		_, data = manual(action, data['roll_required'], [6, 1, 8])
+		assert 'annullato dallo Slancio negativo' in data['output'], data
+		calls = len(prompts)
+		status, data = manual(f"/costopericolo slancio {data['danger_choice']['id']}")
+		setback = data['danger_choice']
+		assert status == 200 and 'Battuta d’Arresto' in setback['title']
+		assert manual('/sceltamossa')[1]['danger_choice'] == setback
+		assert len(prompts) == calls
+		command = f"/sceltamossa supply {setback['id']}"
+		assert manual(command)[1]['choice_resolved']
+		assert manual(command)[0] == 400
+		assert len(prompts) == calls + 1
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['supply'] == before_supply - 1
+		hero = web.IRONSWORN_DB.carica('Aela')
 		hero['slancio'] = original_momentum
+		hero['indicatori']['supply'] = before_supply
 		web.IRONSWORN_DB.salva(hero)
 
 		for cost, indicator in (('slancio', None), ('scorte', 'supply'), ('salute', 'health'), ('spirito', 'spirit')):

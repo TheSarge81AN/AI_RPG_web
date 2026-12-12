@@ -21,6 +21,12 @@ def valuta(punteggio: int, sfida: tuple[int, int]) -> str:
     return (FALLIMENTO, COLPO_DEBOLE, COLPO_FORTE)[battuti]
 
 
+def valuta_slancio(punteggio: int, sfida: tuple[int, int], slancio: int) -> str:
+    """Un dado annullato dallo Slancio conta come battuto."""
+    battuti = sum(d < slancio or d < punteggio for d in sfida)
+    return (FALLIMENTO, COLPO_DEBOLE, COLPO_FORTE)[battuti]
+
+
 @dataclass
 class EsitoAzione:
     """Risultato di un tiro azione o di un tiro progresso."""
@@ -34,6 +40,7 @@ class EsitoAzione:
     slancio_bruciato: bool = False
     esito_se_bruci: Optional[str] = None
     slancio_usato: Optional[int] = None
+    dado_azione_annullato: bool = False
 
     @property
     def descrizione(self) -> str:
@@ -45,12 +52,12 @@ class EsitoAzione:
         return self.esito_se_bruci is not None
 
     def brucia(self, slancio: int) -> "EsitoAzione":
-        """Sostituisce il punteggio con lo slancio, se questo migliora l'esito."""
-        nuovo = valuta(slancio, self.sfida)
-        if nuovo == self.esito or slancio <= self.punteggio:
+        """Annulla i dadi sfida inferiori allo Slancio quando migliora l'esito."""
+        nuovo = valuta_slancio(self.punteggio, self.sfida, slancio)
+        if nuovo == self.esito:
             return self
         return EsitoAzione(
-            self.dado_azione, self.modificatore, slancio, self.sfida, nuovo,
+            self.dado_azione, self.modificatore, self.punteggio, self.sfida, nuovo,
             self.coincidenza, True, None, slancio,
         )
 
@@ -59,6 +66,7 @@ class EsitoAzione:
             "dado_azione": self.dado_azione, "modificatore": self.modificatore,
             "punteggio": self.punteggio, "sfida": list(self.sfida), "esito": self.esito,
             "coincidenza": self.coincidenza, "slancio_bruciato": self.slancio_bruciato,
+            "dado_azione_annullato": self.dado_azione_annullato, "slancio_usato": self.slancio_usato,
         }
 
 
@@ -143,14 +151,15 @@ def tiro_azione(
     """d6 + statistica + bonus (max 10) contro 2d10."""
     generatore = rng or random
     dado, sfida_1, sfida_2 = _tira(generatore, 6, 10, 10)
-    effettivo = 0 if slancio < 0 and dado == abs(slancio) else dado
+    annullato = slancio < 0 and dado == abs(slancio)
+    effettivo = 0 if annullato else dado
     punteggio = min(10, effettivo + statistica + bonus)
     sfida = (sfida_1, sfida_2)
     esito = valuta(punteggio, sfida)
-    migliore = valuta(slancio, sfida) if slancio > punteggio else None
+    migliore = valuta_slancio(punteggio, sfida, slancio)
     esito_se_bruci = migliore if migliore and migliore != esito else None
     risultato = EsitoAzione(dado, statistica + bonus, punteggio, sfida, esito, sfida[0] == sfida[1],
-                            esito_se_bruci=esito_se_bruci)
+                            esito_se_bruci=esito_se_bruci, dado_azione_annullato=annullato)
     return rng.risolvi(risultato, slancio) if isinstance(rng, DadiConSlancio) else risultato
 
 
@@ -162,7 +171,7 @@ def tiro_azione_da_valori(
     """Ricalcola l'esito di un tiro azione già effettuato, senza tirare un nuovo dado."""
     sfida = (*sfida,)
     esito = valuta(punteggio, sfida)
-    migliore = valuta(slancio, sfida) if slancio > punteggio else None
+    migliore = valuta_slancio(punteggio, sfida, slancio)
     esito_se_bruci = migliore if migliore and migliore != esito else None
     return EsitoAzione(
         None,

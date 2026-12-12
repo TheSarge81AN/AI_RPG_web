@@ -76,7 +76,12 @@ def _scegli_opzione(pg: dict, mossa: dict, scelta: Optional[str]) -> tuple[int, 
 
 def applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
     if bersaglio == SLANCIO:
+        prima = pg["slancio"]
         valore = pgmod.cambia_slancio(pg, delta)
+        residuo = dadi.SLANCIO_MIN - (prima + delta)
+        if residuo > 0:
+            pg["costo_battuta_arresto"] = pg.get("costo_battuta_arresto", 0) + residuo
+            return f"Slancio {valore - prima:+d} → {valore}. Affronta una Battuta d’Arresto (−{residuo} Slancio eccedente)."
         return f"Slancio {delta:+d} → {valore}"
     valore = pgmod.cambia_indicatore(pg, bersaglio, delta)
     return f"{pgmod.NOMI_INDICATORI[bersaglio]} {delta:+d} → {valore}"
@@ -116,8 +121,8 @@ def risolvi_azione(
         esito.punteggio, esito.sfida, pg["slancio"],
     ).bruciabile:
         risultato.effetti.append(
-            f"Slancio {pg['slancio']} non migliora questo tiro. Il valore deve superare il punteggio "
-            "e battere almeno un dado sfida in più. La parità non batte il dado."
+            f"Slancio {pg['slancio']} non migliora questo tiro. Bruciandolo puoi annullare "
+            "i dadi sfida con un valore inferiore allo Slancio. I dadi in parità restano validi."
         )
     risultato.bruciabile = esito.bruciabile
     risultato.esito = esito.per_registrazione()
