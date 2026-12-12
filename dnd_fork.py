@@ -2130,9 +2130,16 @@ def inizio_finestra_gemini(storia_normalizzata):
     return inizio
 
 
-def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi", *,
-                 max_output_tokens=8192, temperature=0.85):
-    global MODELLO
+def prepara_storia_gemini(storia, righe_coperte=None):
+    if righe_coperte is not None:
+        # La cronaca web è contata prima di unire i messaggi consecutivi dello stesso ruolo.
+        if righe_coperte:
+            ripresa = {"role": "user", "parts": [{"text": (
+                "Il riassunto nel prompt di sistema copre gli eventi precedenti. "
+                "Segui ora la cronaca successiva al riassunto e riprendi dalla scena più recente."
+            )}]}
+            return normalizza_storia_gemini([ripresa, *storia[righe_coperte:]])
+        return normalizza_storia_gemini(storia)
     contents_invio = normalizza_storia_gemini(storia)
 
     # Finestra contestuale intelligente per mantenere le chiamate ultra-rapide (1-3s) ed evitare timeout su storie lunghe:
@@ -2145,6 +2152,13 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
             "parts": [{"text": "[Dungeon Master: Ricevuto lo scenario iniziale. Il gruppo ha proseguito l'esplorazione fino a questo punto. Situazione, eroi ed equipaggiamento sono sincronizzati nel prompt di sistema.]"}]
         }
         contents_invio = normalizza_storia_gemini([primo, ponte_dm] + recenti)
+    return contents_invio
+
+
+def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi", *,
+                 max_output_tokens=8192, temperature=0.85, righe_coperte=None):
+    global MODELLO
+    contents_invio = prepara_storia_gemini(storia, righe_coperte)
 
     pdf_part = None
     if pdf_path and os.path.exists(pdf_path) and contents_invio:

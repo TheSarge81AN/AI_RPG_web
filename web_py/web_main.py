@@ -323,6 +323,7 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
         adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party)
         + inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else ""),
         pdf_path=scanned_module_path(adventure), desc_attesa=desc,
+        righe_coperte=web_actions.righe_coperte_riassunto(adventure),
     )
     objects = {}
     if suggest:

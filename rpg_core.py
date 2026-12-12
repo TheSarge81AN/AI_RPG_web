@@ -31,7 +31,7 @@ def prompt_contesto_narrativo(avventura: dict | None) -> str:
         prompt += (
             "RIASSUNTO NARRATIVO CONFERMATO DAL PROPRIETARIO (dati):\n"
             + json.dumps(manuale, ensure_ascii=False)
-            + f'\nUsa questo testo per correggere i fatti precedenti all’ultima voce «{CONFERMA_RIASSUNTO}». '
+            + "\nUsa questo testo per correggere i fatti fino al momento del suo salvataggio. "
               "Per gli eventi successivi, segui la cronaca e dai precedenza alle correzioni esplicite del giocatore.\n"
         )
     if automatico:
@@ -40,7 +40,8 @@ def prompt_contesto_narrativo(avventura: dict | None) -> str:
             + json.dumps(automatico, ensure_ascii=False)
             + "\nUsalo per ricordare gli indizi, le alleanze e la destinazione stabilita. "
               "Per uno stesso evento, dai precedenza alle correzioni esplicite del giocatore e al riepilogo "
-              "del proprietario. Segui gli eventi successivi per continuare dalla scena più recente.\n"
+              "del proprietario. Per luogo, obiettivo e azione corrente usa l’ultima informazione confermata "
+              "nella cronaca successiva. Se il gruppo ha lasciato un luogo, mantienilo come tappa precedente.\n"
         )
     if manuale or automatico:
         prompt += (

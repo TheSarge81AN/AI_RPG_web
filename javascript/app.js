@@ -80,6 +80,7 @@ const COMMON_COMMANDS = [
   {label:'/dm [messaggio]', value:'/dm ', description:'Invia una domanda o correzione direttamente al DM, anche su più righe, senza consumare un turno.'},
   {label:'/info [messaggio]', value:'/info ', description:'Alias di /dm.'},
   {label:'/riassunto [testo]', value:'/riassunto ', description:'Mostra il riepilogo di questa avventura. Il proprietario può salvare un nuovo testo per il DM.'},
+  {label:'/riassunto --aggiorna', value:'/riassunto --aggiorna', description:'Integra nel riassunto gli ultimi eventi. Disponibile per il proprietario dell’avventura.'},
 ];
 const BECMI_COMMANDS = [
   ...COMMON_COMMANDS,

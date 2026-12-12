@@ -18,6 +18,7 @@ STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
 prompts = []
 recap_requests = []
+continuity_checks = []
 automatic_recap = "La memoria della cronaca conserva le piste già scoperte."
 
 def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **options):
@@ -27,6 +28,8 @@ def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **opt
 		return automatic_recap
 	prompts.append((storia[-1]["parts"][0]["text"], system_prompt))
 	action = storia[-1]["parts"][0]["text"]
+	if "Verifica continuità alla rocca" in action:
+		continuity_checks.append(web.game.prepara_storia_gemini(storia, options["righe_coperte"]))
 	if action == "[Aela] Ho già giurato di recuperare la mappa.":
 		assert "giurato esplicitamente" in system_prompt
 		return "Registriamo il voto?\n[AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]"
@@ -549,6 +552,24 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert recap_requests[-1]['riassunto_automatico_precedente'] == automatic_recap
 		assert send(adv, '/riassunto')[1]['output'].endswith(automatic_recap)
 		assert send(manual_id, '/riassunto')[1]['output'] == other
+
+		assert send(adv, 'Lascio Voldir e raggiungo la rocca dei Sussurri di Pietra.')[0] == 200
+		fill_chronicle(350)
+		assert send(adv, '/dm Verifica continuità alla rocca')[0] == 200
+		assert len(recap_requests) == 2, 'aggiornamento periodico anticipato'
+		continuation = '\n'.join(item['parts'][0]['text'] for item in continuity_checks[-1])
+		assert 'Lascio Voldir e raggiungo la rocca dei Sussurri di Pietra.' in continuation
+		assert 'Voce della cronaca 299' not in continuation
+		assert 'Verifica continuità alla rocca' in continuation
+		assert send(adv, '/riassunto --aggiorna', b)[0] == 403
+		before_refresh = web.safe_adventures()[adv]['storia']
+		assert send(adv, '/riassunto --aggiorna')[1]['output'] == automatic_recap
+		updated = web.safe_adventures()[adv]
+		assert updated['storia'] == before_refresh
+		assert updated['stato_dungeon']['riassunto_narrativo_automatico']['righe_cronaca_coperte'] == len(before_refresh)
+		assert recap_requests[-1]['riassunto_del_proprietario'] == corrected
+		assert any('Lascio Voldir' in m['testo'] for m in recap_requests[-1]['cronaca'])
+		assert send(adv, '/riassunto --aggiorna')[1]['output'] == 'Il riassunto copre già tutta la cronaca.'
 
 		def advance(operation, cookie=a, **fields):
 			return request('/api/ironsworn/character/advance', cookie, {
