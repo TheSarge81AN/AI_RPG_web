@@ -134,10 +134,108 @@ const IRONSWORN_COMMANDS = [
   {label:'/morte', value:'/morte', description:'Dichiara la morte del personaggio selezionato.'},
 ];
 
-function closeSidebar() {
-  document.body.classList.remove('sidebar-open');
-  document.getElementById('sidebarToggle').setAttribute('aria-expanded', 'false');
+function setSidebarOpen(open) {
+  document.body.classList.toggle('sidebar-open', open);
+  document.getElementById('sidebarToggle').setAttribute('aria-expanded', String(open));
 }
+
+function closeSidebar() { setSidebarOpen(false); }
+
+const firstGame = document.getElementById('firstGameTutorial');
+const firstGameNext = document.getElementById('firstGameNext');
+const firstGameSkip = document.getElementById('firstGameSkip');
+const mobileSidebar = window.matchMedia('(max-width: 700px)');
+let firstGameStep = 'guide';
+let firstGameDismissed = false;
+let firstGameTarget = null;
+const firstGameSteps = {
+  guide: ['rulesBtn', 'Il pulsante ? in alto accanto a Esci apre la guida alle regole.'],
+  menu: ['sidebarToggle', 'Tocca ☰ in alto a sinistra per aprire il menu.'],
+  engine: ['engineSwitch', 'Nel menu scegli BECMI o Ironsworn. La scelta determina quali personaggi e avventure puoi usare.'],
+  character: ['newCharBtn', 'Apri Nuovo personaggio, compila la scheda e premi Crea.'],
+  adventure: ['adventuresPanel', 'Crea una Nuova avventura o seleziona una sessione attiva in Avventure e premi Unisciti.'],
+};
+
+function renderFirstGame() {
+  firstGameTarget?.classList.remove('first-game-target');
+  firstGameTarget = null;
+  firstGame.hidden = !state || firstGameDismissed || state.user.first_adventure_started ||
+    state.user.first_game_tutorial_hidden;
+  if (firstGame.hidden) return;
+  if (!mobileSidebar.matches && firstGameStep === 'menu') firstGameStep = 'engine';
+  const [id, instruction] = firstGameSteps[firstGameStep];
+  const hasCharacter = charactersForEngine(engineMode).length > 0;
+  let text = instruction;
+  if (firstGameStep === 'character' && hasCharacter) {
+    text = 'Hai già un personaggio per questo modulo. Puoi usarlo o crearne un altro dal menu.';
+  }
+  if (firstGameStep === 'adventure') {
+    text += mobileSidebar.matches
+      ? ' In partita, chiudi il menu laterale e tocca «Com.» accanto alla casella del messaggio per vedere i comandi.'
+      : ' In partita, premi «Comandi» accanto alla casella del messaggio per vedere le opzioni disponibili.';
+  }
+  const labels = {
+    guide: 'Continua',
+    menu: 'Apri il menu',
+    engine: `Continua con ${engineMode === 'ironsworn' ? 'Ironsworn' : 'BECMI'}`,
+    character: hasCharacter ? 'Continua' : 'Nuovo personaggio',
+    adventure: 'Nuova avventura',
+  };
+  const instructionNode = document.getElementById('firstGameInstruction');
+  if (instructionNode.textContent !== text) instructionNode.textContent = text;
+  firstGameNext.textContent = labels[firstGameStep];
+  firstGameTarget = document.getElementById(id);
+  firstGameTarget.classList.add('first-game-target');
+}
+
+function showFirstGameStep(step) {
+  firstGameStep = step;
+  renderFirstGame();
+  if (!firstGameTarget?.closest('#sidebar')) return;
+  if (mobileSidebar.matches) setSidebarOpen(true);
+  firstGameTarget.scrollIntoView({block:'nearest'});
+}
+
+function dismissFirstGame() {
+  firstGameDismissed = true;
+  if (firstGame.contains(document.activeElement)) document.getElementById('rulesBtn').focus();
+  renderFirstGame();
+}
+
+firstGameNext.onclick = () => {
+  if (firstGame.hidden) return;
+  if (firstGameStep === 'guide') {
+    showFirstGameStep(mobileSidebar.matches && !document.body.classList.contains('sidebar-open') ? 'menu' : 'engine');
+  } else if (firstGameStep === 'menu') {
+    showFirstGameStep('engine');
+  } else if (firstGameStep === 'engine') {
+    showFirstGameStep('character');
+  } else if (firstGameStep === 'character' && charactersForEngine(engineMode).length) {
+    showFirstGameStep('adventure');
+  } else {
+    document.getElementById(firstGameStep === 'character' ? 'newCharBtn' : 'newBtn').click();
+  }
+};
+document.getElementById('firstGameLater').onclick = dismissFirstGame;
+firstGameSkip.onchange = async () => {
+  if (!firstGameSkip.checked) return;
+  const error = document.getElementById('firstGameError');
+  const userId = state.user.id;
+  firstGameSkip.disabled = true;
+  error.hidden = true;
+  try {
+    await api('/api/tutorial/skip', {});
+    if (state?.user.id === userId) dismissFirstGame();
+  } catch (e) {
+    if (state?.user.id !== userId) return;
+    firstGameSkip.checked = false;
+    error.textContent = e.message;
+    error.hidden = false;
+  } finally {
+    firstGameSkip.disabled = false;
+  }
+};
+mobileSidebar.addEventListener('change', () => showFirstGameStep(firstGameStep));
 
 let activeInventoryName = null;
 let activeDrawerCommand = null;
@@ -213,8 +311,9 @@ function closeInventory() {
 }
 
 document.getElementById('sidebarToggle').onclick = () => {
-  const open = document.body.classList.toggle('sidebar-open');
-  document.getElementById('sidebarToggle').setAttribute('aria-expanded', String(open));
+  const open = !document.body.classList.contains('sidebar-open');
+  setSidebarOpen(open);
+  if (open && !firstGame.hidden && firstGameStep === 'menu') showFirstGameStep('engine');
 };
 document.getElementById('sidebarBackdrop').onclick = closeSidebar;
 document.getElementById('inventoryBackdrop').onclick = closeInventory;
@@ -233,11 +332,13 @@ document.addEventListener('keydown', event => {
 document.getElementById('commandsBtn').onclick = openCommandsDrawer;
 
 async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
+  const generation = sessionGeneration;
   if (trackDatabaseActivity) setDatabaseActivity(true);
   try {
     const res = await fetch(url, data
       ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}
       : {signal});
+    handleUnauthorized(res, generation);
     let json;
     try { json = await res.json(); }
     catch (error) {
@@ -264,9 +365,31 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
 }
 
 let authenticated = false;
+let sessionGeneration = 0;
 let presenceInFlight = false;
 let sessionChecked = false;
 let sessionCheckInFlight = false;
+const pendingLogoutKey = 'dnd_web_pending_logout';
+let pendingLogout = false;
+let logoutRequest = null;
+try { pendingLogout = localStorage.getItem(pendingLogoutKey) === '1'; }
+catch {}
+
+function handleUnauthorized(response, generation) {
+  if (response.status === 401 && authenticated && generation === sessionGeneration) {
+    showLogin('La sessione è scaduta. Accedi di nuovo.');
+  }
+}
+
+function completeLogout() {
+  if (!pendingLogout) return Promise.resolve();
+  logoutRequest ??= api('/api/logout', {}).then(() => {
+    pendingLogout = false;
+    try { localStorage.removeItem(pendingLogoutKey); }
+    catch {}
+  }).finally(() => { logoutRequest = null; });
+  return logoutRequest;
+}
 
 async function updatePresence() {
   if (!authenticated || presenceInFlight) return;
@@ -306,7 +429,9 @@ function showSponsorshipQr(image, qr) {
 
 function showLogin(message = '') {
   authenticated = false;
+  sessionGeneration += 1;
   stateRefresh?.abort();
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close('cancel'));
   closeInventory();
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
@@ -315,6 +440,7 @@ function showLogin(message = '') {
   document.getElementById('loginView').hidden = false;
   document.getElementById('sessionLoading').hidden = true;
   document.getElementById('loginForm').hidden = false;
+  document.getElementById('loginPassword').value = '';
   void loadLoginSponsorship();
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
@@ -324,6 +450,12 @@ function showLogin(message = '') {
   document.getElementById('action').value = '';
   autoSelectAdventure = true;
   state = null;
+  firstGameStep = 'guide';
+  firstGameDismissed = false;
+  firstGameSkip.checked = false;
+  document.getElementById('firstGameError').hidden = true;
+  closeSidebar();
+  renderFirstGame();
   stateNeedsRefresh = false;
   document.getElementById('newCharBtn').disabled = true;
   document.getElementById('newBtn').disabled = true;
@@ -336,6 +468,7 @@ function showLogin(message = '') {
 
 async function showGame(user) {
   authenticated = true;
+  sessionGeneration += 1;
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
@@ -355,6 +488,7 @@ document.getElementById('loginForm').onsubmit = async event => {
   event.preventDefault();
   const message = document.getElementById('loginMessage');
   try {
+    await completeLogout();
     const result = await api('/api/login', {
       username:document.getElementById('loginUsername').value,
       password:document.getElementById('loginPassword').value
@@ -365,11 +499,13 @@ document.getElementById('loginForm').onsubmit = async event => {
 };
 
 document.getElementById('logoutBtn').onclick = async () => {
+  pendingLogout = true;
+  try { localStorage.setItem(pendingLogoutKey, '1'); }
+  catch {}
+  showLogin();
   try {
-    await api('/api/logout', {});
-    activeId = null;
-    showLogin();
-  } catch(e) { document.getElementById('status').textContent = e.message; }
+    await completeLogout();
+  } catch(e) { document.getElementById('loginMessage').textContent = e.message; }
 };
 
 document.getElementById('adminBtn').onclick = openAdmin;
@@ -383,6 +519,7 @@ document.getElementById('rulesBack').onclick = async () => {
   document.getElementById('gameView').hidden = false;
   document.getElementById('rulesBtn').focus();
   await refresh();
+  if (!firstGame.hidden && firstGameStep === 'guide') firstGameNext.click();
 };
 document.getElementById('cemeteryBtn').onclick = () => {
   closeSidebar();
@@ -1026,6 +1163,7 @@ async function refresh(force = false, conditional = false) {
     }
     document.getElementById('newCharBtn').disabled = false;
     document.getElementById('newBtn').disabled = false;
+    renderFirstGame();
   } catch (e) {
     if (controller.signal.aborted) return;
     stateNeedsRefresh = true;
@@ -1208,6 +1346,7 @@ document.querySelectorAll('input[name="engineMode"]').forEach(radio => {
     document.getElementById('output').textContent = '';
     applyEngineMode();
     if (state) renderState();
+    if (!firstGame.hidden && firstGameStep === 'engine') showFirstGameStep('character');
   };
 });
 applyEngineMode();
@@ -1244,6 +1383,7 @@ document.getElementById('joinSubmit').onclick = async event => {
       adventure_id:joiningAdventureId,
       character:document.getElementById('joinCharacter').value
     });
+    dismissFirstGame();
     document.getElementById('joinDialog').close();
     selectAdventure(joiningAdventureId);
     await refresh();
@@ -2118,6 +2258,7 @@ document.getElementById('characterForm').onsubmit = async (event) => {
       await api('/api/character', payload);
     }
     characterDialog.close();
+    if (!firstGame.hidden && firstGameStep === 'character') showFirstGameStep('adventure');
     document.getElementById('charName').value = '';
   } catch (error) {
     showCharacterError(error.message);
@@ -2163,6 +2304,7 @@ createAdventureButton.onclick = async (event) => {
       regole_aggiuntive:[...document.querySelectorAll('#additionalRulesOptions input:checked')].map(input => input.value)
     });
     activeId = result.adventure.id;
+    dismissFirstGame();
     autoSelectAdventure = true;
     engineMode = document.getElementById('advEngine').value;
     saveEngineMode();
@@ -2186,11 +2328,13 @@ function isExportCommand(action) {
 }
 
 async function downloadExport(command) {
+  const generation = sessionGeneration;
   const response = await fetch('/api/export', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({adventure_id:activeId, command})
   });
+  handleUnauthorized(response, generation);
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
     throw new Error(result.error || `Errore HTTP ${response.status}`);
@@ -2498,6 +2642,11 @@ async function sendAction(suggestion) {
 
 async function initialize() {
   if (sessionChecked || sessionCheckInFlight) return;
+  if (pendingLogout) {
+    sessionChecked = true;
+    showLogin();
+    return;
+  }
   sessionCheckInFlight = true;
   try {
     const session = await api('/api/session');
@@ -2517,11 +2666,9 @@ async function initialize() {
 }
 
 function reportPollingError(error) {
-  if (error.status === 401) showLogin('La sessione è scaduta. Accedi di nuovo.');
-  else {
-    console.error('Aggiornamento della sessione non riuscito:', error);
-    document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${error.message}`;
-  }
+  if (error.status === 401) return;
+  console.error('Aggiornamento della sessione non riuscito:', error);
+  document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${error.message}`;
 }
 
 function activeOnlineAdventure() {
@@ -2552,6 +2699,10 @@ async function heartbeat() {
 initialize();
 window.setInterval(pollMultiplayer, 5000);
 window.setInterval(heartbeat, 40000);
+window.addEventListener('online', heartbeat);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) void heartbeat();
+});
 document.addEventListener('visibilitychange', async () => {
   if (!document.hidden && authenticated) {
     try { await updatePresence(); await refresh(false, true); }

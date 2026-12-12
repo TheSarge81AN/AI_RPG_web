@@ -12,6 +12,7 @@ import db_backend
 
 
 SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
+SESSION_IDLE_SECONDS = 15 * 60
 PRESENCE_TTL_SECONDS = 90
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 ADMIN_USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.&-]{1,64}$")
@@ -69,6 +70,14 @@ class WebAuthStore:
 			""")
 			if "last_seen_at" not in conn.table_columns("web_sessions"):
 				conn.execute("ALTER TABLE web_sessions ADD COLUMN last_seen_at INTEGER NOT NULL DEFAULT 0")
+			if "first_adventure_started" not in conn.table_columns("web_users"):
+				conn.execute("ALTER TABLE web_users ADD COLUMN first_adventure_started INTEGER NOT NULL DEFAULT 0")
+				conn.execute(
+					"UPDATE web_users SET first_adventure_started = 1 "
+					"WHERE id IN (SELECT user_id FROM web_adventure_members)"
+				)
+			if "first_game_tutorial_hidden" not in conn.table_columns("web_users"):
+				conn.execute("ALTER TABLE web_users ADD COLUMN first_game_tutorial_hidden INTEGER NOT NULL DEFAULT 0")
 			conn.execute("CREATE INDEX IF NOT EXISTS idx_web_sessions_presence ON web_sessions (user_id, last_seen_at)")
 			if self.remote:
 				conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_web_users_username_ci ON web_users (LOWER(username))")
@@ -340,14 +349,18 @@ class WebAuthStore:
 		now = int(time.time())
 		with self._connect() as conn:
 			row = conn.execute("""
-				SELECT u.id, u.username, u.password_hash, s.expires_at
+				SELECT u.id, u.username, u.password_hash, u.first_adventure_started, u.first_game_tutorial_hidden,
+				       s.expires_at, s.last_seen_at
 				FROM web_sessions s JOIN web_users u ON u.id = s.user_id
 				WHERE s.token_hash = ?
 			""", (token_hash,)).fetchone()
 			if not row:
 				return None
-			if row["expires_at"] <= now:
-				conn.execute("DELETE FROM web_sessions WHERE token_hash = ?", (token_hash,))
+			if row["expires_at"] <= now or row["last_seen_at"] <= now - SESSION_IDLE_SECONDS:
+				conn.execute(
+					"DELETE FROM web_sessions WHERE token_hash = ? AND (expires_at <= ? OR last_seen_at <= ?)",
+					(token_hash, now, now - SESSION_IDLE_SECONDS)
+				)
 				return None
 			if not self.remote and not self._is_admin_name(row["username"]):
 				with self.file_lock:
@@ -362,7 +375,15 @@ class WebAuthStore:
 				if not valid:
 					conn.execute("DELETE FROM web_sessions WHERE token_hash = ?", (token_hash,))
 					return None
-		return self._user_view(row)
+		return {
+			**self._user_view(row),
+			"first_adventure_started": bool(row["first_adventure_started"]),
+			"first_game_tutorial_hidden": bool(row["first_game_tutorial_hidden"]),
+		}
+
+	def hide_first_game_tutorial(self, user_id):
+		with self._connect() as conn:
+			conn.execute("UPDATE web_users SET first_game_tutorial_hidden = 1 WHERE id = ?", (user_id,))
 
 	def delete_session(self, token):
 		if not token:
@@ -376,8 +397,9 @@ class WebAuthStore:
 		now = int(time.time())
 		with self._connect() as conn:
 			cursor = conn.execute(
-				"UPDATE web_sessions SET last_seen_at = ? WHERE token_hash = ? AND expires_at > ?",
-				(now, token_hash, now)
+				"UPDATE web_sessions SET last_seen_at = ? "
+				"WHERE token_hash = ? AND expires_at > ? AND last_seen_at > ?",
+				(now, token_hash, now, now - SESSION_IDLE_SECONDS)
 			)
 			return cursor.rowcount == 1
 
@@ -447,12 +469,24 @@ class WebAuthStore:
 				(user_id, character_name)
 			)
 
-	def add_member(self, user_id, adventure_id):
+	def add_member(self, user_id, adventure_id, *, started=True):
 		with self._connect() as conn:
 			conn.execute(
 				"INSERT OR IGNORE INTO web_adventure_members (adventure_id, user_id) VALUES (?, ?)",
 				(adventure_id, user_id)
 			)
+			if started:
+				self.mark_first_adventure_started(user_id, conn)
+
+	def mark_first_adventure_started(self, user_id, conn=None):
+		if conn is None:
+			with self._connect() as own_conn:
+				self.mark_first_adventure_started(user_id, own_conn)
+			return
+		conn.execute(
+			"UPDATE web_users SET first_adventure_started = 1 WHERE id = ? AND first_adventure_started = 0",
+			(user_id,)
+		)
 
 	def is_member(self, user_id, adventure_id):
 		with self._connect() as conn:

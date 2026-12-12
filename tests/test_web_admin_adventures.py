@@ -9,6 +9,7 @@ from pathlib import Path
 SCENARIO = r"""
 import json
 import threading
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import web_py.web_main as web
@@ -50,7 +51,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		request('/api/logout', user, {})
 		_, _, user = request('/api/login', data={'username': 'player', 'password': 'Player-password-123'})
 		with web.AUTH_STORE._connect() as conn:
-			conn.execute('UPDATE web_sessions SET last_seen_at = 0 WHERE user_id = ?', (player['id'],))
+			conn.execute('UPDATE web_sessions SET last_seen_at = ? WHERE user_id = ?',
+						 (int(time.time()) - web.web_auth.PRESENCE_TTL_SECONDS, player['id']))
 		status, state, _ = request('/api/state', user)
 		assert status == 200 and not any(a['id'] == 'admin-offline' for a in state['adventures'])
 		status, data, _ = request('/api/admin', admin)

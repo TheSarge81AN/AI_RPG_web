@@ -154,6 +154,24 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert not state['adventures'], state['adventures']
 		status, _, _ = request('/api/presence', owner_cookie2, {})
 		assert status == 401
+
+		_, _, idle_cookie = request('/api/login', data={'username': 'owner', 'password': 'Owner-password-123'})
+		idle_hash = hashlib.sha256(idle_cookie.split('=', 1)[1].encode()).hexdigest()
+		def set_last_heartbeat(seconds_ago):
+			timestamp = int(time.time()) - seconds_ago
+			with web.AUTH_STORE._connect() as conn:
+				conn.execute('UPDATE web_sessions SET last_seen_at = ? WHERE token_hash = ?', (timestamp, idle_hash))
+			return timestamp
+		before_heartbeat = set_last_heartbeat(web.web_auth.SESSION_IDLE_SECONDS - 5)
+		assert request('/api/session', idle_cookie)[1]['authenticated']
+		assert request('/api/presence', idle_cookie, {})[0] == 200
+		with web.AUTH_STORE._connect() as conn:
+			row = conn.execute('SELECT last_seen_at FROM web_sessions WHERE token_hash = ?', (idle_hash,)).fetchone()
+			assert row['last_seen_at'] > before_heartbeat
+		set_last_heartbeat(web.web_auth.SESSION_IDLE_SECONDS)
+		assert request('/api/presence', idle_cookie, {})[0] == 401
+		assert request('/api/session', idle_cookie)[1] == {'authenticated': False, 'user': None}
+		assert request('/api/state', idle_cookie)[0] == 401
 	finally:
 		server.shutdown()
 		thread.join()

@@ -309,6 +309,11 @@ class WebHandler(BaseHTTPRequestHandler):
             if user is None:
                 return
 
+            if path == "/api/tutorial/skip":
+                AUTH_STORE.hide_first_game_tutorial(user["id"])
+                json_response(self, 200, {"ok": True})
+                return
+
             if path == "/api/export":
                 adventure_id = str(data.get("adventure_id", "")).strip()
                 command = str(data.get("command", ""))

@@ -671,7 +671,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
         if has_duplicate_adventure(title, adventure["party"], ironsworn_fork.MOTORE_IRONSWORN):
             return 409, DUPLICATE_ADVENTURE_ERROR
         DB.salva_metadati_avventura(adventure)
-        AUTH_STORE.add_member(user["id"], adventure["id"])
+        AUTH_STORE.add_member(user["id"], adventure["id"], started=False)
         AUTH_STORE.set_member_character(user["id"], adventure["id"], party[0]["nome"])
         AUTH_STORE.add_adventure_owner(user["id"], adventure["id"])
     try:
@@ -685,6 +685,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
             DB.elimina_avventura(adventure["id"])
             AUTH_STORE.remove_adventure(adventure["id"])
         raise
+    AUTH_STORE.mark_first_adventure_started(user["id"])
     return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
 

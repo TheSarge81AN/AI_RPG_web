@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/imgs/app-icon.svg?v=4">
   <link rel="apple-touch-icon" sizes="180x180" href="/imgs/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/app.webmanifest">
-  <link rel="stylesheet" href="/css/app.css?v=18">
+  <link rel="stylesheet" href="/css/app.css?v=19">
   <title>Avventure Fantasy</title>
   
 </head>
@@ -48,11 +48,23 @@
   <div class="app-title"><h1>Avventure Fantasy</h1><span id="appVersion" class="app-version" aria-label="Versione applicazione"></span><span id="engineInfo" class="app-version" hidden></span></div>
   <div class="header-actions"><span id="databaseSavingIndicator" class="database-saving-indicator" role="status" aria-label="Caricamento o salvataggio dei dati sul database in corso" aria-live="polite" aria-hidden="true" title="Caricamento o salvataggio dei dati sul database in corso" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="5" rx="8" ry="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></span><div class="status" id="status">Caricamento...</div><span id="currentUser" class="status"></span><div class="palette-control"><label for="gamePalette">Palette</label><select class="palette-select" id="gamePalette" aria-label="Scegli la palette colori"><option value="red">Rosso</option><option value="forest">Foresta</option><option value="arcane">Arcano</option><option value="midnight">Notte</option></select></div><button id="adminBtn" class="secondary" type="button" aria-label="Amministrazione" title="Amministrazione" hidden>Amministrazione</button><button id="rulesBtn" class="secondary" type="button" aria-label="Consulta le regole applicate" title="Regole applicate">?</button><button id="logoutBtn" class="secondary" type="button">Esci</button></div>
 </header>
-<div id="sidebarBackdrop"></div>
+<section id="firstGameTutorial" aria-labelledby="firstGameTitle" hidden>
+  <div class="first-game-copy" aria-live="polite">
+    <h2 id="firstGameTitle">La tua prima partita</h2>
+    <p id="firstGameInstruction"></p>
+  </div>
+  <div class="first-game-actions">
+    <label class="first-game-preference"><input id="firstGameSkip" type="checkbox"> Non mostrare più il tutorial</label>
+    <button id="firstGameLater" class="secondary" type="button">Più tardi</button>
+    <button id="firstGameNext" type="button">Continua</button>
+  </div>
+  <p id="firstGameError" role="alert" hidden></p>
+</section>
 <div id="inventoryBackdrop"></div>
 <main>
+  <div id="sidebarBackdrop"></div>
   <aside id="sidebar">
-    <div class="panel engine-switch" role="radiogroup" aria-label="Modalità di gioco">
+    <div id="engineSwitch" class="panel engine-switch" role="radiogroup" aria-label="Modalità di gioco">
       <label><input type="radio" name="engineMode" value="dnd"><span>BECMI</span></label>
       <label><input type="radio" name="engineMode" value="ironsworn"><span>Ironsworn</span></label>
     </div>
@@ -62,7 +74,7 @@
       <button id="diaryBtn" class="secondary" type="button" style="width:100%;margin:0 0 8px" disabled>Gestisci diario</button>
       <div id="party"></div>
     </div>
-    <div class="panel">
+    <div id="adventuresPanel" class="panel">
       <h2>Avventure</h2>
       <div id="adventureList"></div>
       <button class="secondary" style="width:100%;margin-top:8px" id="newBtn" disabled>Nuova avventura</button>
@@ -476,6 +488,6 @@
   </div>
   <button id="creditsClose" type="button" class="secondary">Chiudi</button>
 </dialog>
-<script src="/javascript/app.js?v=41" defer></script>
+<script src="/javascript/app.js?v=44" defer></script>
 </body>
 </html>

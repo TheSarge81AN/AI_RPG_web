@@ -91,6 +91,18 @@ aside { background:var(--paper); border-right:1px solid var(--line); overflow:au
 #refreshError { overflow-wrap:anywhere; }
 #sidebarToggle { display:none; }
 #sidebarBackdrop { display:none; }
+#firstGameTutorial { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px 24px;
+    padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--panel-border); }
+#firstGameTutorial[hidden] { display:none; }
+.first-game-copy { min-width:0; }
+.first-game-copy h2 { margin:0; color:var(--red); font-size:16px; }
+.first-game-copy p { margin:4px 0 0; color:var(--ink); line-height:1.4; font-size:14px; }
+.first-game-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.first-game-preference { display:flex; align-items:center; gap:6px; margin:0 6px 0 0; font-size:13px; }
+.first-game-preference input { width:auto; margin:0; accent-color:var(--red); }
+#firstGameError { flex-basis:100%; margin:0; color:var(--red); font-size:13px; }
+.first-game-target { outline:2px solid var(--red); outline-offset:3px; }
+header .first-game-target { outline-color:var(--status); }
 .panel { background:var(--panel); border:1px solid var(--panel-border); border-radius:14px; padding:14px; margin-bottom:14px; box-shadow:var(--card-shadow); }
 .panel h2 { margin:0 0 12px; color:var(--red); font-size:15px; border-bottom:1px solid var(--panel-heading-border); padding-bottom:8px; letter-spacing:.01em; }
 .panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid var(--panel-heading-border); margin-bottom:12px; padding-bottom:8px; }
@@ -256,20 +268,23 @@ dialog h2 { color:var(--red); }
     .palette-control select { min-width:0; max-width:84px; padding:7px 20px 7px 7px; font-size:12px; }
     #sidebarToggle { display:inline-flex; align-items:center; justify-content:center; min-width:40px; }
     main { display:flex; flex-direction:column; height:auto; }
+    #gameView > main { position:relative; }
+    #firstGameTutorial { align-items:flex-start; flex-direction:column; gap:8px; padding:10px 12px; }
+    .first-game-preference { flex-basis:100%; }
     #adminView main.admin-main { display:block; height:auto; }
     #adminView header, #cemeteryView header, #rulesView header { flex-wrap:wrap; }
     #adminView header h1, #cemeteryView header h1, #rulesView header h1 { flex:1 1 100%; white-space:normal; }
     #adminView .header-actions, #cemeteryView .header-actions, #rulesView .header-actions { flex:1 1 100%; flex-wrap:wrap; }
     #creditsDialog { width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; padding:14px; box-sizing:border-box; }
     #sidebar {
-    position:fixed; z-index:20; top:calc(64px + var(--safe-top)); bottom:var(--safe-bottom); left:env(safe-area-inset-left,0px);
+    position:absolute; z-index:20; inset:0 auto 0 0;
     width:min(86vw, 320px); border-right:1px solid var(--line);
     box-shadow:8px 0 24px #0005; transform:translateX(-105%);
     transition:transform .22s ease;
     }
     body.sidebar-open #sidebar { transform:translateX(0); }
     #sidebarBackdrop {
-    position:fixed; z-index:19; inset:calc(64px + var(--safe-top)) 0 var(--safe-bottom);
+    position:absolute; z-index:19; inset:0;
     background:#0008;
     }
     body.sidebar-open #sidebarBackdrop { display:block; }
