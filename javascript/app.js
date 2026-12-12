@@ -89,9 +89,9 @@ const BECMI_COMMANDS = [
   {label:'/livello', value:'/livello', description:'Verifica e applica gli avanzamenti dovuti per PE senza consumare un turno.'},
   {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra slot e incantesimi preparati e appresi.'},
   {label:'/catalogo [personaggio]', value:'/catalogo ', description:'Mostra il catalogo generale della classe, anche per incantesimi non appresi.'},
-  {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara o sostituisce un incantesimo del personaggio selezionato.'},
-  {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia un incantesimo preparato dal personaggio selezionato, se ha uno slot disponibile.'},
-  {label:'/riposo', value:'/riposo', description:'Mostra come scegliere il tipo di riposo.'},
+  {label:'/memorizza', value:'/memorizza', description:'Scegli un incantesimo da preparare o sostituire.'},
+  {label:'/lancia', value:'/lancia', description:'Scegli un incantesimo preparato e indica il bersaglio, se serve.'},
+  {label:'/riposo', value:'/riposo', description:'Scegli il tipo di riposo.'},
   {label:'/riposo lungo', value:'/riposo lungo', description:'Applica una notte di riposo al party.'},
   {label:'/riposo breve', value:'/riposo breve', description:'Applica una pausa BECMI; per il riposo breve 5e usa /regola.'},
   {label:'/torcia [on|off|auto]', value:'/torcia ', description:'Gestisce torce; completa con on, off o auto.'},
@@ -1316,12 +1316,22 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (['/riassunto', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa'].includes(activeDrawerCommand)) closeInventory();
+    if (['/riassunto', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa',
+      'becmi-scene', 'becmi-command'].includes(activeDrawerCommand)) closeInventory();
   }
   renderActionActor(adv);
   const resumptions = document.getElementById('dangerResumptions');
   resumptions.replaceChildren();
-  resumptions.hidden = !adv?.danger_pending;
+  const becmiChoices = adv?.becmi_choices;
+  resumptions.hidden = !adv?.danger_pending && (!becmiChoices?.length || actionActor.disabled);
+  if (becmiChoices?.length && !actionActor.disabled) {
+    const resume = document.createElement('button');
+    resume.type = 'button';
+    resume.className = 'secondary';
+    resume.textContent = 'Scegli come procedere';
+    resume.onclick = () => showBecmiChoices('Come procedi?', becmiChoices, adv.id, 'becmi-scene');
+    resumptions.append(resume);
+  }
   for (const {actor, command} of adv?.danger_resumptions || []) {
     const label = {
       '/slancio': 'Riprendi la scelta dello Slancio',
@@ -1966,6 +1976,7 @@ async function saveDiaryNote() {
 
 const characterDialog = document.getElementById('characterDialog');
 const adventureDialog = document.getElementById('adventureDialog');
+let newBecmiAdventureId = null;
 
 function openCreationDialog(dialog) {
   dialog.showModal();
@@ -1973,9 +1984,20 @@ function openCreationDialog(dialog) {
   stateRefresh = null;
 }
 
-for (const dialog of [characterDialog, adventureDialog]) {
-  dialog.addEventListener('close', () => refresh().catch(reportPollingError));
-}
+characterDialog.addEventListener('close', () => refresh().catch(reportPollingError));
+adventureDialog.addEventListener('close', async () => {
+  const adventureId = newBecmiAdventureId;
+  newBecmiAdventureId = null;
+  const startingDrawer = drawerRequestId;
+  try {
+    await refresh();
+    if (!adventureId || activeId !== adventureId || actionActor.disabled || drawerRequestId !== startingDrawer) return;
+    const choices = state?.adventures.find(item => item.id === adventureId)?.becmi_choices;
+    if (choices?.length) showBecmiChoices('Come procedi?', choices, adventureId, 'becmi-scene');
+  } catch (error) {
+    reportPollingError(error);
+  }
+});
 
 const createCharButton = document.getElementById('createChar');
 const cancelCharButton = document.getElementById('cancelChar');
@@ -2143,6 +2165,7 @@ createAdventureButton.onclick = async (event) => {
     autoSelectAdventure = true;
     engineMode = document.getElementById('advEngine').value;
     saveEngineMode();
+    if (result.adventure.becmi_choices?.length) newBecmiAdventureId = result.adventure.id;
     adventureDialog.close();
   } catch(e) { alert(e.message); }
   finally {
@@ -2196,6 +2219,76 @@ function appendIronswornAction(content, label, action, actor, adventureId, acces
     if (activeId === adventureId) return sendAction({action, actor});
   };
   content.append(button);
+}
+
+function showBecmiChoices(title, options, adventureId, kind, actor, message) {
+  const content = document.createDocumentFragment();
+  const list = document.createElement('div');
+  list.className = 'becmi-choices';
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.hidden = !message;
+  status.textContent = message || '';
+  content.append(list, status);
+  async function submit(option, action) {
+    if (activeId !== adventureId) return;
+    status.hidden = true;
+    await sendAction({...option, action, actor});
+    if (activeDrawerCommand === kind && status.isConnected) {
+      status.textContent = document.getElementById('output').textContent;
+      status.hidden = !status.textContent;
+    }
+  }
+  for (const option of options) {
+    const button = document.createElement('button');
+    button.className = 'secondary';
+    button.textContent = option.label;
+    if (!option.field) {
+      button.type = 'button';
+      button.onclick = () => submit(option, option.action);
+      list.append(button);
+      continue;
+    }
+    const {label, max, separator = ' '} = option.field;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = option.label;
+    const form = document.createElement('form');
+    const prompt = document.createElement('label');
+    const field = document.createElement('input');
+    if (max === undefined) {
+      field.maxLength = 160;
+      button.textContent = 'Lancia';
+    } else {
+      field.type = 'number';
+      field.min = 0;
+      field.max = max;
+      field.value = Math.min(1, max);
+      field.required = true;
+      button.textContent = 'Conferma';
+    }
+    prompt.append(label, field);
+    form.append(prompt, button);
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const value = field.value.trim();
+      return submit(option, option.action + (value ? separator + value : ''));
+    };
+    details.append(summary, form);
+    list.append(details);
+  }
+  if (kind === 'becmi-scene') {
+    const custom = document.createElement('button');
+    custom.type = 'button';
+    custom.className = 'secondary';
+    custom.textContent = 'Scrivi un’altra azione';
+    custom.onclick = () => {
+      closeInventory();
+      document.getElementById('action').focus();
+    };
+    list.append(custom);
+  }
+  openDrawer(title, content, null, kind);
 }
 
 function confirmTrackSuggestion(suggestion, adventureId) {
@@ -2257,6 +2350,7 @@ async function sendAction(suggestion) {
   const send = document.getElementById('sendBtn');
   if (send.disabled) return;
   const startingDrawer = drawerRequestId;
+  const previousBecmiChoice = state?.adventures.find(item => item.id === adventureId)?.becmi_choices?.[0]?.id;
   send.disabled = true;
   document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
   try {
@@ -2298,6 +2392,11 @@ async function sendAction(suggestion) {
     }
     const output = document.getElementById('output');
     output.textContent = '';
+    if (result.becmi_command_choice) {
+      const {title, options, actor, message} = result.becmi_command_choice;
+      if (drawerRequestId === startingDrawer) showBecmiChoices(title, options, adventureId, 'becmi-command', actor, message);
+      return;
+    }
     if (result.progress_marked || result.suggestion_rejected) {
       if (activeId === payload.adventure_id) {
         if (drawerRequestId === startingDrawer && document.body.classList.contains('inventory-open')) closeInventory();
@@ -2354,10 +2453,21 @@ async function sendAction(suggestion) {
       return;
     }
     if (result.choice_resolved && drawerRequestId === startingDrawer) closeInventory();
+    const returnedChoice = result.adventure?.becmi_choices?.[0]?.id;
+    const becmiDrawerResolved = result.adventure && drawerRequestId === startingDrawer &&
+      ((activeDrawerCommand === 'becmi-scene' && returnedChoice !== previousBecmiChoice) ||
+       (activeDrawerCommand === 'becmi-command' && proposed));
+    if (becmiDrawerResolved) closeInventory();
+    const refreshedDrawer = drawerRequestId;
     await refresh();
     if (activeId !== payload.adventure_id) return;
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
-    if (result.progress_tracks && activeId === payload.adventure_id) {
+    const currentBecmiChoices = state.adventures.find(item => item.id === adventureId)?.becmi_choices;
+    if (returnedChoice && returnedChoice !== previousBecmiChoice &&
+        returnedChoice === currentBecmiChoices?.[0]?.id && !actionActor.disabled &&
+        drawerRequestId === refreshedDrawer && (startingDrawer === refreshedDrawer || becmiDrawerResolved)) {
+      showBecmiChoices('Come procedi?', currentBecmiChoices, adventureId, 'becmi-scene');
+    } else if (result.progress_tracks && activeId === payload.adventure_id) {
       showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
     } else if (sheet) {
       showIronswornSheet(sheet);
@@ -2373,7 +2483,13 @@ async function sendAction(suggestion) {
       openDrawer('Esito deterministico /regola', result.rule_result);
     }
   } catch(e) {
-    if (activeId === adventureId) document.getElementById('output').textContent = e.message;
+    if (activeId === adventureId) {
+      document.getElementById('output').textContent = e.message;
+      if (e.status === 409 && activeDrawerCommand === 'becmi-scene' && suggestion?.id) {
+        closeInventory();
+        await refresh().catch(() => {});
+      }
+    }
   } finally {
     send.disabled = false;
   }

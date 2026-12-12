@@ -43,8 +43,8 @@ def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **opt
 		response += "\n[ESITO DM: OGGETTO|Aela|Scudo]"
 	if "adattando mossa e statistica" in system_prompt:
 		response += "\n[AZIONE PROPOSTA: /mossa face_danger edge]"
-	elif "un'azione in prima persona" in system_prompt:
-		response += "\n[AZIONE PROPOSTA: Controllo la porta.]"
+	elif "SCELTE DEL GIOCATORE BECMI" in system_prompt:
+		response += "\n[SCELTA GIOCATORE: Controllo la porta.]\n[SCELTA GIOCATORE: Esploro il cortile.]"
 	return response
 
 web.game.chiama_gemini = fake_gemini
@@ -224,9 +224,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert request('/api/adventure', a, {**becmi, 'titolo': 'Voto  del Nord'})[0] == 409
 		assert len(prompts) == calls
 		created_adventure = created['adventure']
-		suggestion = created_adventure['storia'][-1]['suggestion']
+		suggestion, alternate = created_adventure['becmi_choices']
 		assert created_adventure['storia'][-1]['text'].endswith('del Ferro.')
 		assert suggestion['action'] == 'Controllo la porta.'
+		assert alternate['action'] == 'Esploro il cortile.'
 		assert request('/api/action', a, {'adventure_id': created_adventure['id'], 'action': suggestion['action'],
 			'suggestion_id': suggestion['id']})[0] == 200
 

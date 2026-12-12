@@ -6,9 +6,12 @@ import re
 import shlex
 
 from IRONSWORN import ironsworn_avventura, ironsworn_dati, ironsworn_mosse, ironsworn_tracce
+from rpg_core import CONFERMA_RIASSUNTO
 
 
 _MARKER = re.compile(r"\[AZIONE PROPOSTA:[ \t]*([^\]\r\n]{1,280})\]", re.I)
+_BECMI_CHOICE = re.compile(r"\[SCELTA GIOCATORE:[ \t]*([^\]\r\n]*)\]", re.I)
+_BECMI_DICE_CALL = re.compile(r"\[CHIAMATA DADO\s*:", re.I)
 _LEGACY_MOVE = re.compile(
     r"[, ]*\b(?:digita|usa|scrivi|esegui)\s+`\s*(/mossa[^\r\n`]+)`\s*[.!]?\s*\Z", re.I
 )
@@ -16,9 +19,17 @@ _MOVE = re.compile(r"/mossa[ \t]+([a-z0-9_/-]+)(?:[ \t]+([a-z]+))?", re.I)
 _CONSEGUENZA = re.compile(r"/(danno|stress)[ \t]+([1-5])", re.I)
 
 BECMI_PROMPT = (
-    "\nQuando la scena lascia al giocatore una scelta, puoi proporre una sola azione concreta e facoltativa. "
-    "Aggiungila su una riga separata come [AZIONE PROPOSTA: Controllo la porta alla ricerca di trappole.]. "
-    "Usa un'azione in prima persona, senza comandi e senza determinarne l'esito.\n"
+    "\nSCELTE DEL GIOCATORE BECMI. Risolvi l'azione già dichiarata e descrivine l'esito. "
+    "Fermati alla prossima decisione significativa che spetta ai PG. In combattimento chiedi le dichiarazioni "
+    "pertinenti al round prima dell'iniziativa, per esempio ritirata o intenzione di lanciare un incantesimo. "
+    "Presenta le decisioni emerse dall'incontro, dal morale o dalla reazione dopo aver descritto ciò che i PG "
+    "percepiscono. Per esplorazione, trappole, trattative e bivi del modulo, usa solo informazioni note al gruppo. "
+    "Se ci sono alternative concrete, aggiungi da due a quattro righe, ciascuna nel formato "
+    "[SCELTA GIOCATORE: Controllo la porta alla ricerca di trappole.]. Usa l'italiano, la prima persona, "
+    "alternative distinte e senza comandi, una per riga. Non decidere per i PG, non tirare e non applicare le "
+    "conseguenze di una scelta appena proposta. Il giocatore può anche dichiarare un'azione diversa. "
+    "Per un effettivo lancio di incantesimo rimanda a /lancia, perché il motore deve verificare gli slot. "
+    "Se è richiesto solo un tiro o l'esito è obbligatorio, non creare un menu fittizio.\n"
 )
 
 IRONSWORN_PROMPT = (
@@ -43,7 +54,7 @@ IRONSWORN_PROMPT = (
 
 def separate(text, ironsworn):
     markers = _MARKER.findall(text)
-    visible = _MARKER.sub("", text).strip()
+    visible = _BECMI_CHOICE.sub("", _MARKER.sub("", text)).strip()
     legacy = _LEGACY_MOVE.search(visible) if ironsworn else None
     if legacy:
         visible = visible[:legacy.start()].rstrip()
@@ -133,3 +144,35 @@ def latest(adventure, ironsworn):
     if suggestion:
         suggestion["id"] = hashlib.sha256(signature.encode()).hexdigest()
     return suggestion
+
+
+def becmi_choices(adventure):
+    story = adventure.get("storia", [])
+    for index in range(len(story) - 1, -1, -1):
+        message = story[index]
+        text = "".join(part.get("text", "") for part in message.get("parts", []))
+        if message["role"] == "user":
+            if text.startswith("[Domanda al DM - "):
+                continue
+            return []
+        if text == CONFERMA_RIASSUNTO:
+            continue
+        if index > 0 and story[index - 1]["role"] == "user":
+            previous = story[index - 1].get("parts", [])
+            if any(part.get("text", "").startswith("[Domanda al DM - ") for part in previous):
+                continue
+        if _BECMI_DICE_CALL.search(text):
+            return []
+        options = {}
+        for raw in _BECMI_CHOICE.findall(text):
+            action = raw.strip()
+            suggestion = _validate(action, False) if len(action) <= 280 else None
+            if suggestion:
+                options.setdefault(action.casefold().rstrip(".!?"), suggestion)
+        if not 2 <= len(options) <= 4:
+            return []
+        for option in options.values():
+            signature = f"{adventure['id']}\n{index}\n{text}\n{option['action']}"
+            option["id"] = hashlib.sha256(signature.encode()).hexdigest()
+        return list(options.values())
+    return []

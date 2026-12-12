@@ -172,6 +172,10 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .inventory-panel-heading h2 { margin:0; color:var(--red); font-size:18px; }
 #inventoryClose { width:36px; padding:4px; font-size:20px; line-height:1; }
 #inventoryContent { white-space:pre-wrap; line-height:1.55; }
+.becmi-choices { display:grid; gap:.6rem; }
+.becmi-choices button { white-space:normal; }
+.becmi-choices summary { cursor:pointer; padding:.45rem 0; }
+.becmi-choices label { display:grid; gap:.3rem; margin-bottom:.5rem; }
 .muted { color:var(--muted); font-size:12px; }
 .engine-switch { display:flex; gap:6px; padding:6px; }
 .engine-switch label { position:relative; flex:1; min-width:0; margin:0; }

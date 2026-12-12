@@ -122,7 +122,13 @@ def resolve_web_spell_cast(action, party, actor_name):
         spells = ", ".join(available) if available else "nessuno"
         return True, f"Sintassi: {actor['nome']}: /lancia <incantesimo>. Preparati disponibili: {spells}.", ""
 
-    query = spell_query.strip().casefold()
+    spell_text, separator, target = spell_query.partition("|")
+    target = target.strip()
+    if not spell_text.strip() or (separator and (
+        not target or len(target) > 160 or any(char in target for char in "[]|\r\n")
+    )):
+        return True, "Uso: /lancia <incantesimo> [| <bersaglio>].", ""
+    query = spell_text.strip().casefold()
     matches = [spell for spell in available if query == spell.casefold()]
     if not matches:
         matches = [spell for spell in available if query in spell.casefold()]
@@ -156,7 +162,63 @@ def resolve_web_spell_cast(action, party, actor_name):
         f"[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE: {actor['nome']} lancia {spell} "
         f"(cerchio {circle}); uno slot consumato. Effetto catalogato: {spell_data['desc']}]"
     )
+    if target:
+        authorized_action += f"\nBersaglio indicato dal giocatore: {target}"
     return True, "", authorized_action
+
+
+def becmi_command_choice(adventure, hero, action):
+    command = action.strip().casefold()
+    options = []
+    message = ""
+    if command == "/riposo":
+        title = "Scegli il tipo di riposo"
+        if "riposo_5e" in regole_sessione.regole_attive(adventure):
+            rests = adventure["stato_dungeon"].get("stato_regole_deterministiche", {}).get("riposi", {})
+            hit_dice = max(0, min(hero["livello"], rests.get(hero["nome"], {}).get("dadi_vita", hero["livello"])))
+            options.append({
+                "label": "Riposo breve (dadi vita)",
+                "action": f"/regola riposo breve {shlex.quote(hero['nome'])}",
+                "field": {"label": f"Dadi vita da spendere per {hero['nome']} (0–{hit_dice})", "max": hit_dice},
+            })
+        else:
+            options.append({"label": "Riposo breve", "action": "/riposo breve"})
+        options.append({"label": "Riposo lungo per il gruppo", "action": "/riposo lungo"})
+    elif command in ("/lancia", "/cast"):
+        title = f"Lancia un incantesimo — {hero['nome']}"
+        slots = game.slot_incantesimi_per_cerchio(hero["classe"], hero["livello"], hero.get("immortale", False))
+        used = hero.get("slot_usati", {})
+        learned = game.incantesimi_disponibili_per_eroe(hero)
+        for spell in dict.fromkeys(hero.get("incantesimi_memorizzati", [])):
+            if spell in learned:
+                circle = game.INCANTESIMI_DATABASE[spell]["cerchio"]
+                if used.get(str(circle), 0) < slots.get(circle, 0):
+                    options.append({
+                        "label": spell, "action": f"/lancia {spell}",
+                        "field": {"label": "Bersaglio, se necessario", "separator": " | "},
+                    })
+        message = "Nessun incantesimo preparato con uno slot disponibile."
+    elif command == "/memorizza":
+        title = f"Prepara un incantesimo — {hero['nome']}"
+        prepared = hero.get("incantesimi_memorizzati", [])
+        for spell in game.incantesimi_disponibili_per_eroe(hero):
+            circle = game.INCANTESIMI_DATABASE[spell]["cerchio"]
+            if game.slot_liberi_per_preparazione(hero, circle):
+                options.append({"label": f"Prepara {spell}", "action": f"/memorizza {spell}"})
+            previous_spells = [
+                previous for previous in dict.fromkeys(prepared)
+                if previous != spell and game.INCANTESIMI_DATABASE.get(previous, {}).get("cerchio") == circle
+            ]
+            for previous in previous_spells:
+                options.append({
+                    "label": f"Sostituisci {previous} con {spell}",
+                    "action": f"/memorizza {spell} | {previous}",
+                })
+        message = "Nessun incantesimo disponibile da preparare o sostituire."
+    else:
+        return None
+    return {"title": title, "options": options, "message": message if not options else "",
+            "actor": hero["nome"]}
 def web_export_kind(action):
     command = " ".join(str(action).strip().lower().split())
     if command in ("/help pdf", "/comandi pdf", "/esporta manuale", "/esporta comandi", "/esporta help"):
@@ -641,8 +703,11 @@ def perform_action(
         if reject_suggestion and (suggestion_id is None or manual_roll is not None):
             return 400, {"error": "Seleziona una proposta di modifica della traccia."}
         if suggestion_id is not None:
-            suggestion = web_suggestions.latest(adventure, is_ironsworn)
-            if not suggestion or suggestion["id"] != suggestion_id or suggestion["action"] != action:
+            choices = [] if is_ironsworn else web_suggestions.becmi_choices(adventure)
+            proposals = choices or [web_suggestions.latest(adventure, is_ironsworn)]
+            suggestion = next((option for option in proposals if option and
+                               option["id"] == suggestion_id and option["action"] == action), None)
+            if suggestion is None:
                 return 409, {"error": "La scena è cambiata. Scegli come procedere dalla narrazione aggiornata."}
             if reject_suggestion and not suggestion.get("requires_confirmation"):
                 return 400, {"error": "Puoi rifiutare solo una proposta di modifica della traccia."}
@@ -783,6 +848,10 @@ def perform_action(
             and not (death_saves_enabled and is_death_save_action)
         ):
             return 403, {"error": "Questo personaggio è nel cimitero e non può più giocare."}
+
+        command_choice = becmi_command_choice(adventure, selected_character, action)
+        if command_choice:
+            return 200, {"ok": True, "becmi_command_choice": command_choice}
 
         key = api_key_active() if is_rule_resolution else None
         if is_rule_resolution and not key:

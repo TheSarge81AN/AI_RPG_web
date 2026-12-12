@@ -269,7 +269,8 @@ def adventure_view(
                 )
                 text = re.sub(r"\A(Traccia creata: |Progresso registrato: )voto(?= · )", r"\1giuramento", text)
         story.append({"role": role, "text": text})
-    suggestion = web_suggestions.latest(adventure, is_ironsworn)
+    choices = [] if is_ironsworn else web_suggestions.becmi_choices(adventure)
+    suggestion = None if choices else web_suggestions.latest(adventure, is_ironsworn)
     if suggestion and story:
         story[-1]["suggestion"] = suggestion
     return {
@@ -285,6 +286,7 @@ def adventure_view(
         "schede_ironsworn": schede,
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": story,
+        **({"becmi_choices": choices} if choices else {}),
     }
 
 

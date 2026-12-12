@@ -19,6 +19,9 @@ import web_py.web_main as web
 from IRONSWORN import ironsworn_personaggio as pgmod
 
 owner = web.AUTH_STORE.authenticate('owner', 'Owner-password-123')
+_, becmi_hero = web.game.normalizza_personaggio_json('Thorin', {})
+web.DB.salva_personaggio(becmi_hero)
+web.AUTH_STORE.claim_character(owner['id'], 'Thorin')
 for suffix in ('wide', 'mobile'):
     name = 'Aela ' + suffix
     hero = pgmod.crea_personaggio(name, {'edge':3, 'heart':2, 'iron':2, 'shadow':1, 'wits':1},
@@ -34,12 +37,79 @@ for suffix in ('wide', 'mobile'):
     })
     web.AUTH_STORE.add_adventure_owner(owner['id'], adventure_id)
     web.AUTH_STORE.add_member(owner['id'], adventure_id)
-web.game.chiama_gemini = lambda *args, **kwargs: 'Esito definitivo narrato.'
+    becmi_id = 'becmi-' + suffix
+    web.DB.salva_metadati_avventura({
+        'id': becmi_id, 'titolo': 'Prova BECMI ' + suffix, 'eroe': 'Thorin', 'party': ['Thorin'],
+        'storia': [], 'stato_dungeon': {'modalita_gioco': 'interattiva'},
+    })
+    web.AUTH_STORE.add_adventure_owner(owner['id'], becmi_id)
+    web.AUTH_STORE.add_member(owner['id'], becmi_id)
+
+def fake_gemini(story, *args, **kwargs):
+    action = story[-1]['parts'][0]['text']
+    if action.endswith('Osservo il bivio.'):
+        return ('Vedi due corridoi.\n[SCELTA GIOCATORE: Imbocco il corridoio a sinistra.]\n'
+                '[SCELTA GIOCATORE: Imbocco il corridoio a destra.]')
+    if action.endswith('Imbocco il corridoio a destra.'):
+        return 'Il corridoio porta a una scala.'
+    if action.endswith('Cerco una trappola sulla scala.'):
+        return ('[CHIAMATA DADO: Thorin - Tira 1d6 per cercare]\n'
+                '[SCELTA GIOCATORE: Salgo.][SCELTA GIOCATORE: Torno al bivio.]')
+    return 'Esito definitivo narrato.'
+
+web.game.chiama_gemini = fake_gemini
 
 script = """
 (async () => {
   if (window !== window.top) return;
   const check = (condition, message) => { if (!condition) throw new Error(message); };
+  async function checkBecmiChoices(doc, adventureId) {
+	const byId = id => doc.getElementById(id);
+	const page = doc.defaultView;
+	doc.querySelector('input[name="engineMode"][value="dnd"]').click();
+	page.selectAdventure(adventureId);
+	const submit = async action => {
+	  byId('action').value = action;
+	  await byId('sendBtn').onclick();
+	};
+	const story = byId('messages');
+	const content = byId('inventoryContent');
+	const resume = byId('dangerResumptions');
+	await submit('Osservo il bivio.');
+	check(byId('inventoryTitle').textContent === 'Come procedi?' &&
+	  doc.body.classList.contains('inventory-open'), 'drawer BECMI automatico');
+	const panel = byId('inventoryPanel').getBoundingClientRect();
+	check(panel.left >= 0 && panel.right <= doc.documentElement.clientWidth, 'drawer BECMI nel viewport');
+	check(story.textContent.includes('Vedi due corridoi.') && !story.textContent.includes('SCELTA GIOCATORE'),
+	  'opzioni BECMI separate dalla cronaca');
+	check(!story.textContent.includes('Imbocco il corridoio'), 'nessuna azione giocata in anticipo');
+	[...content.querySelectorAll('button')].find(button => button.textContent.includes('Scrivi')).click();
+	check(doc.activeElement === byId('action') && !resume.hidden, 'azione libera e scelta riapribile');
+	await submit('/dm Dove sono?');
+	check(!doc.body.classList.contains('inventory-open') && !resume.hidden, 'scelta riapribile dopo una domanda al DM');
+	await page.refresh();
+	const choices = (await page.api('/api/state')).adventures.find(item => item.id === adventureId).becmi_choices;
+	resume.querySelector('button').click();
+	const right = [...content.querySelectorAll('button')].find(button => button.textContent.includes('destra'));
+	await right.onclick();
+	check(resume.hidden && !doc.body.classList.contains('inventory-open') &&
+	  story.textContent.includes('Il corridoio porta a una scala.') &&
+	  !story.textContent.includes('Imbocco il corridoio a sinistra.'), 'una sola scelta eseguita');
+	try {
+	  await page.api('/api/action', {adventure_id:adventureId, actor:'Thorin',
+	    action:choices[0].action, suggestion_id:choices[0].id});
+	  check(false, 'scelta scaduta accettata');
+	} catch (error) {
+	  check(error.status === 409, 'scelta scaduta respinta');
+	}
+	await submit('Cerco una trappola sulla scala.');
+	check(resume.hidden && !doc.body.classList.contains('inventory-open') &&
+	  story.textContent.includes('Tira 1d6'), 'un tiro richiesto mantiene il flusso dei dadi');
+	await submit('/riposo');
+	check(byId('inventoryTitle').textContent === 'Scegli il tipo di riposo' &&
+	  content.querySelectorAll('button').length === 2, 'scelta del riposo');
+	byId('inventoryClose').click();
+  }
   async function checkAdvancement(doc, adventureId) {
 	const byId = id => doc.getElementById(id);
 	doc.defaultView.selectAdventure(adventureId);
@@ -306,11 +376,13 @@ script = """
 	  doc.getElementById('sidebarToggle').click();
 	  check(doc.body.classList.contains('sidebar-open'), 'menu non aperto a 320px');
 	  doc.getElementById('sidebarBackdrop').click();
+	  await checkBecmiChoices(doc, 'becmi-mobile');
 	  await checkMomentum(doc, 'momentum-mobile');
 	  await checkRecap(doc, 'momentum-mobile', 'momentum-wide');
 	  await checkAdvancement(doc, 'momentum-mobile');
 	  frame.remove();
 	}
+	await checkBecmiChoices(document, 'becmi-wide');
 	await checkMomentum(document, 'momentum-wide');
 	await checkRecap(document, 'momentum-wide', 'momentum-mobile');
 	await checkAdvancement(document, 'momentum-wide');
