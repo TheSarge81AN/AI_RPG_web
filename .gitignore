@@ -17,6 +17,9 @@ __pycache__/
 .manuale_hash
 *.tmp
 
+# Output generato da graphify (cache e grafici)
+graphify-out/
+
 # Esportazioni di gioco generate a runtime (mantenute le cartelle)
 cronache/*
 !cronache/.gitkeep
