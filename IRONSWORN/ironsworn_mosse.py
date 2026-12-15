@@ -17,6 +17,7 @@ AFFRONTARE_PERICOLO = "adventure/face_danger"
 SOPPORTA_DANNO = "suffer/endure_harm"
 SOPPORTA_STRESS = "suffer/endure_stress"
 MOSSE_ATTACCO_FELINO = ("combat/enter_the_fray", "combat/strike")
+MOSSE_RAFFICA_ARCIERE = ("combat/strike", "combat/clash")
 _ESITI = (dadi.COLPO_FORTE, dadi.COLPO_DEBOLE, dadi.FALLIMENTO)
 _TIPI_TIRO = {"action_roll": "tiro d’azione", "progress_roll": "tiro di progresso", "no_roll": "senza tiro",
               "special_roll": "tiro speciale"}
@@ -90,6 +91,7 @@ def applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
 def risolvi_azione(
     pg: dict, chiave_mossa: str, scelta: Optional[str] = None, bonus: int = 0,
     brucia: bool = False, rng: Optional[random.Random] = None, *, felino: bool = False,
+    arciere: bool = False,
 ) -> RisultatoMossa:
     """Tira una mossa con tiro di azione e applica gli effetti automatici."""
     chiave, mossa = dati.trova_mossa(chiave_mossa)
@@ -97,17 +99,25 @@ def risolvi_azione(
         raise ValueError("Per Sopporta il Danno usa /danno <punti>, così il motore può aggiornare la Salute.")
     if mossa["roll_type"] != "action_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa con tiro di azione.")
+    if arciere:
+        if felino or chiave not in MOSSE_RAFFICA_ARCIERE or scelta not in (None, "edge"):
+            raise ValueError("Usa la raffica di Arciere con Colpisci o Ti scontri, tirando con Scatto.")
+        if not pgmod.abilita_attiva(pg, "combat_talent/archer", 1):
+            raise ValueError("Sblocca la seconda abilità di Arciere per usare la raffica.")
+        if pg["indicatori"]["supply"] < 1:
+            raise ValueError("Serve almeno 1 Provvista per usare la raffica di Arciere.")
+        scelta = "edge"
     if felino:
         if chiave not in MOSSE_ATTACCO_FELINO:
             raise ValueError("Puoi mandare il felino all’attacco con Entra nella Mischia o Colpisci.")
-        if not any(a["id"] == "companion/cave_lion" and a["abilita"][1] for a in pg["asset"]):
+        if not pgmod.abilita_attiva(pg, "companion/cave_lion", 1):
             raise ValueError("Per mandare il felino all’attacco devi sbloccare la seconda abilità del Leone delle caverne.")
         if scelta not in (None, "edge"):
             raise ValueError("Quando mandi il felino all’attacco, tira con Scatto.")
         valore, usato = pg["statistiche"]["edge"], "edge"
     else:
         valore, usato = _scegli_opzione(pg, mossa, scelta)
-    esito = dadi.tiro_azione(valore, bonus, pg["slancio"], rng)
+    esito = dadi.tiro_azione(valore, bonus, pg["slancio"], rng, proponi_ritiro=arciere)
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave))
     nome_stat = pgmod.NOMI_STAT.get(usato) or pgmod.NOMI_INDICATORI[usato]
     risultato.note.append(f"+{nome_stat} ({valore})" + (f" {bonus:+d}" if bonus else ""))
@@ -132,6 +142,10 @@ def risolvi_azione(
         risultato.effetti.append(applica_effetto(pg, bersaglio, delta))
     if felino and esito.esito != dadi.FALLIMENTO:
         risultato.effetti.append("Leone delle caverne: " + applica_effetto(pg, SLANCIO, 2))
+    if arciere:
+        risultato.effetti.append("Arciere: " + applica_effetto(pg, "supply", -1))
+        if esito.esito != dadi.FALLIMENTO:
+            risultato.effetti.extend(("Arciere: infliggi +2 danni.", "Arciere: " + applica_effetto(pg, SLANCIO, 1)))
 
     return risultato
 
@@ -143,6 +157,9 @@ def risolvi_progresso(
     chiave, mossa = dati.trova_mossa(chiave_mossa)
     if mossa["roll_type"] != "progress_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa di progresso.")
+    prevista = tracce.MOSSE_CHIUSURA.get(traccia["tipo"])
+    if (prevista and chiave != prevista) or (chiave == tracce.MOSSE_CHIUSURA["voto"] and traccia["tipo"] != "voto"):
+        raise ValueError("Questa mossa di progresso non si applica al tipo di traccia selezionato.")
     esito = dadi.tiro_progresso(traccia["tacche"], rng)
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave), esito.per_registrazione())
     risultato.testo = ESITI_MOSSE[chiave.split("/")[-1]][_ESITI.index(esito.esito)]

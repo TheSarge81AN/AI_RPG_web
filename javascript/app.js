@@ -981,8 +981,10 @@ function requestManualDice(roll) {
   document.getElementById('manualDiceActor').textContent = roll.actor;
   const actionRoll = roll.faces.length === 3 && roll.faces[0] === 6;
   fields.innerHTML = roll.faces.map((faces, index) => {
-    const label = actionRoll && index === 0 ? 'Dado azione (d6)'
-      : faces === 10 && roll.faces.length > 1 ? `Dado sfida ${index + 1 - Number(actionRoll)} (d10)` : `Dado d${faces}`;
+    const position = roll.positions?.[index];
+    const label = position !== undefined ? ironswornActionDice[position]
+      : actionRoll && index === 0 ? 'Dado azione (d6)'
+        : faces === 10 && roll.faces.length > 1 ? `Dado sfida ${index + 1 - Number(actionRoll)} (d10)` : `Dado d${faces}`;
     return `<label>${label}<input type="number" inputmode="numeric" min="1" max="${faces}" step="1" required></label>`;
   }).join('');
   const counts = new Map();
@@ -1457,7 +1459,7 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (['/riassunto', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa',
+    if (['/riassunto', '/ritiroarciere', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa',
       'becmi-scene', 'becmi-command'].includes(activeDrawerCommand)) closeInventory();
   }
   renderActionActor(adv);
@@ -1476,6 +1478,7 @@ function renderActive(allowAutoScroll = true) {
   for (const {actor, command} of adv?.danger_resumptions || []) {
     const label = {
       '/slancio': 'Riprendi la scelta dello Slancio',
+      '/ritiroarciere': 'Riprendi la raffica di Arciere',
       '/costopericolo': 'Scegli il costo del tiro',
       '/sceltacombattimento': 'Riprendi la scelta di combattimento',
       '/sceltasoggiorno': 'Riprendi la scelta di Soggiorna',
@@ -1937,6 +1940,41 @@ function showIronswornSheet(character) {
   ).join('');
   content.append(character.origine, stats, character.riepilogo.split('\n').slice(1).join('\n'));
   if (character.abilita_sbloccate) content.append('\n\n', character.abilita_sbloccate);
+  if (character.comandi_abilita?.length) {
+    const commands = document.createElement('section');
+    commands.className = 'ironsworn-ability-commands';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Mosse delle abilità';
+    const list = document.createElement('ul');
+    const adventureId = activeId;
+    const canAct = [...actionActor.options].some(option => option.value === character.nome);
+    for (const {label, command} of character.comandi_abilita) {
+      const item = document.createElement('li');
+      const code = document.createElement('code');
+      code.textContent = command;
+      if (canAct) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = label;
+        button.onclick = () => {
+          if (activeId !== adventureId || ![...actionActor.options].some(option => option.value === character.nome)) return;
+          actionActor.value = character.nome;
+          selectedActors.set(adventureId, character.nome);
+          const input = document.getElementById('action');
+          input.value = command;
+          closeInventory();
+          input.focus();
+        };
+        item.append(button, code);
+      } else {
+        item.append(label, code);
+      }
+      list.append(item);
+    }
+    commands.append(heading, list);
+    content.append(commands);
+  }
   openDrawer(`Scheda — ${character.nome}`, content);
 }
 
@@ -2318,7 +2356,14 @@ createAdventureButton.onclick = async (event) => {
   }
 };
 
-document.getElementById('sendBtn').onclick = sendAction;
+const sendButton = document.getElementById('sendBtn');
+sendButton.onclick = sendAction;
+document.getElementById('action').addEventListener('keydown', event => {
+  if (mobileSidebar.matches || event.isComposing || event.key !== 'Enter' ||
+      !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  if (!event.repeat) sendButton.click();
+});
 function isExportCommand(action) {
   const command = action.trim().toLowerCase().replace(/\s+/g, ' ');
   return command === '/help pdf' || command === '/comandi pdf' || command.startsWith('/esporta') ||
@@ -2364,6 +2409,45 @@ function appendIronswornAction(content, label, action, actor, adventureId, acces
     if (activeId === adventureId) return sendAction({action, actor});
   };
   content.append(button);
+}
+
+const ironswornActionDice = ['Dado azione (d6)', 'Primo dado sfida (d10)', 'Secondo dado sfida (d10)'];
+
+function showArcherReroll(result, adventureId) {
+  const {id, dice} = result.reroll_choice;
+  const form = document.createElement('form');
+  form.className = 'ironsworn-archer-reroll';
+  const choices = document.createElement('fieldset');
+  const legend = document.createElement('legend');
+  legend.textContent = 'Dadi da ritirare';
+  choices.append(legend);
+  const summary = document.createElement('p');
+  summary.textContent = result.output;
+  const confirm = document.createElement('button');
+  confirm.textContent = 'Ritira i dadi selezionati';
+  confirm.disabled = true;
+  const inputs = dice.map((value, index) => {
+    const row = document.createElement('div');
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    label.append(input, ` ${ironswornActionDice[index]} · ${value}`);
+    row.append(label);
+    choices.append(row);
+    return input;
+  });
+  choices.onchange = () => { confirm.disabled = !inputs.some(input => input.checked); };
+  const actions = document.createElement('div');
+  actions.className = 'ironsworn-archer-actions';
+  actions.append(confirm);
+  appendIronswornAction(actions, 'Mantieni tutti i dadi', `/ritiroarciere 0 ${id}`, result.track_actor, adventureId);
+  form.append(summary, choices, actions);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const mask = inputs.reduce((value, input, index) => value | (input.checked ? 1 << index : 0), 0);
+    if (activeId === adventureId && mask) return sendAction({action: `/ritiroarciere ${mask} ${id}`, actor: result.track_actor});
+  };
+  openDrawer('Raffica di Arciere', form, null, '/ritiroarciere');
 }
 
 function showBecmiChoices(title, options, adventureId, kind, actor, message) {
@@ -2465,22 +2549,42 @@ function confirmTrackSuggestion(suggestion, adventureId) {
 
 function showProgressTracks(tracks, actor, adventureId, title) {
   const content = document.createDocumentFragment();
+  const vows = document.createElement('section');
+  const otherTracks = document.createElement('section');
   if (!tracks.length) content.append('Nessuna traccia di progresso.');
   for (const track of tracks) {
-    const row = document.createElement('section');
+    const row = document.createElement('article');
+    row.className = 'progress-track';
     const name = document.createElement('strong');
     name.textContent = track.name;
     const details = document.createElement('p');
     details.textContent = `${track.kind_label ?? (track.kind === 'voto' ? 'giuramento' : track.kind)} · ${track.rank} · ${track.progress}/10${track.abandoned ? ' · Abbandonata' : track.completed ? ' · Completata' : ''}`;
     row.append(name, details);
+    if (track.vow_pending) details.textContent += ' · Fallimento: scelta in sospeso';
     if (track.vow_choice) {
-      details.textContent += ' · Fallimento: scelta in sospeso';
       appendIronswornAction(row, 'Rinnova il giuramento', `/esitogiuramento ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
       appendIronswornAction(row, 'Rinuncia al giuramento', `/esitogiuramento ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
-    } else if (track.can_mark) {
+    }
+    if (track.can_mark) {
       appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
     }
-    content.append(row);
+    if (track.can_complete) {
+      const label = {
+        voto: 'Completa il giuramento',
+        viaggio: 'Raggiungi la destinazione',
+        combattimento: 'Poni fine allo scontro',
+      }[track.kind];
+      appendIronswornAction(row, label, `/completa ${track.id}`, actor, adventureId, `${label}: ${track.name}`);
+    }
+    (track.kind === 'voto' ? vows : otherTracks).append(row);
+  }
+  for (const [group, label] of [[vows, 'Giuramenti'], [otherTracks, 'Altre tracce']]) {
+    if (!group.childElementCount) continue;
+    group.className = 'progress-track-group';
+    const heading = document.createElement('h3');
+    heading.textContent = label;
+    group.prepend(heading);
+    content.append(group);
   }
   openDrawer(title, content);
 }
@@ -2548,6 +2652,11 @@ async function sendAction(suggestion) {
         output.textContent = result.output;
         await refresh();
       }
+      return;
+    }
+    if (result.reroll_choice) {
+      showArcherReroll(result, payload.adventure_id);
+      void refresh().catch(() => {});
       return;
     }
     if (result.momentum_choice) {

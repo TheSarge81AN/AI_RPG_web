@@ -105,12 +105,34 @@ class SlancioRichiesto(Exception):
         self.esito = esito
 
 
+FACCE_AZIONE = (6, 10, 10)
+
+
+class RitiroRichiesto(Exception):
+    def __init__(self, valori):
+        self.valori = valori
+
+
+def indici_ritiro(maschera):
+    return tuple(i for i in range(len(FACCE_AZIONE)) if maschera & (1 << i))
+
+
+def ritira_dadi_azione(valori, indici, rng=None):
+    finali = list(valori)
+    if indici:
+        nuovi = _tira(rng or random, *(FACCE_AZIONE[i] for i in indici))
+        for i, valore in zip(indici, nuovi):
+            finali[i] = valore
+    return finali
+
+
 class DadiConSlancio:
     """Conserva i tre dadi d'azione e delega eventuali tiri successivi."""
-    def __init__(self, rng, scelta=None, valori=None):
+    def __init__(self, rng, scelta=None, valori=None, *, ritiro_deciso=False):
         self.rng = rng or random
         self.scelta = scelta
         self.valori = valori
+        self.ritiro_deciso = ritiro_deciso
 
     def tira(self, *facce):
         if self.valori is not None:
@@ -147,10 +169,15 @@ def tiro_azione(
     bonus: int = 0,
     slancio: int = 0,
     rng: Optional[random.Random] = None,
+    *,
+    proponi_ritiro: bool = False,
 ) -> EsitoAzione:
     """d6 + statistica + bonus (max 10) contro 2d10."""
     generatore = rng or random
-    dado, sfida_1, sfida_2 = _tira(generatore, 6, 10, 10)
+    valori = _tira(generatore, *FACCE_AZIONE)
+    if proponi_ritiro and not (isinstance(rng, DadiConSlancio) and rng.ritiro_deciso):
+        raise RitiroRichiesto(valori)
+    dado, sfida_1, sfida_2 = valori
     annullato = slancio < 0 and dado == abs(slancio)
     effettivo = 0 if annullato else dado
     punteggio = min(10, effettivo + statistica + bonus)

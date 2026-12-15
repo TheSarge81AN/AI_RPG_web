@@ -158,10 +158,25 @@ script = """
 	action.focus();
 	action.value = '/mossa clash iron';
 	const send = doc.getElementById('sendBtn');
-	check(action.dispatchEvent(new page.KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true})),
-	  'Invio nella casella lascia al browser il ritorno a capo');
+	const enter = modifiers => action.dispatchEvent(new page.KeyboardEvent('keydown', {
+	  key:'Enter', bubbles:true, cancelable:true, ...modifiers,
+	}));
+	check(enter({}) && enter({shiftKey:true}), 'Invio e Maiusc+Invio lasciano al browser il ritorno a capo');
 	check(action.enterKeyHint === 'enter' && !send.disabled, 'la tastiera suggerisce di andare a capo senza inviare');
-	const submitted = send.onclick();
+	let submitted;
+	if (page.matchMedia('(max-width: 700px)').matches) {
+	  check(enter({ctrlKey:true}) && !send.disabled, 'in modalità mobile si invia solo con il pulsante');
+	  submitted = send.onclick();
+	} else {
+	  const originalClick = send.onclick;
+	  send.onclick = event => { submitted = originalClick(event); };
+	  try {
+	    check(!enter({ctrlKey:true, repeat:true}) && !submitted, 'la ripetizione del tasto non invia');
+	    check(!enter({ctrlKey:true}) && submitted, 'Ctrl+Invio invia il messaggio da desktop');
+	  } finally {
+	    send.onclick = originalClick;
+	  }
+	}
 	const dice = doc.getElementById('manualDiceDialog');
 	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
 	  await new Promise(resolve => setTimeout(resolve, 20));

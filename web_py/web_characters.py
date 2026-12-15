@@ -1,5 +1,4 @@
 """Viste e validazione delle schede personaggio per l'interfaccia web."""
-import re
 from copy import deepcopy
 
 from BECMI import regole_sessione
@@ -143,6 +142,7 @@ def ironsworn_character_view(pg, ironsworn_personaggio):
         ),
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
         "abilita_sbloccate": ironsworn_personaggio.testo_abilita_sbloccate(pg),
+        "comandi_abilita": ironsworn_personaggio.comandi_abilita(pg),
     }
 
 
@@ -252,23 +252,15 @@ def adventure_view(
                  else proprietari_ironsworn.get(pg["nome"]))
         schede.append({**ironsworn_character_view(pg, ironsworn_personaggio),
                        "owned_by_current_user": owner == user["id"]})
+    tracks = (adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {})
+              .get("tracce", [])) if is_ironsworn else []
     story = []
     for message in storia[-200:]:
         if not message.get("parts"):
             continue
         role = message["role"]
         text = "".join(part.get("text", "") for part in message["parts"])
-        if role == "model":
-            text, _ = web_suggestions.separate(text, is_ironsworn)
-            if is_ironsworn:
-                text = re.sub(
-                    r"\A(Traccia creata: )?[0-9a-f]{8} · (?=(?:voto|giuramento|viaggio|combattimento|legame|altro) · [^\r\n]+"
-                    r" \((?:Problematico|Preoccupante|Pericoloso|Formidabile|Spaventoso|Estremo|Epico)\) (?:10|[0-9])/10(?: \[completata\])?\Z)",
-                    lambda match: match[1] or "Progresso registrato: ",
-                    text,
-                )
-                text = re.sub(r"\A(Traccia creata: |Progresso registrato: )voto(?= · )", r"\1giuramento", text)
-        story.append({"role": role, "text": text})
+        story.append({"role": role, "text": web_suggestions.testo_cronaca(role, text, is_ironsworn, tracks)})
     choices = [] if is_ironsworn else web_suggestions.becmi_choices(adventure)
     suggestion = None if choices else web_suggestions.latest(adventure, is_ironsworn)
     if suggestion and story:

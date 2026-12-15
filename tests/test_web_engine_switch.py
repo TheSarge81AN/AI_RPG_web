@@ -200,10 +200,14 @@ script = """
 	await sendAction();
 	check(document.getElementById('inventoryContent').textContent.includes('Nessuna traccia'), 'nessuna traccia dal comando rifiutato');
 	closeInventory();
+	trackInput.value = '/traccia viaggio pericoloso Verso il faro';
+	await sendAction();
 	trackInput.value = '/traccia voto pericoloso Recuperare la mappa';
 	await sendAction();
 	const trackPanel = document.getElementById('inventoryContent');
 	check(trackPanel.querySelector('strong').textContent === 'Recuperare la mappa' && trackPanel.textContent.includes('0/10'), 'titolo e progresso della traccia');
+	check([...trackPanel.querySelectorAll('button')].some(button => button.textContent === 'Completa il giuramento'),
+	  'tiro di completamento disponibile anche con progresso basso');
 	const fetchBeforeProgress = window.fetch;
 	window.fetch = (url, options) => url === '/api/action'
 	  ? Promise.resolve(new Response(JSON.stringify({error:'Salvataggio non disponibile'}), {status:503}))
@@ -273,6 +277,20 @@ script = """
 	  rejectedStatus = error.status;
 	}
 	check(rejectedStatus === 409, 'la proposta rifiutata non può più essere approvata');
+
+	trackInput.value = '/traccia viaggio pericoloso Verso il villaggio';
+	await sendAction();
+	trackInput.value = '/tracce';
+	await sendAction();
+	const trackGroups = [...trackPanel.querySelectorAll('.progress-track-group')];
+	const namesByGroup = trackGroups.map(
+	  group => [...group.querySelectorAll('strong')].map(name => name.textContent));
+	check(trackGroups.map(group => group.querySelector('h3').textContent).join('|') === 'Giuramenti|Altre tracce',
+	  'giuramenti in alto e altre tracce in una sezione separata');
+	check(JSON.stringify(namesByGroup) === JSON.stringify([
+	  ['Recuperare la mappa', 'Unire il villaggio'], ['Verso il faro', 'Verso il villaggio']
+	]), 'ordine di creazione conservato in entrambe le sezioni');
+	closeInventory();
 
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');

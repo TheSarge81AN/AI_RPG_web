@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import shlex
 import uuid
 from typing import Optional
 
@@ -20,6 +22,11 @@ ALIAS_RANGHI = {
     "problematico": "troublesome", "formidabile": "formidable",
 }
 TIPI = ("voto", "viaggio", "combattimento", "legame", "altro")
+MOSSE_CHIUSURA = {
+    "voto": "quest/fulfill_your_vow",
+    "viaggio": "adventure/reach_your_destination",
+    "combattimento": "combat/end_the_fight",
+}
 
 
 def normalizza_tipo(tipo: str) -> str:
@@ -28,6 +35,15 @@ def normalizza_tipo(tipo: str) -> str:
 
 def nome_tipo(tipo: str) -> str:
     return "giuramento" if tipo == "voto" else tipo
+
+
+def normalizza_nome(nome: str) -> str:
+    titolo, separatore, ripetizione = nome.strip().partition(" /segna ")
+    if not separatore or ripetizione.strip().casefold() != titolo.casefold():
+        titolo = nome.strip()
+    if len(titolo) >= 2 and titolo[0] == titolo[-1] == '"':
+        titolo = titolo[1:-1].strip()
+    return titolo
 
 
 def normalizza_rango(rango: str) -> str:
@@ -43,7 +59,7 @@ def nuova_traccia(tipo: str, nome: str, rango: str, proprietario: str = "") -> d
     if tipo not in TIPI:
         raise ValueError(f"Tipo di traccia sconosciuto: {tipo}")
     return {
-        "id": uuid.uuid4().hex[:8], "tipo": tipo, "nome": nome.strip() or tipo,
+        "id": uuid.uuid4().hex[:8], "tipo": tipo, "nome": normalizza_nome(nome) or tipo,
         "rango": normalizza_rango(rango), "tacche": 0, "proprietario": proprietario,
         "completata": False,
     }
@@ -74,6 +90,40 @@ def trova_traccia(tracce: list[dict], riferimento: str) -> Optional[dict]:
             return t
     trovate = [t for t in tracce if t["nome"].lower().startswith(rif)]
     return trovate[0] if len(trovate) == 1 else None
+
+
+def descrivi_azione(azione: str, tracce: list[dict]) -> str:
+    """Converte un comando sulle tracce in una dichiarazione per la cronaca."""
+    comando = azione.split(maxsplit=1)[0].casefold() if azione.strip() else ""
+    if comando not in ("/esitogiuramento", "/esitovoto", "/completa", "/segna"):
+        return azione
+    try:
+        parti = shlex.split(azione)
+    except ValueError:
+        return azione
+    if len(parti) < 2:
+        return azione
+    traccia = trova_traccia(tracce, parti[1])
+    nome = normalizza_nome(traccia["nome"]) if traccia else ""
+    if not nome and not re.fullmatch(r"[a-fA-F0-9]{8}", parti[1]):
+        nome = normalizza_nome(parti[1])
+    etichetta = f" «{nome}»" if nome else ""
+    if comando in ("/esitogiuramento", "/esitovoto") and len(parti) >= 3:
+        if parti[2] == "rinuncia":
+            return f"Rinuncio al giuramento{etichetta}."
+        if parti[2] == "rinnova":
+            return f"Rinnovo il giuramento{etichetta}."
+        return azione
+    if comando == "/segna":
+        return f"Segno progresso sulla traccia{etichetta}."
+    tipo = traccia["tipo"] if traccia else ""
+    if tipo == "voto":
+        return f"Tiro per adempiere al giuramento{etichetta}."
+    if tipo == "viaggio":
+        return f"Tiro per raggiungere la destinazione{etichetta}."
+    if tipo == "combattimento":
+        return f"Tiro per porre fine allo scontro{etichetta}."
+    return f"Tiro per completare la traccia{etichetta}."
 
 
 def descrivi(traccia: dict, *, mostra_id: bool = True) -> str:

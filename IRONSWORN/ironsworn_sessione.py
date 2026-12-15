@@ -31,6 +31,7 @@ AIUTO = (
     "/mossa Accampati provviste [con-alleati] — recupera all’aperto\n"
     '/mossa Guarisci "su=Nome" — cura un alleato. Ometti il destinatario per curare te stesso\n'
     "/mossa Colpisci felino — manda il leone all’attacco se la sua seconda abilità è sbloccata\n"
+    "/mossa Colpisci arciere — usa la raffica di Arciere (1 Provvista, una volta per scontro)\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
     "/sceltacombattimento — riapri la scelta di combattimento in sospeso\n"
@@ -85,6 +86,7 @@ def nuovo_stato() -> dict:
         "tiro_in_sospeso": {},
         "costo_pericolo_in_sospeso": {},
         "bonus_mossa": {},
+        "raffiche_arciere": {},
     }
 
 
@@ -133,6 +135,10 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
 def tiro_in_attesa(stato, attore):
     pending = stato.get("tiro_in_sospeso", {}).get(attore, {})
     return pending if "comando" in pending else None
+
+
+def comando_tiro_in_attesa(pending):
+    return "ritiroarciere" if pending.get("fase") == "ritiro_arciere" else "slancio"
 
 
 def scelta_mossa_in_attesa(stato, attore):
@@ -194,45 +200,71 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
 
 
 def _esegui_con_slancio(stato, attore, testo, rng):
-    """Tiene in sospeso un tiro migliorabile fino alla scelta dello Slancio."""
+    """Conserva i dadi tra la raffica e l’eventuale scelta dello Slancio."""
     parti = shlex.split(testo.strip())
     cmd = canonico_comando(parti[0][1:]) if parti and parti[0].startswith("/") else ""
     pending = tiro_in_attesa(stato, attore)
-    if cmd == "slancio":
+    if cmd in ("slancio", "ritiroarciere"):
         if not pending:
-            raise ValueError("Non hai un tiro in attesa di una scelta sullo Slancio.")
+            raise ValueError("Non hai un tiro in attesa di questa scelta.")
+        atteso = comando_tiro_in_attesa(pending)
+        if cmd != atteso:
+            raise ValueError(f"Risolvi il tiro in sospeso con /{atteso}.")
         if len(parti) == 1:
             return pending["riepilogo"]
+        if cmd == "ritiroarciere":
+            if len(parti) != 3 or parti[1] not in "0 1 2 3 4 5 6 7".split() or parti[2] != pending["id"]:
+                raise ValueError("Scelta non valida o tiro già risolto. Usa /ritiroarciere per controllare.")
+            indici = mosse.dadi.indici_ritiro(int(parti[1]))
+            valori = mosse.dadi.ritira_dadi_azione(pending["dadi"], indici, rng)
+            replay = mosse.dadi.DadiConSlancio(rng, valori=valori, ritiro_deciso=True)
+            return _risolvi_tiro(stato, attore, pending["comando"], replay)
         if (len(parti) not in (2, 3) or parti[1] not in ("brucia", "mantieni")
                 or (len(parti) == 3 and parti[2] != pending["id"])):
             raise ValueError("Scelta non valida o tiro già risolto. Usa /slancio per controllare.")
-        replay = mosse.dadi.DadiConSlancio(rng, parti[1], pending["dadi"])
+        replay = mosse.dadi.DadiConSlancio(rng, parti[1], pending["dadi"], ritiro_deciso=True)
         risultato = _esegui_comando(stato, attore, pending["comando"], replay)
         stato["tiro_in_sospeso"].pop(attore)
         return risultato
     if cmd not in {"help", "aiuto", "scheda", "inventario", "zaino", "mosse", "tracce"}:
-        if any(tiro_in_attesa(stato, nome) for nome in stato.get("tiro_in_sospeso", {})):
-            raise ValueError("Risolvi il tiro in sospeso con /slancio prima di continuare.")
+        if tiro := next((t for t in stato.get("tiro_in_sospeso", {}).values() if "comando" in t), None):
+            raise ValueError(f"Risolvi il tiro in sospeso con /{comando_tiro_in_attesa(tiro)} prima di continuare.")
         if cmd not in COMANDI_SCELTA_MOSSA and stato.get("costo_pericolo_in_sospeso"):
             comando = comando_scelta_mossa(next(iter(stato["costo_pericolo_in_sospeso"].values())))
             raise ValueError(f"Risolvi la scelta della mossa con /{comando} prima di continuare.")
     if cmd in ("mossa", "giuramento", "danno", "stress", "esitogiuramento", *COMANDI_SCELTA_MOSSA):
-        try:
-            return _esegui_comando(stato, attore, testo, mosse.dadi.DadiConSlancio(rng))
-        except mosse.dadi.SlancioRichiesto as exc:
-            e = exc.esito
-            riepilogo = (
-                f"Dado azione d6 {e.dado_azione} → punteggio {e.punteggio} contro dadi sfida "
-                f"{e.sfida[0]} e {e.sfida[1]}: {e.descrizione}.\n"
-                f"Bruciando lo Slancio ottieni: {mosse.dadi.NOMI_ESITO[e.esito_se_bruci]}.\n"
-                "Scegli se bruciare lo Slancio o mantenere il risultato."
-            )
-            stato.setdefault("tiro_in_sospeso", {})[attore] = {
-                "id": uuid.uuid4().hex, "comando": testo,
-                "dadi": [e.dado_azione, *e.sfida], "riepilogo": riepilogo,
-            }
-            return riepilogo
+        return _risolvi_tiro(stato, attore, testo, mosse.dadi.DadiConSlancio(rng))
     return _esegui_comando(stato, attore, testo, rng)
+
+
+def _risolvi_tiro(stato, attore, testo, rng):
+    tiri = stato.setdefault("tiro_in_sospeso", {})
+    try:
+        risultato = _esegui_comando(stato, attore, testo, rng)
+    except mosse.dadi.RitiroRichiesto as exc:
+        riepilogo = "Raffica di Arciere (−1 Provviste). Puoi ritirare qualsiasi dado una volta."
+        tiri[attore] = {
+            "id": uuid.uuid4().hex, "comando": testo, "fase": "ritiro_arciere",
+            "dadi": list(exc.valori), "riepilogo": riepilogo,
+        }
+        return riepilogo
+    except mosse.dadi.SlancioRichiesto as exc:
+        e = exc.esito
+        riepilogo = (
+            f"Dado azione d6 {e.dado_azione} → punteggio {e.punteggio} contro dadi sfida "
+            f"{e.sfida[0]} e {e.sfida[1]}: {e.descrizione}.\n"
+            f"Bruciando lo Slancio ottieni: {mosse.dadi.NOMI_ESITO[e.esito_se_bruci]}.\n"
+            "Scegli se bruciare lo Slancio o mantenere il risultato."
+        )
+        tiri[attore] = {
+            "id": uuid.uuid4().hex, "comando": testo,
+            "dadi": [e.dado_azione, *e.sfida], "riepilogo": riepilogo,
+        }
+        if rng.ritiro_deciso:
+            tiri[attore]["fase"] = "slancio_arciere"
+        return riepilogo
+    tiri.pop(attore, None)
+    return risultato
 
 
 def _risolvi_costo_pericolo(stato, attore, pg, args, rng):
@@ -444,11 +476,12 @@ def _esegui_comando(stato, attore, testo, rng):
             return _formatta(risultato)
         if cmd == "mossa":
             felino = any(arg.casefold() == "felino" for arg in args)
+            arciere = any(arg.casefold() == "arciere" for arg in args)
             legame = "con-legame" in args
             con_alleati = "con-alleati" in args
             destinatari = [arg[3:] for arg in args if arg.startswith("su=")]
             nome, scelta, bonus, brucia = _parse_mossa([
-                arg for arg in args if arg.casefold() != "felino" and arg not in ("con-legame", "con-alleati")
+                arg for arg in args if arg.casefold() not in ("felino", "arciere") and arg not in ("con-legame", "con-alleati")
                 and not arg.startswith("su=")
             ])
             if brucia:
@@ -472,7 +505,14 @@ def _esegui_comando(stato, attore, testo, rng):
                     raise ValueError("Scegli un personaggio vivo da curare.")
                 scelta = min(("wits", "iron"), key=pg["statistiche"].get) if destinatario is pg else "wits"
             bonus += int(legame) + scelte.bonus_mossa(stato, pg, mossa)
-            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino)
+            raffiche = stato.setdefault("raffiche_arciere", {})
+            if arciere and raffiche.get(attore):
+                raise ValueError("Hai già usato la raffica di Arciere in questo scontro.")
+            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino, arciere=arciere)
+            if arciere:
+                raffiche[attore] = True
+            elif mossa == "combat/enter_the_fray":
+                raffiche.pop(attore, None)
             scelte.consuma_bonus(stato, pg, mossa)
             if mossa in scelte.CONSEGUENZE and risultato.esito["esito"] == mosse.dadi.FALLIMENTO:
                 risultato.effetti.extend(mosse.muori(pg).effetti)
@@ -523,7 +563,7 @@ def _esegui_comando(stato, attore, testo, rng):
             if esistente is not None:
                 return (
                     "Giuramento già fatto. La traccia esiste già.\n"
-                    f"{tracce.descrivi(esistente)}"
+                    f"{tracce.descrivi(esistente, mostra_id=False)}"
                 )
 
             t = tracce.nuova_traccia("voto", testo, rango, attore)
@@ -540,7 +580,7 @@ def _esegui_comando(stato, attore, testo, rng):
             stato["tracce"].append(t)
             if output := _apri_scelta(stato, attore, risultato, shlex.join(parti), traccia=t["id"]):
                 return output
-            return f"Giuramento di ferro: {tracce.descrivi(t)}\n" + _formatta(risultato)
+            return f"Giuramento di ferro: {tracce.descrivi(t, mostra_id=False)}\n" + _formatta(risultato)
         if cmd == "traccia":
             if len(args) < 3:
                 raise ValueError("Uso: /traccia <tipo> <grado> <nome>")
@@ -577,7 +617,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 ranghi = list(tracce.RANGHI)
                 t["rango"] = ranghi[min(ranghi.index(t["rango"]) + 1, len(ranghi) - 1)]
                 t["tacche"] = min(4, t["tacche"])
-                return f"Giuramento rinnovato: {tracce.descrivi(t)}"
+                return f"Giuramento rinnovato: {tracce.descrivi(t, mostra_id=False)}"
             stress = list(tracce.RANGHI).index(t["rango"]) + 1
             risultato = scelte.subisci(pg, "stress", str(stress), rng)
             t["decisione_fallimento"] = "rinuncia"
@@ -598,13 +638,12 @@ def _esegui_comando(stato, attore, testo, rng):
                 return (
                     "Questa traccia è già stata completata; "
                     "nessuna nuova ricompensa è stata registrata.\n"
-                    f"{tracce.descrivi(t)}"
+                    f"{tracce.descrivi(t, mostra_id=False)}"
                 )
 
-            predefinita = {
-                "viaggio": "reach_your_destination",
-                "combattimento": "end_the_fight",
-            }.get(t["tipo"], "fulfill_your_vow")
+            predefinita = tracce.MOSSE_CHIUSURA.get(t["tipo"])
+            if not predefinita and len(args) == 1:
+                raise ValueError("Indica la mossa di progresso per questa traccia.")
 
             risultato = mosse.risolvi_progresso(
                 pg,

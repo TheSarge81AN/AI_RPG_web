@@ -161,6 +161,25 @@ def nomi_vantaggi(pg: dict) -> list[str]:
             for chiave, sbloccate in _avanzamenti_vantaggi(pg)]
 
 
+def abilita_attiva(pg: dict, asset_id: str, indice: int) -> bool:
+    return any(asset["id"] == asset_id and asset["abilita"][indice] for asset in pg["asset"])
+
+
+def comandi_abilita(pg: dict) -> list[dict]:
+    comandi = []
+    if abilita_attiva(pg, "combat_talent/archer", 1):
+        comandi.extend((
+            {"label": "Arciere · Colpisci", "command": "/mossa colpisci arciere"},
+            {"label": "Arciere · Ti scontri", "command": "/mossa scontrati arciere"},
+        ))
+    if abilita_attiva(pg, "companion/cave_lion", 1):
+        comandi.extend((
+            {"label": "Leone delle caverne · Entra nella Mischia", "command": "/mossa entra nella mischia felino"},
+            {"label": "Leone delle caverne · Colpisci", "command": "/mossa colpisci felino"},
+        ))
+    return comandi
+
+
 def testo_abilita_sbloccate(pg: dict) -> str:
     gruppi = []
     for chiave, sbloccate in _avanzamenti_vantaggi(pg):

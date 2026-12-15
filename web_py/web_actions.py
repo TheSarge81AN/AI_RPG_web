@@ -252,13 +252,14 @@ def create_web_export(kind, adventure, party):
     elif kind == "map":
         _, path = capture_console(lambda: game.esporta_mappa_pdf_a4(adventure, party))
     else:
-        story = [
-            {**message, "parts": [
-                {**part, "text": web_suggestions.separate(part.get("text", ""), False)[0]}
-                for part in message["parts"]
-            ]} if message["role"] == "model" else message
-            for message in adventure.get("storia", [])
-        ]
+        is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+        tracks = adventure.get("stato_dungeon", {}).get("ironsworn", {}).get("tracce", []) if is_ironsworn else []
+        story = []
+        for message in adventure.get("storia", []):
+            role = message["role"]
+            parts = [{**part, "text": web_suggestions.testo_cronaca(role, part.get("text", ""), is_ironsworn, tracks)}
+                     for part in message["parts"]]
+            story.append({**message, "parts": parts})
         _, path = capture_console(lambda: game.esporta_cronaca_avventura(DB, {**adventure, "storia": story}, party))
 
     paths = path if isinstance(path, list) else [path]

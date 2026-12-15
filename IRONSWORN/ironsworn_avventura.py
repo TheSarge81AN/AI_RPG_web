@@ -9,6 +9,7 @@ from typing import Optional
 from IRONSWORN import ironsworn_bestiario as bestiario
 from IRONSWORN import ironsworn_oracoli as oracoli
 from IRONSWORN import ironsworn_sessione as sessione
+from IRONSWORN import ironsworn_tracce as tracce
 from rpg_core import prompt_contesto_narrativo
 
 CHIAVE_STATO = "ironsworn"
@@ -34,11 +35,13 @@ SCENARIO_PREDEFINITO = (
 
 def stato_avventura(adventure: dict) -> dict:
     stato = adventure.setdefault("stato_dungeon", {}).setdefault(CHIAVE_STATO, {})
-    stato.setdefault("tracce", [])
+    for traccia in stato.setdefault("tracce", []):
+        traccia["nome"] = tracce.normalizza_nome(traccia["nome"]) or traccia["nome"]
     stato.setdefault("registro", [])
     stato.setdefault("tiro_in_sospeso", {})
     stato.setdefault("costo_pericolo_in_sospeso", {})
     stato.setdefault("bonus_mossa", {})
+    stato.setdefault("raffiche_arciere", {})
     return stato
 
 
@@ -56,6 +59,7 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
         "tiro_in_sospeso": stato["tiro_in_sospeso"],
         "costo_pericolo_in_sospeso": stato["costo_pericolo_in_sospeso"],
         "bonus_mossa": stato["bonus_mossa"],
+        "raffiche_arciere": stato["raffiche_arciere"],
     }
 
 
@@ -98,6 +102,8 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
         "Descrivi i benefici come possibili finché il giocatore non ha tirato e scelto come recuperare. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
+        "Se l'esito di Colpisci o Scontrati include il bonus di Arciere, aggiungi il danno "
+        "indicato al danno del colpo e non chiedere di ritirare i dadi. "
         "Se è indicato il costo scelto di «Affronta un Pericolo», narra il successo e applica "
         "nella storia solo quel costo. Non proporre di scegliere una seconda volta e non aggiungere penalità. "
         "Se ti chiedono dello Slancio, ricorda che un pareggio con un dado sfida non lo batte "

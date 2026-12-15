@@ -12,6 +12,12 @@ from rpg_core import CONFERMA_RIASSUNTO
 _MARKER = re.compile(r"\[AZIONE PROPOSTA:[ \t]*([^\]\r\n]{1,280})\]", re.I)
 _BECMI_CHOICE = re.compile(r"\[SCELTA GIOCATORE:[ \t]*([^\]\r\n]*)\]", re.I)
 _BECMI_DICE_CALL = re.compile(r"\[CHIAMATA DADO\s*:", re.I)
+_LEGACY_TRACK_ROW = re.compile(
+    r"(?m)^(Traccia creata: |Progresso registrato: |Giuramento di ferro: |Giuramento rinnovato: )?"
+    r"[0-9a-f]{8} · (?=(?:voto|giuramento|viaggio|combattimento|legame|altro) · [^\r\n]+"
+    r" \((?:Problematico|Preoccupante|Pericoloso|Formidabile|Spaventoso|Estremo|Epico)\) "
+    r"(?:10|[0-9])/10(?: \[completata\])?$)"
+)
 _LEGACY_MOVE = re.compile(
     r"[, ]*\b(?:digita|usa|scrivi|esegui)\s+`\s*(/mossa[^\r\n`]+)`\s*[.!]?\s*\Z", re.I
 )
@@ -43,6 +49,8 @@ IRONSWORN_PROMPT = (
     "Se il giocatore ha già giurato esplicitamente nella cronaca e il giuramento manca dalle TRACCE, "
     "dai priorità alla proposta [AZIONE PROPOSTA: /traccia giuramento pericoloso Recuperare la mappa]. "
     "Adatta grado e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
+    "Solo il motore registra le tracce. Non scrivere «Traccia creata» nella narrazione. "
+    "Nella narrazione cita le tracce per nome. Usa gli identificativi soltanto nelle righe di proposta. "
     "Proponi /traccia anche per obiettivi distinti da seguire, come un viaggio o un combattimento. "
     "Se un traguardo significativo fa avanzare una traccia aperta, proponi "
     "[AZIONE PROPOSTA: /segna ID] con l'ID esatto dalle TRACCE e spiega quale risultato hai riconosciuto. "
@@ -64,6 +72,29 @@ def separate(text, ironsworn):
         return visible, None
     action = markers[0].strip() if markers else legacy[1].strip() if legacy else ""
     return visible, action
+
+
+def testo_cronaca(role, text, is_ironsworn, tracks=()):
+    if role == "model":
+        text, _ = separate(text, is_ironsworn)
+    if not is_ironsworn or (role == "user" and "\n[ESITO DEL MOTORE]\n" not in text):
+        return text
+    if role == "user":
+        text = re.sub(r"^(\[[^\]\n]+\] )(/[^\n]+)", lambda match: (
+            match[1] + ironsworn_tracce.descrivi_azione(match[2], tracks)
+        ), text, count=1)
+    text = _LEGACY_TRACK_ROW.sub(lambda match: match[1] or "Progresso registrato: ", text)
+    text = re.sub(r"(?m)^(Traccia creata: |Progresso registrato: )voto(?= · )", r"\1giuramento", text)
+    for track in tracks:
+        original_name = track["nome"]
+        name = ironsworn_tracce.normalizza_nome(original_name)
+        if original_name != name:
+            text = text.replace(original_name, name)
+        text = text.replace(f"{name} /segna {name}", name)
+        ids = [track["id"], track.get("evento_completamento")]
+        for track_id in filter(None, ids):
+            text = re.sub(rf"\b{re.escape(track_id)}\b", lambda _match: name, text)
+    return text
 
 
 def _validate(action, ironsworn):

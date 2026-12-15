@@ -288,13 +288,18 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(action, roll, [6, 4, 8])[0] == 409
 		status, data = manual('/traccia viaggio problematico Costa')
 		assert status == 200, data
-		assert manual('/segna Costa 2')[0] == 200
+		assert manual('/segna Costa 4')[0] == 200
+		coast = manual('/tracce')[1]['progress_tracks'][0]
+		assert coast['progress'] == 10 and coast['can_complete'] and not coast['can_mark']
+		assert manual('/completa Costa fulfill_your_vow')[0] == 400
+		xp_before_arrival = web.IRONSWORN_DB.carica('Aela')['xp_guadagnata']
 		status, data = manual('/completa Costa')
 		roll = data['roll_required']
 		assert status == 200 and roll['faces'] == [10, 10], data
 		status, data = manual('/completa Costa', roll, [1, 2])
 		assert status == 200 and 'contro dadi sfida 1 e 2' in data['output'] and 'd6' not in data['output'], data
 		assert manual(f"/sceltamossa slancio {data['danger_choice']['id']}")[0] == 200
+		assert web.IRONSWORN_DB.carica('Aela')['xp_guadagnata'] == xp_before_arrival
 		hero = web.IRONSWORN_DB.carica('Aela')
 		original_momentum = hero['slancio']
 		hero['slancio'] = 1
@@ -322,12 +327,51 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			assert manual('Proseguo subito.')[0] == 409
 			assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela')['slancio'] == hero['slancio']
 			command = f"/sceltacombattimento slancio {choice['id']}"
-			assert manual(command)[0] == 200
+			status, data = manual(command)
+			assert status == 200 and data['choice_resolved'], data
 			assert len(prompts) == calls + 1 and f'Ottieni +{bonus} Slancio' in prompts[-1][0]
 			assert manual(command)[0] == 400
 			after_choice = web.IRONSWORN_DB.carica('Aela')
 			assert after_choice['slancio'] == hero['slancio'] + bonus
 			hero = after_choice
+		archer = next(asset for asset in hero['asset'] if asset['id'] == 'combat_talent/archer')
+		archer['abilita'][1] = True
+		hero['slancio'] = 9
+		web.IRONSWORN_DB.salva(hero)
+		supply = hero['indicatori']['supply']
+		action = '/mossa colpisci arciere'
+		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
+		assert action in {item['command'] for item in sheet_result['comandi_abilita']}
+		calls = len(prompts)
+		roll = manual(action)[1]['roll_required']
+		status, data = manual(action, roll, [1, 10, 8])
+		assert status == 200 and 'momentum_choice' not in data, data
+		reroll = data['reroll_choice']
+		assert reroll['dice'] == [1, 10, 8]
+		assert manual('/ritiroarciere')[1]['reroll_choice'] == reroll
+		state = request('/api/state', a)[1]
+		manual_adventure = next(adventure for adventure in state['adventures'] if adventure['id'] == manual_id)
+		assert manual_adventure['danger_resumptions'] == [{'actor': 'Aela', 'command': '/ritiroarciere'}]
+		assert manual('/slancio brucia')[0] == 400
+		assert manual('Proseguo subito.')[0] == 409
+		action = f"/ritiroarciere 2 {reroll['id']}"
+		roll = manual(action)[1]['roll_required']
+		assert roll['faces'] == [10] and roll['positions'] == [1]
+		status, data = manual(action, roll, [5])
+		assert status == 200 and 'dadi sfida 5 e 8' in data['output'], data
+		assert len(prompts) == calls
+		assert manual(action)[0] == 400
+		status, data = manual('/slancio brucia ' + data['momentum_choice'])
+		assert status == 200 and 'Arciere: infliggi +2 danni' in data['output'], data
+		assert len(prompts) == calls + 1 and 'Arciere: infliggi +2 danni' in prompts[-1][0]
+		hero = web.IRONSWORN_DB.carica('Aela')
+		assert hero['indicatori']['supply'] == supply - 1 and hero['slancio'] == 3
+		assert manual('/mossa scontrati arciere')[0] == 400
+		action = '/mossa entra nella mischia ingegno'
+		roll = manual(action)[1]['roll_required']
+		assert manual(action, roll, [6, 1, 2])[0] == 200
+		assert 'roll_required' in manual('/mossa scontrati arciere')[1]
+		hero = web.IRONSWORN_DB.carica('Aela')
 		hero['slancio'] = 9
 		web.IRONSWORN_DB.salva(hero)
 		calls = len(prompts)
@@ -454,21 +498,47 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 				old = web.safe_adventures()[manual_id]
 				t = next(t for t in old['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
 				t['completata'] = True
+				t['nome'] = f"{title} /segna {title}"
 				web.DB.salva_metadati_avventura(old)
 			retry_calls = len(prompts)
-			assert manual(command)[1]['progress_tracks'][0]['vow_choice'] == decision
+			failed_track = manual(command)[1]['progress_tracks'][0]
+			assert failed_track['vow_choice'] == decision and failed_track['vow_pending']
+			assert not failed_track['can_complete'] and failed_track['name'] == title
 			assert len(prompts) == retry_calls
 			resolve = f'/esitogiuramento {track_id} {choice} {decision}'
 			status, data = manual(resolve)
 			if choice == 'rinuncia':
 				assert data['roll_required']['faces'] == [6, 10, 10]
-				status, data = manual(resolve, data['roll_required'], [4, 1, 8])
+				status, data = manual(resolve, data['roll_required'], [6, 1, 2])
+				assert status == 200 and data['danger_choice']
+				status, data = manual(f"/sceltamossa recupero {data['danger_choice']['id']}")
 			assert status == 200, data
+			declaration = f'[Aela] {"Rinuncio al" if closed else "Rinnovo il"} giuramento «{title}».'
+			assert prompts[-1][0].startswith(declaration), prompts[-1][0]
+			assert track_id not in prompts[-1][0] and decision not in prompts[-1][0]
+			assert any(m['text'].startswith(declaration) for m in data['adventure']['storia'])
+			if closed:
+				assert 'Narra la scelta già confermata' not in prompts[-1][0]
+				assert 'Narra la scelta già confermata' in prompts[-1][1]
+				legacy_text = f'[Aela] {resolve}\n[ESITO DEL MOTORE]\nGiuramento abbandonato: {title} /segna {title}.'
+				visible = web.web_suggestions.testo_cronaca('user', legacy_text, True, [
+					{'id': track_id, 'nome': title, 'evento_completamento': decision},
+				])
+				assert visible == f'{declaration}\n[ESITO DEL MOTORE]\nGiuramento abbandonato: {title}.'
 			assert manual(resolve)[0] == 400
 			t = next(t for t in web.safe_adventures()[manual_id]['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
 			assert t['completata'] is closed and t['decisione_fallimento'] == choice, t
 			if not closed:
 				assert t['tacche'] == 4 and t['rango'] == 'formidable', t
+
+		command = 'Sugello il giuramento.\n/giuramento formidabile "Portare il capo a Skerry"'
+		status, data = manual(command)
+		assert status == 200 and data['roll_required']['faces'] == [6, 10, 10], data
+		status, data = manual(command, data['roll_required'], [6, 1, 2])
+		assert status == 200, data
+		assert '[Aela] Sugello il giuramento.\n/giuramento' in prompts[-1][0]
+		assert any(t['name'] == 'Portare il capo a Skerry' and t['can_complete']
+				   for t in manual('/tracce')[1]['progress_tracks'])
 
 		status, data = manual('/mossa suffer/endure_harm iron')
 		assert status == 400 and '/danno' in data['error'], data

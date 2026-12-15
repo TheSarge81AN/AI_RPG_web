@@ -45,6 +45,7 @@ ALIAS_MOSSE = {
     "raccogliere informazioni": "gather_information",
     "curare": "heal",
     "rifornirsi": "resupply",
+    "rifornisci": "resupply",
     "accamparsi": "make_camp",
     "intraprendere un viaggio": "undertake_a_journey",
     "raggiungere la destinazione": "reach_your_destination",

@@ -174,6 +174,29 @@ class MosseTests(unittest.TestCase):
         output = sessione.esegui_comando(stato, pg["nome"], "/mossa Entra nella Mischia felino", FakeRng(6, 3, 4))
         self.assertIn("Leone delle caverne: Slancio +2 → 8", output)
 
+    def test_raffica_arciere_valida_abilita_provviste_e_mossa_prima_del_tiro(self):
+        pg = eroe()
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        comando = "/mossa scontrati arciere"
+        with self.assertRaisesRegex(ValueError, "seconda abilità"):
+            sessione.esegui_comando(stato, "Aela", comando, FakeRng())
+        pgmod.guadagna_xp(pg, 2)
+        pgmod.abilita_abilita(pg, "combat_talent/archer", 1)
+        with self.assertRaisesRegex(ValueError, "Colpisci o Ti scontri"):
+            sessione.esegui_comando(stato, "Aela", "/mossa battiti arciere", FakeRng())
+        with self.assertRaisesRegex(ValueError, "Provvista"):
+            pg["indicatori"]["supply"] = 0
+            sessione.esegui_comando(stato, "Aela", comando, FakeRng())
+        pg["indicatori"]["supply"] = 1
+        sessione.esegui_comando(stato, "Aela", comando, FakeRng(1, 8, 9))
+        tiro = sessione.tiro_in_attesa(stato, "Aela")
+        output = sessione.esegui_comando(stato, "Aela", f"/ritiroarciere 0 {tiro['id']}", FakeRng())
+        self.assertIn("Fallimento", output)
+        self.assertNotIn("+2 danni", output)
+        self.assertEqual(pg["indicatori"]["supply"], 0)
+        self.assertEqual(pg["slancio"], 2)
+
     def test_face_danger_colpo_forte(self):
         pg = eroe()
         r = mosse.risolvi_azione(pg, "face_danger", "edge", rng=FakeRng(6, 2, 3))
