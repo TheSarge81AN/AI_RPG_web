@@ -2013,13 +2013,23 @@ function showIronswornSheet(character) {
       const name = document.createElement('summary');
       name.textContent = asset.nome;
       const abilities = document.createElement('ul');
-      for (const ability of asset.abilita.filter(ability => ability.attiva)) {
+      const lockedAbilities = document.createElement('ul');
+      for (const ability of asset.abilita) {
         const item = document.createElement('li');
         item.textContent = ability.testo;
-        abilities.append(item);
+        (ability.attiva ? abilities : lockedAbilities).append(item);
       }
-      details.append(name, abilities);
+      details.append(name);
+      if (abilities.childElementCount) details.append(abilities);
       if (asset.azione && character.iniziativa !== 'scelta') details.append(actionButton(asset.azione));
+      if (lockedAbilities.childElementCount) {
+        const locked = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = 'Abilità da sbloccare';
+        locked.open = !abilities.childElementCount;
+        locked.append(title, lockedAbilities);
+        details.append(locked);
+      }
       assets.append(details);
     }
     content.append(assets);

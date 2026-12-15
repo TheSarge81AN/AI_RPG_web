@@ -187,6 +187,7 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .ironsworn-ability-commands details + details { margin-top:8px; }
 .ironsworn-ability-commands summary { padding:9px 13px; border:1px solid var(--panel-border);
     border-radius:9px; background:var(--secondary-bg); color:var(--secondary-text); cursor:pointer; font-weight:600; }
+.ironsworn-ability-commands details > details { margin:8px 0 0 12px; }
 .ironsworn-ability-commands ul { display:grid; gap:10px; list-style:none; padding:0 12px; }
 .ironsworn-ability-commands li { display:grid; justify-items:start; gap:3px; }
 .ironsworn-archer-reroll p { margin:0 0 12px; }

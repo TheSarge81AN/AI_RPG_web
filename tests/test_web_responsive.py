@@ -148,6 +148,17 @@ script = """
 	check(sheet.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato nella scheda');
 	check(sheet.includes('Vantaggi e abilità') && sheet.includes('due effetti per una singola dose'),
 	  'testo dell’abilità sbloccata nella scheda');
+	const alchemist = [...byId('inventoryContent').querySelectorAll('details')].find(
+	  details => details.querySelector(':scope > summary').textContent === 'Alchimista'
+	);
+	alchemist.querySelector(':scope > summary').click();
+	check(alchemist.querySelectorAll(':scope > ul > li').length === 2, 'abilità attive subito visibili');
+	const locked = alchemist.querySelector(':scope > details');
+	check(locked.querySelector('summary').textContent === 'Abilità da sbloccare' && !locked.open,
+	  'abilità da sbloccare in una sezione separata');
+	locked.querySelector('summary').click();
+	check(locked.open && locked.querySelector('li').textContent.includes('prepari un elisir'),
+	  'testo dell’abilità da sbloccare consultabile');
 	const bow = [...byId('inventoryContent').querySelectorAll('button')].filter(button => button.title.endsWith(' arco'));
 	check(bow.length === 1 && bow[0].textContent.includes('Attacco normale con l’arco'),
 	  'solo l’attacco consentito dall’iniziativa è visibile');
