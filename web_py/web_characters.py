@@ -123,7 +123,7 @@ EDITABLE_CHARACTER_FIELDS = (
 )
 
 
-def ironsworn_character_view(pg, ironsworn_personaggio):
+def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None):
     xp = ironsworn_personaggio.xp_disponibile(pg)
     return {
         "nome": pg["nome"],
@@ -142,27 +142,36 @@ def ironsworn_character_view(pg, ironsworn_personaggio):
         ),
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
         "abilita_sbloccate": ironsworn_personaggio.testo_abilita_sbloccate(pg),
-        "comandi_abilita": ironsworn_personaggio.comandi_abilita(pg),
+        "iniziativa": iniziativa,
+        "comandi_combattimento": ironsworn_personaggio.comandi_combattimento(pg, iniziativa),
+        "vantaggi": _ironsworn_assets(pg),
     }
 
 
-def ironsworn_advancement_view(pg):
-    assets = []
-    for owned in pg["asset"]:
-        assets.append({
+def _ironsworn_assets(pg):
+    return [
+        {
             "id": owned["id"],
             "nome": ironsworn_dati.nome_asset(owned["id"]),
             "abilita": [
                 {"testo": ironsworn_dati.testo_abilita_asset(owned["id"], indice), "attiva": enabled}
                 for indice, enabled in enumerate(owned["abilita"])
             ],
-        })
+            **({"azione": {"label": "Fabbrica frecce di qualità",
+                           "command": "/mossa procurati un vantaggio fabbrica-frecce ingegno"}}
+               if owned["id"] == "combat_talent/fletcher" and owned["abilita"][0] else {}),
+        }
+        for owned in pg["asset"]
+    ]
+
+
+def ironsworn_advancement_view(pg):
     return {
         "nome": pg["nome"],
         "xp": pgmod.xp_disponibile(pg),
         "costo_asset": pgmod.XP_PER_ASSET_NUOVO,
         "costo_abilita": pgmod.XP_PER_ABILITA,
-        "asset": assets,
+        "asset": _ironsworn_assets(pg),
     }
 
 
@@ -246,14 +255,18 @@ def adventure_view(
     is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
     if party_ironsworn is None:
         party_ironsworn = ironsworn_party(adventure, IRONSWORN_DB) if is_ironsworn else []
+    sessione_ironsworn = adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {})
+    scelta_in_sospeso = bool(sessione_ironsworn.get("costo_pericolo_in_sospeso")) or any(
+        "comando" in tiro for tiro in sessione_ironsworn.get("tiro_in_sospeso", {}).values()
+    )
     schede = []
     for pg in party_ironsworn:
         owner = (IRONSWORN_DB.proprietario(pg["nome"]) if proprietari_ironsworn is None
                  else proprietari_ironsworn.get(pg["nome"]))
-        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio),
+        iniziativa = "scelta" if scelta_in_sospeso else sessione_ironsworn.get("iniziativa", {}).get(pg["nome"])
+        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio, iniziativa=iniziativa),
                        "owned_by_current_user": owner == user["id"]})
-    tracks = (adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {})
-              .get("tracce", [])) if is_ironsworn else []
+    tracks = sessione_ironsworn.get("tracce", []) if is_ironsworn else []
     story = []
     for message in storia[-200:]:
         if not message.get("parts"):

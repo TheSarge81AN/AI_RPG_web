@@ -1939,41 +1939,92 @@ function showIronswornSheet(character) {
     `<div><dt>${ironswornStatIcon(key)}${escapeHtml(nome)}</dt><dd>${escapeHtml(character.statistiche[key])}</dd></div>`
   ).join('');
   content.append(character.origine, stats, character.riepilogo.split('\n').slice(1).join('\n'));
-  if (character.abilita_sbloccate) content.append('\n\n', character.abilita_sbloccate);
-  if (character.comandi_abilita?.length) {
+  const adventureId = activeId;
+  const canAct = [...actionActor.options].some(option => option.value === character.nome);
+  const actionButton = ({label, command}, combat = false) => {
+    const control = document.createElement(canAct ? 'button' : 'span');
+    control.textContent = label;
+    control.title = command;
+    if (canAct) {
+      control.type = 'button';
+      control.className = 'secondary';
+      control.onclick = () => {
+        if (activeId !== adventureId || ![...actionActor.options].some(option => option.value === character.nome)) return;
+        const latest = activeOnlineAdventure()?.schede_ironsworn?.find(sheet => sheet.nome === character.nome);
+        if (combat && latest && !latest.comandi_combattimento?.some(group =>
+          group.options.some(option => option.command === command)
+        )) {
+          showIronswornSheet(latest);
+          return;
+        }
+        actionActor.value = character.nome;
+        selectedActors.set(adventureId, character.nome);
+        const input = document.getElementById('action');
+        input.value = command;
+        closeInventory();
+        input.focus();
+      };
+    }
+    return control;
+  };
+  if (character.comandi_combattimento?.length || character.iniziativa) {
     const commands = document.createElement('section');
     commands.className = 'ironsworn-ability-commands';
     const heading = document.createElement('h3');
-    heading.textContent = 'Mosse delle abilità';
-    const list = document.createElement('ul');
-    const adventureId = activeId;
-    const canAct = [...actionActor.options].some(option => option.value === character.nome);
-    for (const {label, command} of character.comandi_abilita) {
-      const item = document.createElement('li');
-      const code = document.createElement('code');
-      code.textContent = command;
-      if (canAct) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'secondary';
-        button.textContent = label;
-        button.onclick = () => {
-          if (activeId !== adventureId || ![...actionActor.options].some(option => option.value === character.nome)) return;
-          actionActor.value = character.nome;
-          selectedActors.set(adventureId, character.nome);
-          const input = document.getElementById('action');
-          input.value = command;
-          closeInventory();
-          input.focus();
-        };
-        item.append(button, code);
-      } else {
-        item.append(label, code);
+    heading.textContent = 'Mosse di combattimento';
+    const status = document.createElement('p');
+    status.textContent = {
+      personaggio: 'Hai l’iniziativa.',
+      nemico: 'Il nemico ha l’iniziativa.',
+      fuori: 'Lo scontro è terminato. Puoi iniziarne un altro.',
+      scelta: 'Risolvi il tiro o la scelta in sospeso per continuare.',
+    }[character.iniziativa] || 'Iniziativa da stabilire. Scegli la mossa in base alla scena.';
+    commands.append(heading, status);
+    for (const group of character.comandi_combattimento || []) {
+      if (group.options.length === 1) {
+        const [option] = group.options;
+        const row = document.createElement('p');
+        row.append(actionButton({label: `${group.label} · ${option.label.split(' · ')[0]}`, command: option.command}, true));
+        commands.append(row);
+        continue;
       }
-      list.append(item);
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = group.label;
+      const list = document.createElement('ul');
+      for (const option of group.options) {
+        const item = document.createElement('li');
+        item.append(actionButton(option, true));
+        list.append(item);
+      }
+      details.append(summary, list);
+      commands.append(details);
     }
-    commands.append(heading, list);
     content.append(commands);
+  }
+  if (character.vantaggi?.length) {
+    const assets = document.createElement('section');
+    assets.className = 'ironsworn-ability-commands';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Vantaggi e abilità';
+    assets.append(heading);
+    for (const asset of character.vantaggi) {
+      const details = document.createElement('details');
+      const name = document.createElement('summary');
+      name.textContent = asset.nome;
+      const abilities = document.createElement('ul');
+      for (const ability of asset.abilita.filter(ability => ability.attiva)) {
+        const item = document.createElement('li');
+        item.textContent = ability.testo;
+        abilities.append(item);
+      }
+      details.append(name, abilities);
+      if (asset.azione && character.iniziativa !== 'scelta') details.append(actionButton(asset.azione));
+      assets.append(details);
+    }
+    content.append(assets);
+  } else if (character.abilita_sbloccate) {
+    content.append('\n\n', character.abilita_sbloccate);
   }
   openDrawer(`Scheda — ${character.nome}`, content);
 }

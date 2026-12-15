@@ -165,19 +165,39 @@ def abilita_attiva(pg: dict, asset_id: str, indice: int) -> bool:
     return any(asset["id"] == asset_id and asset["abilita"][indice] for asset in pg["asset"])
 
 
-def comandi_abilita(pg: dict) -> list[dict]:
-    comandi = []
+def _mosse_con_arco(opzione: str) -> list[dict]:
+    return [
+        {"label": "Colpisci · Hai l’iniziativa", "command": f"/mossa colpisci {opzione}", "contesto": "personaggio"},
+        {"label": "Scontrati · Il nemico ha l’iniziativa", "command": f"/mossa scontrati {opzione}", "contesto": "nemico"},
+    ]
+
+
+def comandi_combattimento(pg: dict, iniziativa: Optional[str] = None) -> list[dict]:
+    gruppi = []
+    if abilita_attiva(pg, "combat_talent/archer", 0) or any(
+        nome.strip().casefold().partition(" ")[0] in {"arco", "bow", "longbow", "shortbow"}
+        for nome in pg.get("inventario", [])
+    ):
+        gruppi.append({"label": "Attacco normale con l’arco", "options": _mosse_con_arco("arco")})
     if abilita_attiva(pg, "combat_talent/archer", 1):
-        comandi.extend((
-            {"label": "Arciere · Colpisci", "command": "/mossa colpisci arciere"},
-            {"label": "Arciere · Ti scontri", "command": "/mossa scontrati arciere"},
-        ))
+        gruppi.append({"label": "Raffica di Arciere (1 Provvista)", "options": _mosse_con_arco("arciere")})
     if abilita_attiva(pg, "companion/cave_lion", 1):
-        comandi.extend((
-            {"label": "Leone delle caverne · Entra nella Mischia", "command": "/mossa entra nella mischia felino"},
-            {"label": "Leone delle caverne · Colpisci", "command": "/mossa colpisci felino"},
-        ))
-    return comandi
+        gruppi.append({
+            "label": "Manda il felino all’attacco",
+            "options": [
+                {"label": "Entra nella Mischia · Inizia lo scontro", "command": "/mossa entra nella mischia felino",
+                 "contesto": "fuori"},
+                {"label": "Colpisci · Hai l’iniziativa", "command": "/mossa colpisci felino", "contesto": "personaggio"},
+            ],
+        })
+    if iniziativa in (None, "fuori"):
+        gruppi.insert(0, {"label": "Inizia lo scontro", "options": [
+            {"label": "Entra nella Mischia", "command": "/mossa entra nella mischia", "contesto": "fuori"},
+        ]})
+    for gruppo in gruppi:
+        gruppo["options"] = [opzione for opzione in gruppo["options"]
+                             if iniziativa is None or opzione["contesto"] == iniziativa]
+    return [gruppo for gruppo in gruppi if gruppo["options"]]
 
 
 def testo_abilita_sbloccate(pg: dict) -> str:

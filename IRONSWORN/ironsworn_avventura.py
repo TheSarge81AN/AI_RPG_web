@@ -42,6 +42,7 @@ def stato_avventura(adventure: dict) -> dict:
     stato.setdefault("costo_pericolo_in_sospeso", {})
     stato.setdefault("bonus_mossa", {})
     stato.setdefault("raffiche_arciere", {})
+    stato.setdefault("iniziativa", {})
     return stato
 
 
@@ -60,6 +61,7 @@ def _stato_sessione(adventure: dict, personaggi: list[dict]) -> dict:
         "costo_pericolo_in_sospeso": stato["costo_pericolo_in_sospeso"],
         "bonus_mossa": stato["bonus_mossa"],
         "raffiche_arciere": stato["raffiche_arciere"],
+        "iniziativa": stato["iniziativa"],
     }
 
 

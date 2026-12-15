@@ -17,7 +17,7 @@ AFFRONTARE_PERICOLO = "adventure/face_danger"
 SOPPORTA_DANNO = "suffer/endure_harm"
 SOPPORTA_STRESS = "suffer/endure_stress"
 MOSSE_ATTACCO_FELINO = ("combat/enter_the_fray", "combat/strike")
-MOSSE_RAFFICA_ARCIERE = ("combat/strike", "combat/clash")
+MOSSE_ATTACCO_CON_ARCO = ("combat/strike", "combat/clash")
 _ESITI = (dadi.COLPO_FORTE, dadi.COLPO_DEBOLE, dadi.FALLIMENTO)
 _TIPI_TIRO = {"action_roll": "tiro d’azione", "progress_roll": "tiro di progresso", "no_roll": "senza tiro",
               "special_roll": "tiro speciale"}
@@ -91,7 +91,7 @@ def applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
 def risolvi_azione(
     pg: dict, chiave_mossa: str, scelta: Optional[str] = None, bonus: int = 0,
     brucia: bool = False, rng: Optional[random.Random] = None, *, felino: bool = False,
-    arciere: bool = False,
+    arciere: bool = False, arco: bool = False,
 ) -> RisultatoMossa:
     """Tira una mossa con tiro di azione e applica gli effetti automatici."""
     chiave, mossa = dati.trova_mossa(chiave_mossa)
@@ -99,14 +99,15 @@ def risolvi_azione(
         raise ValueError("Per Sopporta il Danno usa /danno <punti>, così il motore può aggiornare la Salute.")
     if mossa["roll_type"] != "action_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa con tiro di azione.")
+    if arco or arciere:
+        if felino or chiave not in MOSSE_ATTACCO_CON_ARCO or scelta not in (None, "edge"):
+            raise ValueError("Per tirare con l’arco usa Colpisci o Scontrati con Scatto.")
+        scelta = "edge"
     if arciere:
-        if felino or chiave not in MOSSE_RAFFICA_ARCIERE or scelta not in (None, "edge"):
-            raise ValueError("Usa la raffica di Arciere con Colpisci o Ti scontri, tirando con Scatto.")
         if not pgmod.abilita_attiva(pg, "combat_talent/archer", 1):
             raise ValueError("Sblocca la seconda abilità di Arciere per usare la raffica.")
         if pg["indicatori"]["supply"] < 1:
             raise ValueError("Serve almeno 1 Provvista per usare la raffica di Arciere.")
-        scelta = "edge"
     if felino:
         if chiave not in MOSSE_ATTACCO_FELINO:
             raise ValueError("Puoi mandare il felino all’attacco con Entra nella Mischia o Colpisci.")
@@ -123,6 +124,10 @@ def risolvi_azione(
     risultato.note.append(f"+{nome_stat} ({valore})" + (f" {bonus:+d}" if bonus else ""))
     if felino:
         risultato.note.append("Il felino attacca.")
+    elif arciere:
+        risultato.note.append("Raffica di Arciere con l’arco.")
+    elif arco:
+        risultato.note.append("Attacchi con l’arco.")
     if brucia and esito.bruciabile:
         esito = esito.brucia(pg["slancio"])
     if esito.slancio_bruciato:

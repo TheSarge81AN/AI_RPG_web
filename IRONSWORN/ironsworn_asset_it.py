@@ -118,7 +118,7 @@ _RITUALE = "Quando celebri questo rituale, aggiungi +1 e ottieni +1 Slancio con 
 ABILITA_ASSET = {
     "archer": (
         "Quando ti procuri un vantaggio prendendoti un momento per mirare, aggiungi +1 e scegli.\n• Fidati dell’istinto: tira con +Ingegno e ottieni +2 Slancio con un successo forte.\n• Prendi la mira: tira con +Scatto e ottieni +1 Slancio con un successo.",
-        "Una volta per scontro, quando Colpisci o Ti scontri, puoi scoccare altre frecce e perdere 1 Provviste. Decidi prima del tiro. Puoi ritirare qualsiasi dado. Con un successo infliggi +2 danni e ottieni +1 Slancio.",
+        "Raffica di Arciere — Una volta per scontro, quando Colpisci o Ti scontri, puoi scoccare altre frecce e perdere 1 Provvista. Decidi prima del tiro. Puoi ritirare qualsiasi dado. Con un successo infliggi +2 danni e ottieni +1 Slancio.",
         "Quando Ti rifornisci cacciando, aggiungi +1. Con un successo ottieni +1 Slancio.",
     ),
     "berserker": (

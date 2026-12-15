@@ -146,9 +146,16 @@ script = """
 	doc.querySelector('#party .character-sheet').click();
 	const sheet = byId('inventoryContent').textContent;
 	check(sheet.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato nella scheda');
-	check(sheet.includes('Abilità sbloccate') && sheet.includes('due effetti per una singola dose'),
+	check(sheet.includes('Vantaggi e abilità') && sheet.includes('due effetti per una singola dose'),
 	  'testo dell’abilità sbloccata nella scheda');
-	byId('inventoryClose').click();
+	const bow = [...byId('inventoryContent').querySelectorAll('button')].filter(button => button.title.endsWith(' arco'));
+	check(bow.length === 1 && bow[0].textContent.includes('Attacco normale con l’arco'),
+	  'solo l’attacco consentito dall’iniziativa è visibile');
+	check(!sheet.includes(bow[0].title), 'comando visibile nel tooltip');
+	bow[0].click();
+	check(byId('action').value === bow[0].title && doc.activeElement === byId('action'),
+	  'comando di attacco normale inserito nella casella');
+	byId('action').value = '';
   }
   async function checkMomentum(doc, adventureId) {
 	const page = doc.defaultView;

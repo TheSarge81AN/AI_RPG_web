@@ -31,6 +31,7 @@ AIUTO = (
     "/mossa Accampati provviste [con-alleati] — recupera all’aperto\n"
     '/mossa Guarisci "su=Nome" — cura un alleato. Ometti il destinatario per curare te stesso\n'
     "/mossa Colpisci felino — manda il leone all’attacco se la sua seconda abilità è sbloccata\n"
+    "/mossa Colpisci arco o /mossa Scontrati arco — attacca con l’arco usando Scatto\n"
     "/mossa Colpisci arciere — usa la raffica di Arciere (1 Provvista, una volta per scontro)\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
@@ -87,6 +88,7 @@ def nuovo_stato() -> dict:
         "costo_pericolo_in_sospeso": {},
         "bonus_mossa": {},
         "raffiche_arciere": {},
+        "iniziativa": {},
     }
 
 
@@ -135,6 +137,19 @@ def _parse_mossa(argomenti: list[str]) -> tuple[str, Optional[str], int, bool]:
 def tiro_in_attesa(stato, attore):
     pending = stato.get("tiro_in_sospeso", {}).get(attore, {})
     return pending if "comando" in pending else None
+
+
+def _aggiorna_iniziativa(stato, attore, risultato):
+    iniziativa = stato.setdefault("iniziativa", {})
+    mossa, esito = risultato.mossa, risultato.esito["esito"]
+    if mossa in ("combat/battle", scelte.LOTTA):
+        iniziativa[attore] = "fuori"
+    elif mossa == "combat/enter_the_fray" and esito == mosse.dadi.COLPO_DEBOLE:
+        iniziativa[attore] = "scelta"
+    elif mossa in (*mosse.MOSSE_ATTACCO_CON_ARCO, "combat/enter_the_fray") or iniziativa.get(attore) in (
+        "personaggio", "nemico",
+    ):
+        iniziativa[attore] = "personaggio" if esito == mosse.dadi.COLPO_FORTE else "nemico"
 
 
 def comando_tiro_in_attesa(pending):
@@ -286,6 +301,7 @@ def _risolvi_costo_pericolo(stato, attore, pg, args, rng):
         else:
             risultato = mosse.risolvi_resistenza_stress(aggiornato, 1, rng, rinvia_scelta=True)
         pg.update(aggiornato)
+        _aggiorna_iniziativa(stato, attore, risultato)
         stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
         risorsa = "health" if scelta == "salute" else "spirit"
         scelta_secondaria = scelte.apri(
@@ -315,6 +331,8 @@ def _risolvi_scelta_combattimento(stato, attore, pg, args):
         raise ValueError("Scelta non valida o già risolta. Usa /sceltacombattimento per controllare.")
     scelta = args[0]
     esito = f"Scelta di combattimento: {opzioni[scelta]}."
+    if pending["mossa"] == "combat/enter_the_fray":
+        stato.setdefault("iniziativa", {})[attore] = "personaggio" if scelta == "iniziativa" else "nemico"
     if scelta == "slancio":
         bonus = 1 if pending["mossa"] == "combat/clash" else 2
         esito += f" Slancio {bonus:+d} → {pgmod.cambia_slancio(pg, bonus)}."
@@ -467,6 +485,7 @@ def _esegui_comando(stato, attore, testo, rng):
                 )
             scelte.consuma_bonus(stato, pg, id_mossa)
             pg.update(aggiornato)
+            _aggiorna_iniziativa(stato, attore, risultato)
             stato["registro"].append({"attore": attore, **risultato.per_registrazione()})
             if len(args) == 1:
                 risorsa = "health" if cmd == "danno" else "spirit"
@@ -477,16 +496,22 @@ def _esegui_comando(stato, attore, testo, rng):
         if cmd == "mossa":
             felino = any(arg.casefold() == "felino" for arg in args)
             arciere = any(arg.casefold() == "arciere" for arg in args)
+            arco = any(arg.casefold() == "arco" for arg in args)
+            fabbrica_frecce = any(arg.casefold() == "fabbrica-frecce" for arg in args)
             legame = "con-legame" in args
             con_alleati = "con-alleati" in args
             destinatari = [arg[3:] for arg in args if arg.startswith("su=")]
             nome, scelta, bonus, brucia = _parse_mossa([
-                arg for arg in args if arg.casefold() not in ("felino", "arciere") and arg not in ("con-legame", "con-alleati")
+                arg for arg in args if arg.casefold() not in ("felino", "arciere", "arco", "fabbrica-frecce")
+                and arg not in ("con-legame", "con-alleati")
                 and not arg.startswith("su=")
             ])
             if brucia:
                 raise ValueError("Tira la mossa e scegli dopo con /slancio brucia.")
             mossa, _ = dati.trova_mossa(nome)
+            if fabbrica_frecce and (mossa != scelte.FABBRICA_FRECCE
+                                    or not pgmod.abilita_attiva(pg, "combat_talent/fletcher", 0)):
+                raise ValueError("Fabbricare frecce di qualità richiede Fabbricante di frecce e Procurati un Vantaggio.")
             if mossa == scelte.GIURAMENTO:
                 raise ValueError("Per iniziare un giuramento con una traccia usa /giuramento <grado> <testo>.")
             if mossa == scelte.STRESS:
@@ -504,11 +529,14 @@ def _esegui_comando(stato, attore, testo, rng):
                 if not destinatario or destinatario.get("morto"):
                     raise ValueError("Scegli un personaggio vivo da curare.")
                 scelta = min(("wits", "iron"), key=pg["statistiche"].get) if destinatario is pg else "wits"
-            bonus += int(legame) + scelte.bonus_mossa(stato, pg, mossa)
+            bonus += int(legame) + int(fabbrica_frecce) + scelte.bonus_mossa(stato, pg, mossa)
             raffiche = stato.setdefault("raffiche_arciere", {})
             if arciere and raffiche.get(attore):
                 raise ValueError("Hai già usato la raffica di Arciere in questo scontro.")
-            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino, arciere=arciere)
+            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino, arciere=arciere, arco=arco)
+            _aggiorna_iniziativa(stato, attore, risultato)
+            if fabbrica_frecce:
+                risultato.note.append("Fabbrichi frecce di qualità.")
             if arciere:
                 raffiche[attore] = True
             elif mossa == "combat/enter_the_fray":
@@ -535,7 +563,8 @@ def _esegui_comando(stato, attore, testo, rng):
                 }
             else:
                 output = _apri_scelta(stato, attore, risultato, testo, legame=legame, con_alleati=con_alleati,
-                                      destinatario=destinatario["nome"], legami=bool(pg.get("legami"))) or output
+                                      destinatario=destinatario["nome"], legami=bool(pg.get("legami")),
+                                      fabbrica_frecce=fabbrica_frecce) or output
             return output
         if cmd == "oracolo":
             if not args:
@@ -651,6 +680,8 @@ def _esegui_comando(stato, attore, testo, rng):
                 args[1] if len(args) > 1 else predefinita,
                 rng,
             )
+            if risultato.mossa == scelte.LOTTA:
+                _aggiorna_iniziativa(stato, attore, risultato)
             if t.get("fardello") and risultato.esito["esito"] == mosse.dadi.COLPO_FORTE:
                 impatto = t["fardello"]
                 pgmod.imposta_impatto(pg, impatto, False)

@@ -341,7 +341,14 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		supply = hero['indicatori']['supply']
 		action = '/mossa colpisci arciere'
 		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
-		assert action in {item['command'] for item in sheet_result['comandi_abilita']}
+		groups = {group['label']: group['options'] for group in sheet_result['comandi_combattimento']}
+		assert sheet_result['iniziativa'] == 'nemico'
+		assert [item['command'] for item in groups['Attacco normale con l’arco']] == ['/mossa scontrati arco']
+		raffica = groups['Raffica di Arciere (1 Provvista)']
+		assert [item['command'] for item in raffica] == ['/mossa scontrati arciere']
+		assert 'Il nemico ha l’iniziativa' in raffica[0]['label']
+		action = raffica[0]['command']
+		assert 'Raffica di Arciere' in sheet_result['abilita_sbloccate']
 		calls = len(prompts)
 		roll = manual(action)[1]['roll_required']
 		status, data = manual(action, roll, [1, 10, 8])
@@ -363,6 +370,13 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(action)[0] == 400
 		status, data = manual('/slancio brucia ' + data['momentum_choice'])
 		assert status == 200 and 'Arciere: infliggi +2 danni' in data['output'], data
+		assert data['danger_choice']['command'] == '/sceltacombattimento'
+		assert manual(f"/sceltacombattimento danno {data['danger_choice']['id']}")[0] == 200
+		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
+		assert sheet_result['iniziativa'] == 'personaggio'
+		assert [item['command'] for group in sheet_result['comandi_combattimento'] for item in group['options']] == [
+			'/mossa colpisci arco', '/mossa colpisci arciere',
+		]
 		assert len(prompts) == calls + 1 and 'Arciere: infliggi +2 danni' in prompts[-1][0]
 		hero = web.IRONSWORN_DB.carica('Aela')
 		assert hero['indicatori']['supply'] == supply - 1 and hero['slancio'] == 3

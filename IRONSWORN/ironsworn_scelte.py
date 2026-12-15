@@ -25,6 +25,7 @@ SOPPORTA = (mosse.SOPPORTA_DANNO, STRESS)
 LEGAME = ("relationship/forge_a_bond", "relationship/test_your_bond")
 DESTINAZIONE = "adventure/reach_your_destination"
 LOTTA = "combat/end_the_fight"
+FABBRICA_FRECCE = "adventure/secure_an_advantage"
 ADEMPI = "quest/fulfill_your_vow"
 CERCHIO = "relationship/draw_the_circle"
 CONSEGUENZE = ("suffer/face_death", "suffer/face_desolation")
@@ -86,7 +87,10 @@ def apri(risultato, comando, riepilogo, **contesto):
     """Costruisce la scelta solo dopo che il tiro e lo Slancio sono definitivi."""
     mossa, esito = risultato.mossa, risultato.esito["esito"]
     testo_esito = contesto.pop("testo_esito", "")
-    if mossa == SOGGIORNA and esito != FALLIMENTO:
+    if contesto.pop("fabbrica_frecce", False) and esito != FALLIMENTO:
+        fase = "frecce"
+        contesto["ritorna"] = apri(risultato, comando, riepilogo, testo_esito=testo_esito)
+    elif mossa == SOGGIORNA and esito != FALLIMENTO:
         fase = "benefici"
     elif mossa == ACCAMPATI and esito != FALLIMENTO:
         fase = "benefici"
@@ -174,6 +178,11 @@ SCELTE_FISSE = {
 
 def opzioni(stato, pg, scelta):
     fase, mossa = scelta["fase"], scelta["mossa"]
+    if fase == "frecce":
+        opzioni_frecce = (Opzione("slancio", "Ottieni +1 Slancio", ((SLANCIO, 1),)),)
+        if not pg["impatti"].get("unprepared") and pg["indicatori"]["supply"] < pgmod.INDICATORE_MAX:
+            opzioni_frecce += (Opzione("provviste", "Ottieni +1 Provviste", (("supply", 1),)),)
+        return opzioni_frecce
     if fase == "battuta_arresto":
         risorse = tuple(
             Opzione(risorsa, f"Perdi 1 {pgmod.NOMI_INDICATORI[risorsa]}")
@@ -407,6 +416,8 @@ def risolvi(stato, pg, scelta, voce, testo, rng):
             tabella = "moves/endure_harm" if mossa == mosse.SOPPORTA_DANNO else "moves/endure_stress"
             esito = oracoli.tira_oracolo(tabella, rng)
             righe.append(f"d100 {esito['tiro']}: {esito['testo']}")
+    elif fase == "frecce":
+        righe.extend(mosse.applica_effetto(pg, risorsa, delta) for risorsa, delta in voce.effetti)
     elif fase == "tragitto":
         scelta["veloce"] = chiave == "veloce"
         return _prossima(scelta, "tappa", f"Scelta: {voce.etichetta}. Seleziona la traccia del viaggio.")

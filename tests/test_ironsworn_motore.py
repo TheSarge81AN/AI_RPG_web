@@ -168,6 +168,9 @@ class MosseTests(unittest.TestCase):
             sessione.esegui_comando(stato, pg["nome"], "/mossa Colpisci felino", FakeRng())
         pgmod.guadagna_xp(pg, 2)
         pgmod.abilita_abilita(pg, "companion/cave_lion", 1)
+        gruppo = next(g for g in pgmod.comandi_combattimento(pg) if g["label"] == "Manda il felino all’attacco")
+        self.assertEqual([m["command"] for m in gruppo["options"]],
+                         ["/mossa entra nella mischia felino", "/mossa colpisci felino"])
         output = sessione.esegui_comando(stato, pg["nome"], "/mossa Colpisci felino", FakeRng(3, 5, 6))
         self.assertIn("+Scatto (3)", output)
         self.assertIn("Leone delle caverne: Slancio +2 → 4", output)
@@ -183,7 +186,7 @@ class MosseTests(unittest.TestCase):
             sessione.esegui_comando(stato, "Aela", comando, FakeRng())
         pgmod.guadagna_xp(pg, 2)
         pgmod.abilita_abilita(pg, "combat_talent/archer", 1)
-        with self.assertRaisesRegex(ValueError, "Colpisci o Ti scontri"):
+        with self.assertRaisesRegex(ValueError, "Colpisci o Scontrati"):
             sessione.esegui_comando(stato, "Aela", "/mossa battiti arciere", FakeRng())
         with self.assertRaisesRegex(ValueError, "Provvista"):
             pg["indicatori"]["supply"] = 0
@@ -196,6 +199,40 @@ class MosseTests(unittest.TestCase):
         self.assertNotIn("+2 danni", output)
         self.assertEqual(pg["indicatori"]["supply"], 0)
         self.assertEqual(pg["slancio"], 2)
+
+    def test_tiro_normale_con_arco_usa_scatto_senza_spendere_provviste(self):
+        pg = pgmod.crea_personaggio("Aela", STAT, ["path/alchemist", "path/animal_kin", "companion/hound"])
+        pg["inventario"] = ["Arco corto"]
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        with self.assertRaisesRegex(ValueError, "con Scatto"):
+            sessione.esegui_comando(stato, "Aela", "/mossa colpisci arco ferro", FakeRng())
+        gruppo = next(g for g in pgmod.comandi_combattimento(pg) if g["label"] == "Attacco normale con l’arco")
+        supply = pg["indicatori"]["supply"]
+        for opzione in gruppo["options"]:
+            with self.subTest(opzione=opzione):
+                output = sessione.esegui_comando(stato, "Aela", opzione["command"], FakeRng(4, 4, 8))
+                self.assertIn("+Scatto (3)", output)
+                self.assertIn("Attacchi con l’arco.", output)
+                self.assertIsNone(sessione.tiro_in_attesa(stato, "Aela"))
+                self.assertEqual(pg["indicatori"]["supply"], supply)
+
+    def test_fabbricante_di_frecce_aggiunge_bonus_e_apre_due_scelte_su_forte(self):
+        pg = pgmod.crea_personaggio("Aela", STAT, [*ASSET[:2], "combat_talent/fletcher"])
+        pg["indicatori"]["supply"] = 3
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        comando = "/mossa procurati un vantaggio fabbrica-frecce ingegno"
+        esito = sessione.esegui_comando(stato, "Aela", comando, FakeRng(4, 4, 5))
+        self.assertIn("punteggio 6", esito)
+        scelta = sessione.scelta_mossa_in_attesa(stato, "Aela")
+        self.assertEqual(scelta["fase"], "frecce")
+        sessione.esegui_comando(stato, "Aela", f"/sceltamossa provviste {scelta['id']}", FakeRng())
+        self.assertEqual(pg["indicatori"]["supply"], 4)
+        scelta = sessione.scelta_mossa_in_attesa(stato, "Aela")
+        self.assertEqual(scelta["fase"], "scelta")
+        sessione.esegui_comando(stato, "Aela", f"/sceltamossa slancio {scelta['id']}", FakeRng())
+        self.assertEqual(pg["slancio"], 4)
 
     def test_face_danger_colpo_forte(self):
         pg = eroe()
