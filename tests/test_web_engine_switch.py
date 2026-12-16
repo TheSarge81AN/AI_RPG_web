@@ -44,7 +44,17 @@ web.AUTH_STORE.add_adventure_owner(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(owner['id'], 'iron-ui')
 web.AUTH_STORE.add_member(guest['id'], 'iron-ui')
 web.AUTH_STORE.create_session(owner['id'])
-web.game.chiama_gemini = lambda *args, **kwargs: "Inizia una nuova avventura."
+def fake_gemini(story, *args, **kwargs):
+    action = story[-1]["parts"][0]["text"]
+    if action.endswith("Propongo un voto di prova."):
+        return "Una proposta.\n[AZIONE PROPOSTA: /traccia voto pericoloso Unire il villaggio]"
+    if action.endswith("Ho fatto un passo decisivo."):
+        tracks = web.safe_adventures()['iron-ui']['stato_dungeon']['ironsworn']['tracce']
+        track = next(t for t in tracks if t['nome'] == 'Unire il villaggio')
+        return f"Un traguardo.\n[AZIONE PROPOSTA: /segna {track['id']}]"
+    return "Inizia una nuova avventura."
+
+web.game.chiama_gemini = fake_gemini
 
 script = """
 (async () => {
@@ -95,13 +105,13 @@ script = """
 	check(!document.getElementById('messages').textContent.includes('/mossa'), 'comando della proposta riservato');
 	check(document.getElementById('messages').textContent.includes('oppure digita come vuoi procedere'), 'alternativa libera');
 	const suggestedIcon = document.querySelector('.accept-suggestion [data-stat-icon="wits"]');
-	check(suggestedIcon && document.querySelector('.accept-suggestion').ariaLabel.includes('Astuzia'), 'icona Astuzia nella mossa proposta');
+	check(suggestedIcon && document.querySelector('.accept-suggestion').ariaLabel.includes('Ingegno'), 'icona Ingegno nella mossa proposta');
 	check(!document.getElementById('editPartyBtn').hidden, 'matita per il creatore Ironsworn');
 	document.querySelector('#party .character-sheet[data-character="Aela"]').click();
 	const sheetIcons = [...document.querySelectorAll('#inventoryContent [data-stat-icon]')];
 	check(sheetIcons.length === 5 && new Set(sheetIcons.map(icon => icon.textContent)).size === 5, 'cinque icone nella scheda Ironsworn');
 	check(sheetIcons.find(icon => icon.dataset.statIcon === 'wits').textContent === suggestedIcon.textContent, 'stessa icona nella proposta e nella scheda');
-	check(document.querySelector('#inventoryContent [data-stat-icon="edge"]').closest('div').querySelector('dd').textContent === '3', 'valore di Agilità nella scheda');
+	check(document.querySelector('#inventoryContent [data-stat-icon="edge"]').closest('div').querySelector('dd').textContent === '3', 'valore di Scatto nella scheda');
 	closeInventory();
 	document.querySelector('#party .inventory-button[data-character="Aela"]').click();
 	check(document.getElementById('inventoryContent').textContent.includes('Inventario vuoto'), 'inventario Ironsworn');
@@ -139,18 +149,27 @@ script = """
 	manualDiceDialog.querySelector('button[type="submit"]').click();
 	await accepted;
 	check(document.getElementById('action').value === 'Testo da conservare', 'bozza conservata');
-	check(document.getElementById('messages').textContent.includes('punteggio 7 vs 3 e 5'), 'dadi manuali nella cronaca');
+	check(document.getElementById('messages').textContent.includes('punteggio 7 contro dadi sfida 3 e 5'), 'dadi manuali nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per la mossa suggerita');
 	await dice.onclick();
 	await refresh(true);
 	check(dice.textContent === 'Auto' && !manualDiceDialog.open, 'ritorno ai tiri automatici Ironsworn');
-	document.getElementById('action').value = 'Aela: /mossa face_danger edge';
+	document.getElementById('action').value = 'Aela: /mossa gather_information wits';
 	await sendAction();
-	check(document.getElementById('messages').textContent.includes('Face Danger'), 'esito della mossa digitata nella cronaca');
+	if (document.body.classList.contains('inventory-open')) {
+	  check(document.getElementById('inventoryTitle').textContent === 'Scelta di «Raccogli Informazioni»',
+	    'il fallimento del tiro automatico apre Paga il Prezzo');
+	  const price = document.querySelector('#inventoryContent details form');
+	  check(price, 'conseguenza narrativa disponibile nel drawer');
+	  await price.onsubmit(new Event('submit', {cancelable:true}));
+	}
+	check(document.getElementById('messages').textContent.includes('Raccogli Informazioni'), 'esito della mossa digitata nella cronaca');
 	check(!document.body.classList.contains('inventory-open'), 'nessun drawer per il comando con prefisso');
 	document.getElementById('commandsBtn').click();
 	const shortcuts = Array.from(document.querySelectorAll('.command-shortcut'));
 	check(shortcuts.some(button => button.textContent.startsWith('/mossa ')), 'comandi Ironsworn');
+	check(['/giuramento ', '/esitogiuramento '].every(command => shortcuts.some(button => button.textContent.startsWith(command))),
+	  'nuovi comandi del giuramento nel menu');
 	check(['/inventario', '/zaino'].every(command => shortcuts.some(button => button.textContent === command)), 'comandi inventario Ironsworn');
 	check(!shortcuts.some(button => button.textContent.startsWith('/torcia')), 'comandi BECMI esclusi');
 	shortcuts.find(button => button.textContent === '/scheda').click();
@@ -181,13 +200,98 @@ script = """
 	await sendAction();
 	check(document.getElementById('inventoryContent').textContent.includes('Nessuna traccia'), 'nessuna traccia dal comando rifiutato');
 	closeInventory();
+	trackInput.value = '/traccia viaggio pericoloso Verso il faro';
+	await sendAction();
 	trackInput.value = '/traccia voto pericoloso Recuperare la mappa';
 	await sendAction();
 	const trackPanel = document.getElementById('inventoryContent');
 	check(trackPanel.querySelector('strong').textContent === 'Recuperare la mappa' && trackPanel.textContent.includes('0/10'), 'titolo e progresso della traccia');
+	check([...trackPanel.querySelectorAll('button')].some(button => button.textContent === 'Completa il giuramento'),
+	  'tiro di completamento disponibile anche con progresso basso');
+	const fetchBeforeProgress = window.fetch;
+	window.fetch = (url, options) => url === '/api/action'
+	  ? Promise.resolve(new Response(JSON.stringify({error:'Salvataggio non disponibile'}), {status:503}))
+	  : fetchBeforeProgress(url, options);
+	try {
+	  await trackPanel.querySelector('button').onclick();
+	  check(document.body.classList.contains('inventory-open'), 'pannello aperto se il salvataggio fallisce');
+	} finally {
+	  window.fetch = fetchBeforeProgress;
+	}
 	await trackPanel.querySelector('button').onclick();
-	check(trackPanel.textContent.includes('2/10'), 'segna progresso dal pannello');
+	check(!document.body.classList.contains('inventory-open'), 'pannello chiuso dopo il salvataggio');
+	check(document.getElementById('output').textContent ===
+	  'Progresso registrato: giuramento · Recuperare la mappa (Pericoloso) 2/10', 'conferma con il progresso aggiornato');
+	trackInput.value = '/tracce';
+	await sendAction();
+	check(trackPanel.textContent.includes('2/10'), 'progresso salvato');
 	closeInventory();
+	actorSelect.value = 'Aela';
+	actorSelect.dispatchEvent(new Event('change'));
+	const latestMessage = () => state.adventures.find(item => item.id === activeId).storia.at(-1).text;
+	for (const [action, confirmation] of [
+	  ['Propongo un voto di prova.', 'Traccia creata: giuramento · Unire il villaggio (Pericoloso) 0/10'],
+	  ['Ho fatto un passo decisivo.', 'Progresso registrato: giuramento · Unire il villaggio (Pericoloso) 2/10'],
+	]) {
+	  trackInput.value = action;
+	  await sendAction();
+	  const proposal = document.querySelector('#messages .accept-suggestion');
+	  const storyBefore = latestMessage();
+	  const fetchBeforeConfirmation = window.fetch;
+	  let actionRequests = 0;
+	  window.fetch = (url, options) => {
+	    if (url === '/api/action') actionRequests++;
+	    return fetchBeforeConfirmation(url, options);
+	  };
+	  try {
+	    proposal.click();
+	    check(document.body.classList.contains('inventory-open') &&
+	      latestMessage() === storyBefore && actionRequests === 0, 'aprire il drawer non salva la proposta');
+	    trackPanel.querySelectorAll('button')[1].click();
+	    check(!document.body.classList.contains('inventory-open') &&
+	      latestMessage() === storyBefore && actionRequests === 0, 'annullare non modifica la cronaca');
+	    proposal.click();
+	    await trackPanel.querySelector('button').onclick();
+	    check(actionRequests === 1 && latestMessage() === confirmation, 'conferma in cronaca dopo il salvataggio');
+	  } finally {
+	    window.fetch = fetchBeforeConfirmation;
+	  }
+	  closeInventory();
+	}
+
+	trackInput.value = 'Ho fatto un passo decisivo.';
+	await sendAction();
+	const duplicate = state.adventures.find(item => item.id === activeId).storia.at(-1).suggestion;
+	document.querySelector('#messages .accept-suggestion').click();
+	const reject = [...trackPanel.querySelectorAll('button')].find(button => button.textContent === 'Rifiuta proposta');
+	await reject.onclick();
+	check(!document.body.classList.contains('inventory-open') &&
+	  !document.querySelector('#messages .accept-suggestion'), 'rifiutare chiude il drawer e scarta la proposta');
+	check(latestMessage() ===
+	  'Proposta di avanzamento rifiutata. Progresso attuale: giuramento · Unire il villaggio (Pericoloso) 2/10',
+	  'il rifiuto mostra il valore salvato, senza ripetere l’avanzamento');
+	let rejectedStatus;
+	try {
+	  await api('/api/action', {adventure_id:activeId, actor:'Aela', action:duplicate.action, suggestion_id:duplicate.id});
+	} catch (error) {
+	  rejectedStatus = error.status;
+	}
+	check(rejectedStatus === 409, 'la proposta rifiutata non può più essere approvata');
+
+	trackInput.value = '/traccia viaggio pericoloso Verso il villaggio';
+	await sendAction();
+	trackInput.value = '/tracce';
+	await sendAction();
+	const trackGroups = [...trackPanel.querySelectorAll('.progress-track-group')];
+	const namesByGroup = trackGroups.map(
+	  group => [...group.querySelectorAll('strong')].map(name => name.textContent));
+	check(trackGroups.map(group => group.querySelector('h3').textContent).join('|') === 'Giuramenti|Altre tracce',
+	  'giuramenti in alto e altre tracce in una sezione separata');
+	check(JSON.stringify(namesByGroup) === JSON.stringify([
+	  ['Recuperare la mappa', 'Unire il villaggio'], ['Verso il faro', 'Verso il villaggio']
+	]), 'ordine di creazione conservato in entrambe le sezioni');
+	closeInventory();
+
 	document.getElementById('newCharBtn').click();
 	check(document.getElementById('charEngineLabel').textContent === 'Ironsworn' && !document.getElementById('ironswornCharFields').hidden, 'creazione Ironsworn');
 	const creationIcons = [...document.querySelectorAll('#ironswornStats [data-stat-icon]')];
@@ -196,8 +300,8 @@ script = """
 	const assetSelect = document.querySelector('.ironsworn-asset');
 	const hound = assetSelect.querySelector('option[value="companion/hound"]');
 	const archer = assetSelect.querySelector('option[value="combat_talent/archer"]');
-	check(hound.textContent === 'Hound — Il tuo cane è il tuo compagno fedele.', 'descrizione italiana del compagno nell’opzione');
-	check(archer.textContent.startsWith('Archer — Quando Ottieni un vantaggio'), 'descrizione italiana del talento');
+	check(hound.textContent === 'Segugio — Il tuo cane è il tuo compagno fedele.', 'nome e descrizione italiani del compagno');
+	check(archer.textContent.startsWith('Arciere — Quando ti procuri un vantaggio'), 'nome e descrizione italiani del talento');
 	assetSelect.value = hound.value;
 	assetSelect.dispatchEvent(new Event('change'));
 	check(assetSelect.nextElementSibling.textContent === 'Il tuo cane è il tuo compagno fedele.', 'descrizione italiana dell’asset selezionato');

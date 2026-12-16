@@ -9,6 +9,7 @@ from pathlib import Path
 SCENARIO = r"""
 import json
 import threading
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import web_py.web_main as web
@@ -50,7 +51,8 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		request('/api/logout', user, {})
 		_, _, user = request('/api/login', data={'username': 'player', 'password': 'Player-password-123'})
 		with web.AUTH_STORE._connect() as conn:
-			conn.execute('UPDATE web_sessions SET last_seen_at = 0 WHERE user_id = ?', (player['id'],))
+			conn.execute('UPDATE web_sessions SET last_seen_at = ? WHERE user_id = ?',
+						 (int(time.time()) - web.web_auth.PRESENCE_TTL_SECONDS, player['id']))
 		status, state, _ = request('/api/state', user)
 		assert status == 200 and not any(a['id'] == 'admin-offline' for a in state['adventures'])
 		status, data, _ = request('/api/admin', admin)
@@ -61,6 +63,22 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert 'admin-no-owner' in adventures
 		status, _, _ = request('/api/admin', user)
 		assert status == 403
+		status, public, _ = request('/api/sponsorship')
+		assert status == 200 and public['enabled'] and public['qr'].startswith('data:image/webp;base64,')
+		edit = {'enabled': True, 'url': 'https://paypal.me/SupportProject', 'qr': public['qr']}
+		assert request('/api/admin/sponsorship', data=edit)[0] == 401
+		assert request('/api/admin/sponsorship', user, edit)[0] == 403
+		assert request('/api/admin/sponsorship', admin, {**edit, 'url': 'https://paypal.me.evil.example/test'})[0] == 400
+		assert request('/api/admin/sponsorship', admin, {**edit, 'qr': 'data:image/png;base64,PGgxPg=='})[0] == 400
+		status, saved, _ = request('/api/admin/sponsorship', admin, edit)
+		assert status == 200 and saved['sponsorship'] == edit
+		assert request('/api/sponsorship')[1] == edit
+		assert request('/api/admin/sponsorship', admin, {'enabled': False, 'url': edit['url']})[0] == 200
+		assert request('/api/sponsorship')[1] == {'enabled': False}
+		assert request('/api/admin', admin)[1]['sponsorship']['qr'] == edit['qr']
+		assert request('/api/admin/sponsorship', admin, {'enabled': True, 'url': edit['url']})[0] == 200
+		assert request('/api/sponsorship')[1] == edit
+
 		status, _, _ = request('/api/admin/delete-adventure', user, {'adventure_id': 'admin-offline'})
 		assert status == 403
 		status, _, _ = request('/api/admin/delete-adventure', admin, {'adventure_id': ''})

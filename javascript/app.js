@@ -1,6 +1,8 @@
 let state = null;
 let activeId = null;
 const selectedActors = new Map();
+const actionDrafts = new Map();
+let composerAdventureId = null;
 let autoSelectAdventure = true;
 let engineMode = 'dnd';
 try {
@@ -77,6 +79,8 @@ function setDatabaseActivity(active) {
 const COMMON_COMMANDS = [
   {label:'/dm [messaggio]', value:'/dm ', description:'Invia una domanda o correzione direttamente al DM, anche su più righe, senza consumare un turno.'},
   {label:'/info [messaggio]', value:'/info ', description:'Alias di /dm.'},
+  {label:'/riassunto [testo]', value:'/riassunto ', description:'Mostra il riepilogo di questa avventura. Il proprietario può salvare un nuovo testo per il DM.'},
+  {label:'/riassunto --aggiorna', value:'/riassunto --aggiorna', description:'Integra nel riassunto gli ultimi eventi. Disponibile per il proprietario dell’avventura.'},
 ];
 const BECMI_COMMANDS = [
   ...COMMON_COMMANDS,
@@ -86,9 +90,9 @@ const BECMI_COMMANDS = [
   {label:'/livello', value:'/livello', description:'Verifica e applica gli avanzamenti dovuti per PE senza consumare un turno.'},
   {label:'/magia', value:'/magia', spellCommand:true, description:'Mostra slot e incantesimi preparati e appresi.'},
   {label:'/catalogo [personaggio]', value:'/catalogo ', description:'Mostra il catalogo generale della classe, anche per incantesimi non appresi.'},
-  {label:'/memorizza [incantesimo]', value:'/memorizza ', description:'Prepara o sostituisce un incantesimo del personaggio selezionato.'},
-  {label:'/lancia [incantesimo]', value:'/lancia ', description:'Lancia un incantesimo preparato dal personaggio selezionato, se ha uno slot disponibile.'},
-  {label:'/riposo', value:'/riposo', description:'Mostra come scegliere il tipo di riposo.'},
+  {label:'/memorizza', value:'/memorizza', description:'Scegli un incantesimo da preparare o sostituire.'},
+  {label:'/lancia', value:'/lancia', description:'Scegli un incantesimo preparato e indica il bersaglio, se serve.'},
+  {label:'/riposo', value:'/riposo', description:'Scegli il tipo di riposo.'},
   {label:'/riposo lungo', value:'/riposo lungo', description:'Applica una notte di riposo al party.'},
   {label:'/riposo breve', value:'/riposo breve', description:'Applica una pausa BECMI; per il riposo breve 5e usa /regola.'},
   {label:'/torcia [on|off|auto]', value:'/torcia ', description:'Gestisce torce; completa con on, off o auto.'},
@@ -112,21 +116,126 @@ const IRONSWORN_COMMANDS = [
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
+  {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
+  {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
+  {label:'/sceltasoggiorno', value:'/sceltasoggiorno', description:'Riprendi la scelta di recupero di Soggiorna.'},
+  {label:'/sceltamossa', value:'/sceltamossa', description:'Riprendi una scelta dopo il tiro.'},
+  {label:'/stress [n]', value:'/stress ', description:'Sopporta lo Stress con il personaggio selezionato.'},
+  {label:'/prezzo', value:'/prezzo', description:'Scegli come risolvere Paga il Prezzo.'},
   {label:'/oracolo [tabella]', value:'/oracolo ', description:'Tira su una tabella dell’oracolo.'},
   {label:'/si [probabilità]', value:'/si ', description:'Chiedi un responso sì o no all’oracolo.'},
-  {label:'/voto [rango] [testo]', value:'/voto ', description:'Giura un voto con il personaggio selezionato.'},
-  {label:'/traccia [tipo] [rango] [nome]', value:'/traccia ', description:'Crea una traccia di progresso.'},
+  {label:'/giuramento [grado] [testo]', value:'/giuramento ', description:'Fai un giuramento di ferro con il personaggio selezionato.'},
+  {label:'/traccia [tipo] [grado] [nome]', value:'/traccia ', description:'Crea una traccia di progresso.'},
   {label:'/tracce', value:'/tracce', description:'Elenca le tracce di progresso.'},
   {label:'/segna [traccia] [n]', value:'/segna ', description:'Segna il progresso su una traccia.'},
   {label:'/completa [traccia] [mossa]', value:'/completa ', description:'Esegui un tiro di progresso.'},
+  {label:'/esitogiuramento [traccia] [scelta]', value:'/esitogiuramento ', description:'Rinnova il giuramento o rinuncia dopo un fallimento.'},
   {label:'/danno [n]', value:'/danno ', description:'Applica danno al personaggio selezionato.'},
   {label:'/morte', value:'/morte', description:'Dichiara la morte del personaggio selezionato.'},
 ];
 
-function closeSidebar() {
-  document.body.classList.remove('sidebar-open');
-  document.getElementById('sidebarToggle').setAttribute('aria-expanded', 'false');
+function setSidebarOpen(open) {
+  document.body.classList.toggle('sidebar-open', open);
+  document.getElementById('sidebarToggle').setAttribute('aria-expanded', String(open));
 }
+
+function closeSidebar() { setSidebarOpen(false); }
+
+const firstGame = document.getElementById('firstGameTutorial');
+const firstGameNext = document.getElementById('firstGameNext');
+const firstGameSkip = document.getElementById('firstGameSkip');
+const mobileSidebar = window.matchMedia('(max-width: 700px)');
+let firstGameStep = 'guide';
+let firstGameDismissed = false;
+let firstGameTarget = null;
+const firstGameSteps = {
+  guide: ['rulesBtn', 'Il pulsante ? in alto accanto a Esci apre la guida alle regole.'],
+  menu: ['sidebarToggle', 'Tocca ☰ in alto a sinistra per aprire il menu.'],
+  engine: ['engineSwitch', 'Nel menu scegli BECMI o Ironsworn. La scelta determina quali personaggi e avventure puoi usare.'],
+  character: ['newCharBtn', 'Apri Nuovo personaggio, compila la scheda e premi Crea.'],
+  adventure: ['adventuresPanel', 'Crea una Nuova avventura o seleziona una sessione attiva in Avventure e premi Unisciti.'],
+};
+
+function renderFirstGame() {
+  firstGameTarget?.classList.remove('first-game-target');
+  firstGameTarget = null;
+  firstGame.hidden = !state || firstGameDismissed || state.user.first_adventure_started ||
+    state.user.first_game_tutorial_hidden;
+  if (firstGame.hidden) return;
+  if (!mobileSidebar.matches && firstGameStep === 'menu') firstGameStep = 'engine';
+  const [id, instruction] = firstGameSteps[firstGameStep];
+  const hasCharacter = charactersForEngine(engineMode).length > 0;
+  let text = instruction;
+  if (firstGameStep === 'character' && hasCharacter) {
+    text = 'Hai già un personaggio per questo modulo. Puoi usarlo o crearne un altro dal menu.';
+  }
+  if (firstGameStep === 'adventure') {
+    text += mobileSidebar.matches
+      ? ' In partita, chiudi il menu laterale e tocca «Com.» accanto alla casella del messaggio per vedere i comandi.'
+      : ' In partita, premi «Comandi» accanto alla casella del messaggio per vedere le opzioni disponibili.';
+  }
+  const labels = {
+    guide: 'Continua',
+    menu: 'Apri il menu',
+    engine: `Continua con ${engineMode === 'ironsworn' ? 'Ironsworn' : 'BECMI'}`,
+    character: hasCharacter ? 'Continua' : 'Nuovo personaggio',
+    adventure: 'Nuova avventura',
+  };
+  const instructionNode = document.getElementById('firstGameInstruction');
+  if (instructionNode.textContent !== text) instructionNode.textContent = text;
+  firstGameNext.textContent = labels[firstGameStep];
+  firstGameTarget = document.getElementById(id);
+  firstGameTarget.classList.add('first-game-target');
+}
+
+function showFirstGameStep(step) {
+  firstGameStep = step;
+  renderFirstGame();
+  if (!firstGameTarget?.closest('#sidebar')) return;
+  if (mobileSidebar.matches) setSidebarOpen(true);
+  firstGameTarget.scrollIntoView({block:'nearest'});
+}
+
+function dismissFirstGame() {
+  firstGameDismissed = true;
+  if (firstGame.contains(document.activeElement)) document.getElementById('rulesBtn').focus();
+  renderFirstGame();
+}
+
+firstGameNext.onclick = () => {
+  if (firstGame.hidden) return;
+  if (firstGameStep === 'guide') {
+    showFirstGameStep(mobileSidebar.matches && !document.body.classList.contains('sidebar-open') ? 'menu' : 'engine');
+  } else if (firstGameStep === 'menu') {
+    showFirstGameStep('engine');
+  } else if (firstGameStep === 'engine') {
+    showFirstGameStep('character');
+  } else if (firstGameStep === 'character' && charactersForEngine(engineMode).length) {
+    showFirstGameStep('adventure');
+  } else {
+    document.getElementById(firstGameStep === 'character' ? 'newCharBtn' : 'newBtn').click();
+  }
+};
+document.getElementById('firstGameLater').onclick = dismissFirstGame;
+firstGameSkip.onchange = async () => {
+  if (!firstGameSkip.checked) return;
+  const error = document.getElementById('firstGameError');
+  const userId = state.user.id;
+  firstGameSkip.disabled = true;
+  error.hidden = true;
+  try {
+    await api('/api/tutorial/skip', {});
+    if (state?.user.id === userId) dismissFirstGame();
+  } catch (e) {
+    if (state?.user.id !== userId) return;
+    firstGameSkip.checked = false;
+    error.textContent = e.message;
+    error.hidden = false;
+  } finally {
+    firstGameSkip.disabled = false;
+  }
+};
+mobileSidebar.addEventListener('change', () => showFirstGameStep(firstGameStep));
 
 let activeInventoryName = null;
 let activeDrawerCommand = null;
@@ -202,8 +311,9 @@ function closeInventory() {
 }
 
 document.getElementById('sidebarToggle').onclick = () => {
-  const open = document.body.classList.toggle('sidebar-open');
-  document.getElementById('sidebarToggle').setAttribute('aria-expanded', String(open));
+  const open = !document.body.classList.contains('sidebar-open');
+  setSidebarOpen(open);
+  if (open && !firstGame.hidden && firstGameStep === 'menu') showFirstGameStep('engine');
 };
 document.getElementById('sidebarBackdrop').onclick = closeSidebar;
 document.getElementById('inventoryBackdrop').onclick = closeInventory;
@@ -222,11 +332,13 @@ document.addEventListener('keydown', event => {
 document.getElementById('commandsBtn').onclick = openCommandsDrawer;
 
 async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
+  const generation = sessionGeneration;
   if (trackDatabaseActivity) setDatabaseActivity(true);
   try {
     const res = await fetch(url, data
       ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}
       : {signal});
+    handleUnauthorized(res, generation);
     let json;
     try { json = await res.json(); }
     catch (error) {
@@ -253,9 +365,31 @@ async function api(url, data, trackDatabaseActivity = Boolean(data), signal) {
 }
 
 let authenticated = false;
+let sessionGeneration = 0;
 let presenceInFlight = false;
 let sessionChecked = false;
 let sessionCheckInFlight = false;
+const pendingLogoutKey = 'dnd_web_pending_logout';
+let pendingLogout = false;
+let logoutRequest = null;
+try { pendingLogout = localStorage.getItem(pendingLogoutKey) === '1'; }
+catch {}
+
+function handleUnauthorized(response, generation) {
+  if (response.status === 401 && authenticated && generation === sessionGeneration) {
+    showLogin('La sessione è scaduta. Accedi di nuovo.');
+  }
+}
+
+function completeLogout() {
+  if (!pendingLogout) return Promise.resolve();
+  logoutRequest ??= api('/api/logout', {}).then(() => {
+    pendingLogout = false;
+    try { localStorage.removeItem(pendingLogoutKey); }
+    catch {}
+  }).finally(() => { logoutRequest = null; });
+  return logoutRequest;
+}
 
 async function updatePresence() {
   if (!authenticated || presenceInFlight) return;
@@ -273,9 +407,31 @@ let renderedStoryPageCount = 0;
 let storyPageIndex = 0;
 const STORY_PAGE_LINE_LIMIT = 60;
 
+async function loadLoginSponsorship() {
+  const box = document.getElementById('loginSponsorship');
+  box.hidden = true;
+  try {
+    const settings = await api('/api/sponsorship');
+    if (!settings.enabled || authenticated) return;
+    document.getElementById('sponsorshipLink').href = settings.url;
+    showSponsorshipQr(document.getElementById('sponsorshipQr'), settings.qr);
+    box.hidden = false;
+  } catch {
+    // The donation panel is optional and must not interrupt login.
+  }
+}
+
+function showSponsorshipQr(image, qr) {
+  image.hidden = !qr;
+  if (qr) image.src = qr;
+  else image.removeAttribute('src');
+}
+
 function showLogin(message = '') {
   authenticated = false;
+  sessionGeneration += 1;
   stateRefresh?.abort();
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close('cancel'));
   closeInventory();
   document.getElementById('gameView').hidden = true;
   document.getElementById('adminView').hidden = true;
@@ -284,11 +440,22 @@ function showLogin(message = '') {
   document.getElementById('loginView').hidden = false;
   document.getElementById('sessionLoading').hidden = true;
   document.getElementById('loginForm').hidden = false;
+  document.getElementById('loginPassword').value = '';
+  void loadLoginSponsorship();
   document.getElementById('loginMessage').textContent = message;
   activeId = null;
   selectedActors.clear();
+  actionDrafts.clear();
+  composerAdventureId = null;
+  document.getElementById('action').value = '';
   autoSelectAdventure = true;
   state = null;
+  firstGameStep = 'guide';
+  firstGameDismissed = false;
+  firstGameSkip.checked = false;
+  document.getElementById('firstGameError').hidden = true;
+  closeSidebar();
+  renderFirstGame();
   stateNeedsRefresh = false;
   document.getElementById('newCharBtn').disabled = true;
   document.getElementById('newBtn').disabled = true;
@@ -301,6 +468,7 @@ function showLogin(message = '') {
 
 async function showGame(user) {
   authenticated = true;
+  sessionGeneration += 1;
   document.getElementById('loginView').hidden = true;
   document.getElementById('adminView').hidden = true;
   document.getElementById('cemeteryView').hidden = true;
@@ -320,6 +488,7 @@ document.getElementById('loginForm').onsubmit = async event => {
   event.preventDefault();
   const message = document.getElementById('loginMessage');
   try {
+    await completeLogout();
     const result = await api('/api/login', {
       username:document.getElementById('loginUsername').value,
       password:document.getElementById('loginPassword').value
@@ -330,11 +499,13 @@ document.getElementById('loginForm').onsubmit = async event => {
 };
 
 document.getElementById('logoutBtn').onclick = async () => {
+  pendingLogout = true;
+  try { localStorage.setItem(pendingLogoutKey, '1'); }
+  catch {}
+  showLogin();
   try {
-    await api('/api/logout', {});
-    activeId = null;
-    showLogin();
-  } catch(e) { document.getElementById('status').textContent = e.message; }
+    await completeLogout();
+  } catch(e) { document.getElementById('loginMessage').textContent = e.message; }
 };
 
 document.getElementById('adminBtn').onclick = openAdmin;
@@ -348,6 +519,7 @@ document.getElementById('rulesBack').onclick = async () => {
   document.getElementById('gameView').hidden = false;
   document.getElementById('rulesBtn').focus();
   await refresh();
+  if (!firstGame.hidden && firstGameStep === 'guide') firstGameNext.click();
 };
 document.getElementById('cemeteryBtn').onclick = () => {
   closeSidebar();
@@ -394,6 +566,7 @@ async function loadAdmin() {
   setDatabaseActivity(true);
   try {
     const result = await api('/api/admin');
+    fillSponsorshipSettings(result.sponsorship);
     list.replaceChildren();
     let rows = document.createDocumentFragment();
     for (const [index, username] of result.users.entries()) {
@@ -481,6 +654,59 @@ async function loadAdmin() {
     setDatabaseActivity(false);
   }
 }
+
+const sponsorshipFields = document.getElementById('adminSponsorshipFields');
+const sponsorshipFile = document.getElementById('adminSponsorshipQr');
+const sponsorshipRemove = document.getElementById('adminSponsorshipRemove');
+
+function fillSponsorshipSettings(settings) {
+  document.getElementById('adminSponsorshipEnabled').checked = settings.enabled;
+  document.getElementById('adminSponsorshipUrl').value = settings.url;
+  sponsorshipFile.value = '';
+  sponsorshipRemove.checked = false;
+  document.getElementById('adminSponsorshipRemoveRow').hidden = !settings.qr;
+  showSponsorshipQr(document.getElementById('adminSponsorshipPreview'), settings.qr);
+  sponsorshipFields.disabled = false;
+}
+
+sponsorshipFile.onchange = () => {
+  if (sponsorshipFile.files.length) sponsorshipRemove.checked = false;
+};
+sponsorshipRemove.onchange = () => {
+  if (sponsorshipRemove.checked) sponsorshipFile.value = '';
+};
+
+document.getElementById('adminSponsorshipForm').onsubmit = async event => {
+  event.preventDefault();
+  const message = document.getElementById('adminSponsorshipMessage');
+  sponsorshipFields.disabled = true;
+  message.textContent = 'Salvataggio…';
+  try {
+    const settings = {
+      enabled:document.getElementById('adminSponsorshipEnabled').checked,
+      url:document.getElementById('adminSponsorshipUrl').value.trim(),
+    };
+    const file = sponsorshipFile.files[0];
+    if (file) {
+      if (file.size > 256 * 1024) throw new Error('Il QR code può occupare al massimo 256 KB.');
+      settings.qr = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Impossibile leggere il QR code.'));
+        reader.readAsDataURL(file);
+      });
+    } else if (sponsorshipRemove.checked) {
+      settings.qr = '';
+    }
+    const result = await api('/api/admin/sponsorship', settings);
+    fillSponsorshipSettings(result.sponsorship);
+    message.textContent = 'Impostazioni donazioni salvate.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    sponsorshipFields.disabled = false;
+  }
+};
 
 document.getElementById('adminUserForm').onsubmit = async event => {
   event.preventDefault();
@@ -629,16 +855,32 @@ async function deleteIronswornCharacter(name) {
   } catch(e) { alert(e.message); }
 }
 
+function ironswornAssetOptions(assets) {
+  const groups = {};
+  assets.forEach(asset => { (groups[asset.categoria] = groups[asset.categoria] || []).push(asset); });
+  return Object.entries(groups).map(([category, items]) =>
+    `<optgroup label="${escapeHtml(category)}">` + items.map(asset => {
+      const label = asset.descrizione ? `${asset.nome} — ${asset.descrizione}` : asset.nome;
+      return `<option value="${escapeHtml(asset.id)}">${escapeHtml(label)}</option>`;
+    }).join('') + '</optgroup>'
+  ).join('');
+}
+
+function ironswornAdvanceButton(name) {
+  return `<button class="level-up-button" type="button" data-character="${name}" title="Spendi XP" aria-label="Spendi XP per ${name}">&#8593;</button>`;
+}
+
 function renderIronsworn() {
   const data = state.ironsworn;
   const list = document.getElementById('ironswornCharacterList');
   list.innerHTML = data.characters.length ? data.characters.map(c =>
-    `<div class="hero"><div class="party-hero-head"><strong>${escapeHtml(c.nome)}</strong><button class="ironsworn-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div>` +
+    `<div class="hero"><div class="party-hero-head"><span><strong>${escapeHtml(c.nome)}</strong>${c.avanzamento_disponibile ? ironswornAdvanceButton(escapeHtml(c.nome)) : ''}</span><button class="ironsworn-delete danger" type="button" data-character="${escapeHtml(c.nome)}" aria-label="Elimina ${escapeHtml(c.nome)}" title="Elimina personaggio">×</button></div>` +
     `<div class="muted">${escapeHtml(c.origine)} · ${escapeHtml(c.asset.join(', '))}</div></div>`
   ).join('') : '<div class="muted">Nessun personaggio Ironsworn.</div>';
   list.querySelectorAll('.ironsworn-delete').forEach(button => {
     button.onclick = () => deleteIronswornCharacter(button.dataset.character);
   });
+  bindIronswornAdvancement(list);
   const options = data.options;
   const origin = document.getElementById('ironswornCharOrigin');
   if (!origin.options.length) {
@@ -655,17 +897,10 @@ function renderIronsworn() {
   }
   const assets = document.getElementById('ironswornAssets');
   if (!assets.children.length) {
-    const groups = {};
-    options.asset.forEach(a => { (groups[a.categoria] = groups[a.categoria] || []).push(a); });
-    const html = Object.entries(groups).map(([cat, items]) =>
-      `<optgroup label="${escapeHtml(cat)}">` + items.map(asset => {
-        const label = asset.descrizione ? `${asset.nome} — ${asset.descrizione}` : asset.nome;
-        return `<option value="${escapeHtml(asset.id)}">${escapeHtml(label)}</option>`;
-      }).join('') + '</optgroup>'
-    ).join('');
+    const html = ironswornAssetOptions(options.asset);
     const descriptions = new Map(options.asset.map(asset => [asset.id, asset.descrizione]));
     assets.innerHTML = Array.from({length: options.num_asset}, (_, index) =>
-      `<select class="ironsworn-asset" aria-label="Asset iniziale ${index + 1}">${html}</select>` +
+      `<select class="ironsworn-asset" aria-label="Vantaggio iniziale ${index + 1}">${html}</select>` +
       '<p class="muted ironsworn-asset-description"></p>'
     ).join('');
     [...assets.querySelectorAll('select')].forEach((select, index) => {
@@ -742,13 +977,26 @@ document.getElementById('manualDiceCancel').onclick = () => manualDiceDialog.clo
 
 function requestManualDice(roll) {
   const fields = document.getElementById('manualDiceFields');
+  const rollButton = document.getElementById('manualDiceRoll');
   document.getElementById('manualDiceActor').textContent = roll.actor;
   const actionRoll = roll.faces.length === 3 && roll.faces[0] === 6;
   fields.innerHTML = roll.faces.map((faces, index) => {
-    const label = actionRoll && index === 0 ? 'Dado azione (d6)'
-      : faces === 10 && roll.faces.length > 1 ? `Dado sfida ${index + 1 - Number(actionRoll)} (d10)` : `Dado d${faces}`;
+    const position = roll.positions?.[index];
+    const label = position !== undefined ? ironswornActionDice[position]
+      : actionRoll && index === 0 ? 'Dado azione (d6)'
+        : faces === 10 && roll.faces.length > 1 ? `Dado sfida ${index + 1 - Number(actionRoll)} (d10)` : `Dado d${faces}`;
     return `<label>${label}<input type="number" inputmode="numeric" min="1" max="${faces}" step="1" required></label>`;
   }).join('');
+  const counts = new Map();
+  for (const faces of roll.faces) counts.set(faces, (counts.get(faces) || 0) + 1);
+  rollButton.textContent = 'Lancia ' + [...counts].map(([faces, count]) => `${count}d${faces}`).join(' + ');
+  rollButton.disabled = false;
+  rollButton.onclick = () => {
+    fields.querySelectorAll('input').forEach((input, index) => {
+      input.valueAsNumber = Math.floor(Math.random() * roll.faces[index]) + 1;
+    });
+    rollButton.disabled = true;
+  };
   manualDiceDialog.returnValue = '';
   return new Promise(resolve => {
     manualDiceDialog.addEventListener('close', () => resolve(manualDiceDialog.returnValue === 'confirm'
@@ -917,6 +1165,7 @@ async function refresh(force = false, conditional = false) {
     }
     document.getElementById('newCharBtn').disabled = false;
     document.getElementById('newBtn').disabled = false;
+    renderFirstGame();
   } catch (e) {
     if (controller.signal.aborted) return;
     stateNeedsRefresh = true;
@@ -1099,6 +1348,7 @@ document.querySelectorAll('input[name="engineMode"]').forEach(radio => {
     document.getElementById('output').textContent = '';
     applyEngineMode();
     if (state) renderState();
+    if (!firstGame.hidden && firstGameStep === 'engine') showFirstGameStep('character');
   };
 });
 applyEngineMode();
@@ -1135,6 +1385,7 @@ document.getElementById('joinSubmit').onclick = async event => {
       adventure_id:joiningAdventureId,
       character:document.getElementById('joinCharacter').value
     });
+    dismissFirstGame();
     document.getElementById('joinDialog').close();
     selectAdventure(joiningAdventureId);
     await refresh();
@@ -1201,7 +1452,43 @@ function renderActionActor(adventure) {
 
 function renderActive(allowAutoScroll = true) {
   const adv = state?.adventures.find(a => a.id === activeId && a.joined);
+  const nextComposerId = adv?.id ?? null;
+  if (composerAdventureId !== nextComposerId) {
+    const input = document.getElementById('action');
+    if (composerAdventureId) actionDrafts.set(composerAdventureId, input.value);
+    input.value = actionDrafts.get(nextComposerId) || '';
+    composerAdventureId = nextComposerId;
+    document.getElementById('output').textContent = '';
+    if (['/riassunto', '/ritiroarciere', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa',
+      'becmi-scene', 'becmi-command'].includes(activeDrawerCommand)) closeInventory();
+  }
   renderActionActor(adv);
+  const resumptions = document.getElementById('dangerResumptions');
+  resumptions.replaceChildren();
+  const becmiChoices = adv?.becmi_choices;
+  resumptions.hidden = !adv?.danger_pending && (!becmiChoices?.length || actionActor.disabled);
+  if (becmiChoices?.length && !actionActor.disabled) {
+    const resume = document.createElement('button');
+    resume.type = 'button';
+    resume.className = 'secondary';
+    resume.textContent = 'Scegli come procedere';
+    resume.onclick = () => showBecmiChoices('Come procedi?', becmiChoices, adv.id, 'becmi-scene');
+    resumptions.append(resume);
+  }
+  for (const {actor, command} of adv?.danger_resumptions || []) {
+    const label = {
+      '/slancio': 'Riprendi la scelta dello Slancio',
+      '/ritiroarciere': 'Riprendi la raffica di Arciere',
+      '/costopericolo': 'Scegli il costo del tiro',
+      '/sceltacombattimento': 'Riprendi la scelta di combattimento',
+      '/sceltasoggiorno': 'Riprendi la scelta di Soggiorna',
+      '/sceltamossa': 'Riprendi la scelta della mossa',
+    }[command];
+    appendIronswornAction(resumptions, label, command, actor, adv.id, `${label} per ${actor}`);
+  }
+  if (adv?.danger_pending && !resumptions.hasChildNodes()) {
+    resumptions.textContent = 'Il gruppo è in attesa di una scelta per il tiro.';
+  }
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
   const title = document.getElementById('partyAdventureTitle');
@@ -1246,11 +1533,12 @@ function renderActive(allowAutoScroll = true) {
     const diceLink = showDiceLink
       ? `<a class="message-dice-link" href="${DICE_SIMULATOR_URL}" target="_blank" rel="noopener noreferrer" title="Apri i dadi online in un popup" aria-label="Apri i dadi online in un popup">${DICE_ICON}</a>`
       : '';
-    const suggestion = m.isFinalFragment !== false && m.suggestion;
+    const suggestion = !adv.danger_pending && m.isFinalFragment !== false && m.suggestion;
     const statIcon = suggestion && ironswornStatIcon(suggestion.stat);
     const statName = statIcon && state.ironsworn.options.statistiche.find(stat => stat.key === suggestion.stat)?.nome;
     const label = suggestion && escapeHtml(statName ? `${suggestion.label} con ${statName}` : suggestion.label);
-    const suggestionHtml = suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="Accetta la proposta: ${label}" aria-label="Accetta la proposta: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
+    const suggestionAction = suggestion?.requires_confirmation ? 'Rivedi la proposta' : 'Accetta la proposta';
+    const suggestionHtml = suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="${suggestionAction}: ${label}" aria-label="${suggestionAction}: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
     return `<div class="message ${isModel ? 'model' : 'user'}">${escapeHtml(m.text)}${showDiceLink ? ` ${diceLink}` : ''}${suggestionHtml}</div>`;
   }).join('');
   const pagination = document.getElementById('storyPagination');
@@ -1266,7 +1554,11 @@ function renderActive(allowAutoScroll = true) {
     renderedStoryMarkup = messageHtml;
     renderedStoryPageCount = pages.length;
     const accept = messages.querySelector('.accept-suggestion');
-    if (accept) accept.onclick = () => sendAction(adv.storia.at(-1).suggestion);
+    if (accept) accept.onclick = () => {
+      const suggestion = adv.storia.at(-1).suggestion;
+      if (suggestion.requires_confirmation) return confirmTrackSuggestion(suggestion, adv.id);
+      return sendAction(suggestion);
+    };
     messages.querySelectorAll('.message-dice-link').forEach(link => link.addEventListener('click', openDicePopup));
     if (allowAutoScroll && (adventureChanged || storyChanged && wasOnLatestPage || wasAtBottom)) {
       requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
@@ -1278,9 +1570,12 @@ function renderActive(allowAutoScroll = true) {
       if (!c) return `<div class="hero"><strong>${escapeHtml(name)}</strong><br><span class="muted">Scheda Ironsworn non trovata.</span></div>`;
       const safeName = escapeHtml(c.nome);
       const actions = c.owned_by_current_user ? partyCharacterActions(safeName) : '';
-      return `<div class="hero${c.owned_by_current_user ? '' : ' other-player'}"><div class="party-hero-head"><strong>${safeName}</strong>${actions}</div><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
+      const levelButton = c.owned_by_current_user && c.avanzamento_disponibile
+        ? ironswornAdvanceButton(safeName) : '';
+      return `<div class="hero${c.owned_by_current_user ? '' : ' other-player'}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div><div style="white-space:pre-wrap">${escapeHtml(c.riepilogo.split('\n').slice(1).join('\n'))}</div></div>`;
     }).join(''));
     bindPartyCharacterActions(party);
+    bindIronswornAdvancement(party);
     return;
   }
   renderCharacterMarkup(party, adv.party.map(name => {
@@ -1373,9 +1668,9 @@ const EDIT_CHARACTER_FIELDS = [
   ['slot_usati', 'Slot usati (JSON, es. {"1": 1})', 'json']
 ];
 const EDIT_IRONSWORN_FIELDS = [
-  ['edge', 'Agilità', 'number'], ['heart', 'Cuore', 'number'], ['iron', 'Ferro', 'number'],
-  ['shadow', 'Ombra', 'number'], ['wits', 'Astuzia', 'number'],
-  ['health', 'Salute', 'number'], ['spirit', 'Spirito', 'number'], ['supply', 'Scorte', 'number'],
+  ['edge', 'Scatto', 'number'], ['heart', 'Cuore', 'number'], ['iron', 'Ferro', 'number'],
+  ['shadow', 'Ombra', 'number'], ['wits', 'Ingegno', 'number'],
+  ['health', 'Salute', 'number'], ['spirit', 'Spirito', 'number'], ['supply', 'Provviste', 'number'],
   ['slancio', 'Slancio', 'number'], ['morto', 'Stato', 'death'],
   ['inventario', 'Inventario (una voce per riga)', 'list']
 ];
@@ -1501,6 +1796,106 @@ async function advanceCharacterLevel(button) {
   }
 }
 
+const advanceDialog = document.getElementById('ironswornAdvanceDialog');
+const advanceMessage = document.getElementById('ironswornAdvanceMessage');
+const advanceBalance = document.getElementById('ironswornAdvanceBalance');
+const upgradeFields = document.getElementById('ironswornUpgradeFields');
+const buyFields = document.getElementById('ironswornBuyFields');
+const upgradeAsset = document.getElementById('ironswornUpgradeAsset');
+const upgradeAbility = document.getElementById('ironswornUpgradeAbility');
+const buyAsset = document.getElementById('ironswornBuyAsset');
+const upgradeSubmit = document.getElementById('ironswornUpgradeSubmit');
+const buySubmit = document.getElementById('ironswornBuySubmit');
+const advanceClose = document.getElementById('ironswornAdvanceClose');
+let advancement = null;
+let advancementRequest = 0;
+let spendingXp = false;
+
+function updateAdvancementChoices() {
+  const asset = advancement.asset.find(item => item.id === upgradeAsset.value);
+  const ability = asset?.abilita[upgradeAbility.value];
+  document.getElementById('ironswornUpgradeDescription').textContent = ability?.testo || '';
+  document.getElementById('ironswornBuyDescription').textContent =
+    state.ironsworn.options.asset.find(item => item.id === buyAsset.value)?.descrizione || '';
+  upgradeSubmit.disabled = spendingXp || !ability || advancement.xp < advancement.costo_abilita;
+  buySubmit.disabled = spendingXp || !buyAsset.value || advancement.xp < advancement.costo_asset;
+}
+
+upgradeAsset.onchange = () => {
+  const asset = advancement.asset.find(item => item.id === upgradeAsset.value);
+  upgradeAbility.replaceChildren(new Option('Seleziona un’abilità', ''));
+  asset?.abilita.forEach((ability, index) => {
+    if (!ability.attiva) upgradeAbility.add(new Option(`Abilità ${index + 1}`, index));
+  });
+  upgradeAbility.disabled = !asset;
+  updateAdvancementChoices();
+};
+upgradeAbility.onchange = buyAsset.onchange = updateAdvancementChoices;
+
+function renderIronswornAdvancement(details) {
+  advancement = details;
+  advanceBalance.textContent = `${details.xp} XP disponibili`;
+  upgradeSubmit.textContent = `Sblocca abilità · ${details.costo_abilita} XP`;
+  buySubmit.textContent = `Acquisisci vantaggio · ${details.costo_asset} XP`;
+  const upgradable = details.asset.filter(asset => asset.abilita.some(ability => !ability.attiva));
+  upgradeAsset.replaceChildren(new Option(upgradable.length ? 'Seleziona un vantaggio' : 'Nessuna abilità da sbloccare', ''));
+  upgradable.forEach(asset => upgradeAsset.add(new Option(asset.nome, asset.id)));
+  const owned = new Set(details.asset.map(asset => asset.id));
+  buyAsset.innerHTML = '<option value="">Seleziona un vantaggio</option>' +
+    ironswornAssetOptions(state.ironsworn.options.asset.filter(asset => !owned.has(asset.id)));
+  upgradeFields.hidden = buyFields.hidden = false;
+  upgradeAsset.onchange();
+}
+
+function bindIronswornAdvancement(root) {
+  root.querySelectorAll('.level-up-button').forEach(button => {
+    button.onclick = async () => {
+      const request = ++advancementRequest;
+      const name = button.dataset.character;
+      advanceDialog.querySelector('h2').textContent = `Avanzamento di ${name}`;
+      advanceBalance.textContent = 'Caricamento…';
+      advanceMessage.textContent = '';
+      upgradeFields.hidden = buyFields.hidden = true;
+      closeSidebar();
+      advanceDialog.showModal();
+      try {
+        const result = await api('/api/ironsworn/character/advance', {character:name, operation:'load'});
+        if (advanceDialog.open && request === advancementRequest) renderIronswornAdvancement(result.advancement);
+      } catch (error) {
+        if (advanceDialog.open && request === advancementRequest) advanceBalance.textContent = error.message;
+      }
+    };
+  });
+}
+
+advanceClose.onclick = () => advanceDialog.close();
+advanceDialog.addEventListener('cancel', event => { if (spendingXp) event.preventDefault(); });
+document.getElementById('ironswornAdvanceForm').onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.submitter;
+  if (!submit || submit.disabled || spendingXp) return;
+  const operation = submit.value;
+  const payload = {character:advancement.nome, operation, asset:buyAsset.value};
+  if (operation === 'upgrade') {
+    payload.asset = upgradeAsset.value;
+    payload.ability = Number(upgradeAbility.value);
+  }
+  spendingXp = advanceClose.disabled = true;
+  updateAdvancementChoices();
+  advanceMessage.textContent = '';
+  try {
+    const result = await api('/api/ironsworn/character/advance', payload);
+    renderIronswornAdvancement(result.advancement);
+    advanceMessage.textContent = operation === 'upgrade' ? 'Abilità sbloccata.' : 'Carta aggiunta.';
+    await refresh(true).catch(reportPollingError);
+  } catch (error) {
+    advanceMessage.textContent = error.message;
+  } finally {
+    spendingXp = advanceClose.disabled = false;
+    updateAdvancementChoices();
+  }
+};
+
 async function showCharacterDrawer(name, title, command, loading, emptyMessage) {
   openDrawer(title, loading, name, command);
   const requestId = drawerRequestId;
@@ -1544,6 +1939,103 @@ function showIronswornSheet(character) {
     `<div><dt>${ironswornStatIcon(key)}${escapeHtml(nome)}</dt><dd>${escapeHtml(character.statistiche[key])}</dd></div>`
   ).join('');
   content.append(character.origine, stats, character.riepilogo.split('\n').slice(1).join('\n'));
+  const adventureId = activeId;
+  const canAct = [...actionActor.options].some(option => option.value === character.nome);
+  const actionButton = ({label, command}, combat = false) => {
+    const control = document.createElement(canAct ? 'button' : 'span');
+    control.textContent = label;
+    control.title = command;
+    if (canAct) {
+      control.type = 'button';
+      control.className = 'secondary';
+      control.onclick = () => {
+        if (activeId !== adventureId || ![...actionActor.options].some(option => option.value === character.nome)) return;
+        const latest = activeOnlineAdventure()?.schede_ironsworn?.find(sheet => sheet.nome === character.nome);
+        if (combat && latest && !latest.comandi_combattimento?.some(group =>
+          group.options.some(option => option.command === command)
+        )) {
+          showIronswornSheet(latest);
+          return;
+        }
+        actionActor.value = character.nome;
+        selectedActors.set(adventureId, character.nome);
+        const input = document.getElementById('action');
+        input.value = command;
+        closeInventory();
+        input.focus();
+      };
+    }
+    return control;
+  };
+  if (character.comandi_combattimento?.length || character.iniziativa) {
+    const commands = document.createElement('section');
+    commands.className = 'ironsworn-ability-commands';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Mosse di combattimento';
+    const status = document.createElement('p');
+    status.textContent = {
+      personaggio: 'Hai l’iniziativa.',
+      nemico: 'Il nemico ha l’iniziativa.',
+      fuori: 'Lo scontro è terminato. Puoi iniziarne un altro.',
+      scelta: 'Risolvi il tiro o la scelta in sospeso per continuare.',
+    }[character.iniziativa] || 'Iniziativa da stabilire. Scegli la mossa in base alla scena.';
+    commands.append(heading, status);
+    for (const group of character.comandi_combattimento || []) {
+      if (group.options.length === 1) {
+        const [option] = group.options;
+        const row = document.createElement('p');
+        row.append(actionButton({label: `${group.label} · ${option.label.split(' · ')[0]}`, command: option.command}, true));
+        commands.append(row);
+        continue;
+      }
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = group.label;
+      const list = document.createElement('ul');
+      for (const option of group.options) {
+        const item = document.createElement('li');
+        item.append(actionButton(option, true));
+        list.append(item);
+      }
+      details.append(summary, list);
+      commands.append(details);
+    }
+    content.append(commands);
+  }
+  if (character.vantaggi?.length) {
+    const assets = document.createElement('section');
+    assets.className = 'ironsworn-ability-commands';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Vantaggi e abilità';
+    assets.append(heading);
+    for (const asset of character.vantaggi) {
+      const details = document.createElement('details');
+      const name = document.createElement('summary');
+      name.textContent = asset.nome;
+      const abilities = document.createElement('ul');
+      const lockedAbilities = document.createElement('ul');
+      for (const ability of asset.abilita) {
+        const item = document.createElement('li');
+        item.textContent = ability.testo;
+        (ability.attiva ? abilities : lockedAbilities).append(item);
+      }
+      details.append(name);
+      if (abilities.childElementCount) details.append(abilities);
+      if (asset.azione && character.iniziativa !== 'scelta') details.append(actionButton(asset.azione));
+      if (lockedAbilities.childElementCount) {
+        const locked = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = 'Abilità da sbloccare';
+        locked.open = !abilities.childElementCount;
+        locked.append(title, lockedAbilities);
+        details.append(locked);
+      }
+      assets.append(details);
+    }
+    content.append(assets);
+  } else if (character.abilita_sbloccate) {
+    content.append('\n\n', character.abilita_sbloccate);
+  }
   openDrawer(`Scheda — ${character.nome}`, content);
 }
 
@@ -1724,6 +2216,7 @@ async function saveDiaryNote() {
 
 const characterDialog = document.getElementById('characterDialog');
 const adventureDialog = document.getElementById('adventureDialog');
+let newBecmiAdventureId = null;
 
 function openCreationDialog(dialog) {
   dialog.showModal();
@@ -1731,9 +2224,20 @@ function openCreationDialog(dialog) {
   stateRefresh = null;
 }
 
-for (const dialog of [characterDialog, adventureDialog]) {
-  dialog.addEventListener('close', () => refresh().catch(reportPollingError));
-}
+characterDialog.addEventListener('close', () => refresh().catch(reportPollingError));
+adventureDialog.addEventListener('close', async () => {
+  const adventureId = newBecmiAdventureId;
+  newBecmiAdventureId = null;
+  const startingDrawer = drawerRequestId;
+  try {
+    await refresh();
+    if (!adventureId || activeId !== adventureId || actionActor.disabled || drawerRequestId !== startingDrawer) return;
+    const choices = state?.adventures.find(item => item.id === adventureId)?.becmi_choices;
+    if (choices?.length) showBecmiChoices('Come procedi?', choices, adventureId, 'becmi-scene');
+  } catch (error) {
+    reportPollingError(error);
+  }
+});
 
 const createCharButton = document.getElementById('createChar');
 const cancelCharButton = document.getElementById('cancelChar');
@@ -1853,6 +2357,7 @@ document.getElementById('characterForm').onsubmit = async (event) => {
       await api('/api/character', payload);
     }
     characterDialog.close();
+    if (!firstGame.hidden && firstGameStep === 'character') showFirstGameStep('adventure');
     document.getElementById('charName').value = '';
   } catch (error) {
     showCharacterError(error.message);
@@ -1898,9 +2403,11 @@ createAdventureButton.onclick = async (event) => {
       regole_aggiuntive:[...document.querySelectorAll('#additionalRulesOptions input:checked')].map(input => input.value)
     });
     activeId = result.adventure.id;
+    dismissFirstGame();
     autoSelectAdventure = true;
     engineMode = document.getElementById('advEngine').value;
     saveEngineMode();
+    if (result.adventure.becmi_choices?.length) newBecmiAdventureId = result.adventure.id;
     adventureDialog.close();
   } catch(e) { alert(e.message); }
   finally {
@@ -1910,10 +2417,14 @@ createAdventureButton.onclick = async (event) => {
   }
 };
 
-document.getElementById('sendBtn').onclick = sendAction;
-document.getElementById('action').onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAction(); }
-};
+const sendButton = document.getElementById('sendBtn');
+sendButton.onclick = sendAction;
+document.getElementById('action').addEventListener('keydown', event => {
+  if (mobileSidebar.matches || event.isComposing || event.key !== 'Enter' ||
+      !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  if (!event.repeat) sendButton.click();
+});
 function isExportCommand(action) {
   const command = action.trim().toLowerCase().replace(/\s+/g, ' ');
   return command === '/help pdf' || command === '/comandi pdf' || command.startsWith('/esporta') ||
@@ -1923,11 +2434,13 @@ function isExportCommand(action) {
 }
 
 async function downloadExport(command) {
+  const generation = sessionGeneration;
   const response = await fetch('/api/export', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({adventure_id:activeId, command})
   });
+  handleUnauthorized(response, generation);
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
     throw new Error(result.error || `Errore HTTP ${response.status}`);
@@ -1959,66 +2472,256 @@ function appendIronswornAction(content, label, action, actor, adventureId, acces
   content.append(button);
 }
 
+const ironswornActionDice = ['Dado azione (d6)', 'Primo dado sfida (d10)', 'Secondo dado sfida (d10)'];
+
+function showArcherReroll(result, adventureId) {
+  const {id, dice} = result.reroll_choice;
+  const form = document.createElement('form');
+  form.className = 'ironsworn-archer-reroll';
+  const choices = document.createElement('fieldset');
+  const legend = document.createElement('legend');
+  legend.textContent = 'Dadi da ritirare';
+  choices.append(legend);
+  const summary = document.createElement('p');
+  summary.textContent = result.output;
+  const confirm = document.createElement('button');
+  confirm.textContent = 'Ritira i dadi selezionati';
+  confirm.disabled = true;
+  const inputs = dice.map((value, index) => {
+    const row = document.createElement('div');
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    label.append(input, ` ${ironswornActionDice[index]} · ${value}`);
+    row.append(label);
+    choices.append(row);
+    return input;
+  });
+  choices.onchange = () => { confirm.disabled = !inputs.some(input => input.checked); };
+  const actions = document.createElement('div');
+  actions.className = 'ironsworn-archer-actions';
+  actions.append(confirm);
+  appendIronswornAction(actions, 'Mantieni tutti i dadi', `/ritiroarciere 0 ${id}`, result.track_actor, adventureId);
+  form.append(summary, choices, actions);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const mask = inputs.reduce((value, input, index) => value | (input.checked ? 1 << index : 0), 0);
+    if (activeId === adventureId && mask) return sendAction({action: `/ritiroarciere ${mask} ${id}`, actor: result.track_actor});
+  };
+  openDrawer('Raffica di Arciere', form, null, '/ritiroarciere');
+}
+
+function showBecmiChoices(title, options, adventureId, kind, actor, message) {
+  const content = document.createDocumentFragment();
+  const list = document.createElement('div');
+  list.className = 'becmi-choices';
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.hidden = !message;
+  status.textContent = message || '';
+  content.append(list, status);
+  async function submit(option, action) {
+    if (activeId !== adventureId) return;
+    status.hidden = true;
+    await sendAction({...option, action, actor});
+    if (activeDrawerCommand === kind && status.isConnected) {
+      status.textContent = document.getElementById('output').textContent;
+      status.hidden = !status.textContent;
+    }
+  }
+  for (const option of options) {
+    const button = document.createElement('button');
+    button.className = 'secondary';
+    button.textContent = option.label;
+    if (!option.field) {
+      button.type = 'button';
+      button.onclick = () => submit(option, option.action);
+      list.append(button);
+      continue;
+    }
+    const {label, max, separator = ' '} = option.field;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = option.label;
+    const form = document.createElement('form');
+    const prompt = document.createElement('label');
+    const field = document.createElement('input');
+    if (max === undefined) {
+      field.maxLength = 160;
+      button.textContent = 'Lancia';
+    } else {
+      field.type = 'number';
+      field.min = 0;
+      field.max = max;
+      field.value = Math.min(1, max);
+      field.required = true;
+      button.textContent = 'Conferma';
+    }
+    prompt.append(label, field);
+    form.append(prompt, button);
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const value = field.value.trim();
+      return submit(option, option.action + (value ? separator + value : ''));
+    };
+    details.append(summary, form);
+    list.append(details);
+  }
+  if (kind === 'becmi-scene') {
+    const custom = document.createElement('button');
+    custom.type = 'button';
+    custom.className = 'secondary';
+    custom.textContent = 'Scrivi un’altra azione';
+    custom.onclick = () => {
+      closeInventory();
+      document.getElementById('action').focus();
+    };
+    list.append(custom);
+  }
+  openDrawer(title, content, null, kind);
+}
+
+function confirmTrackSuggestion(suggestion, adventureId) {
+  const actor = actionActor.value;
+  const content = document.createDocumentFragment();
+  const summary = document.createElement('p');
+  summary.textContent = suggestion.label;
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.textContent = 'Conferma';
+  confirm.onclick = () => {
+    if (activeId === adventureId) return sendAction({...suggestion, actor});
+  };
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'secondary';
+  cancel.textContent = 'Annulla';
+  cancel.onclick = closeInventory;
+  const reject = document.createElement('button');
+  reject.type = 'button';
+  reject.className = 'secondary';
+  reject.textContent = 'Rifiuta proposta';
+  reject.onclick = () => {
+    if (activeId === adventureId) return sendAction({...suggestion, actor, reject: true});
+  };
+  content.append(summary, confirm, cancel, reject);
+  openDrawer('Conferma modifica della traccia', content);
+}
+
 function showProgressTracks(tracks, actor, adventureId, title) {
   const content = document.createDocumentFragment();
+  const vows = document.createElement('section');
+  const otherTracks = document.createElement('section');
   if (!tracks.length) content.append('Nessuna traccia di progresso.');
   for (const track of tracks) {
-    const row = document.createElement('section');
+    const row = document.createElement('article');
+    row.className = 'progress-track';
     const name = document.createElement('strong');
     name.textContent = track.name;
     const details = document.createElement('p');
-    details.textContent = `${track.kind} · ${track.rank} · ${track.progress}/10${track.abandoned ? ' · Abbandonata' : track.completed ? ' · Completata' : ''}`;
+    details.textContent = `${track.kind_label ?? (track.kind === 'voto' ? 'giuramento' : track.kind)} · ${track.rank} · ${track.progress}/10${track.abandoned ? ' · Abbandonata' : track.completed ? ' · Completata' : ''}`;
     row.append(name, details);
+    if (track.vow_pending) details.textContent += ' · Fallimento: scelta in sospeso';
     if (track.vow_choice) {
-      details.textContent += ' · Fallimento: scelta in sospeso';
-      appendIronswornAction(row, 'Rinnova il voto', `/esitovoto ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
-      appendIronswornAction(row, 'Rinuncia al voto', `/esitovoto ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
-    } else if (track.can_mark) {
+      appendIronswornAction(row, 'Rinnova il giuramento', `/esitogiuramento ${track.id} rinnova ${track.vow_choice}`, actor, adventureId);
+      appendIronswornAction(row, 'Rinuncia al giuramento', `/esitogiuramento ${track.id} rinuncia ${track.vow_choice}`, actor, adventureId);
+    }
+    if (track.can_mark) {
       appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
     }
-    content.append(row);
+    if (track.can_complete) {
+      const label = {
+        voto: 'Completa il giuramento',
+        viaggio: 'Raggiungi la destinazione',
+        combattimento: 'Poni fine allo scontro',
+      }[track.kind];
+      appendIronswornAction(row, label, `/completa ${track.id}`, actor, adventureId, `${label}: ${track.name}`);
+    }
+    (track.kind === 'voto' ? vows : otherTracks).append(row);
+  }
+  for (const [group, label] of [[vows, 'Giuramenti'], [otherTracks, 'Altre tracce']]) {
+    if (!group.childElementCount) continue;
+    group.className = 'progress-track-group';
+    const heading = document.createElement('h3');
+    heading.textContent = label;
+    group.prepend(heading);
+    content.append(group);
   }
   openDrawer(title, content);
 }
 
 async function sendAction(suggestion) {
   if (!activeId) { alert('Seleziona un\'avventura.'); return; }
+  const adventureId = activeId;
   const actionInput = document.getElementById('action');
   const proposed = suggestion?.action;
   const action = proposed || actionInput.value.trim();
   if (!action) return;
   const send = document.getElementById('sendBtn');
   if (send.disabled) return;
+  const startingDrawer = drawerRequestId;
+  const previousBecmiChoice = state?.adventures.find(item => item.id === adventureId)?.becmi_choices?.[0]?.id;
   send.disabled = true;
   document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
   try {
     if (isExportCommand(action)) {
       const filename = await downloadExport(action);
+      if (activeId !== adventureId) return;
       actionInput.value = '';
       document.getElementById('output').textContent = '';
       openDrawer('Esportazione', `Download avviato: ${filename}`);
       return;
     }
     const payload = {
-      adventure_id:activeId, action, actor:suggestion?.actor || actionActor.value,
+      adventure_id:adventureId, action, actor:suggestion?.actor || actionActor.value,
       group:!actionActor.disabled && actionActor.value === '',
-      suggestion_id:proposed ? suggestion.id : undefined
+      suggestion_id:proposed ? suggestion.id : undefined,
+      reject_suggestion:suggestion?.reject || undefined
     };
     let result = await api('/api/action', payload);
     let values = [];
     while (result.roll_required) {
+      if (activeId !== payload.adventure_id) return;
       document.getElementById('output').textContent = '';
       const rolled = await requestManualDice(result.roll_required);
-      if (!rolled) return;
+      if (!rolled || activeId !== payload.adventure_id) return;
       values = values.concat(rolled);
       document.getElementById('output').textContent = 'Il Dungeon Master sta valutando...';
       result = await api('/api/action', {...payload, manual_roll:{id:result.roll_required.id, values}});
     }
-    if (!proposed) actionInput.value = '';
-    document.getElementById('output').textContent = '';
-    await refresh();
-    const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
-    if (result.momentum_choice && activeId === payload.adventure_id) {
+    if (!proposed) {
+      if (composerAdventureId === payload.adventure_id && actionInput.value.trim() === action) {
+        actionInput.value = '';
+      } else if (actionDrafts.get(payload.adventure_id)?.trim() === action) {
+        actionDrafts.delete(payload.adventure_id);
+      }
+    }
+    if (activeId !== payload.adventure_id) {
+      await refresh();
+      return;
+    }
+    const output = document.getElementById('output');
+    output.textContent = '';
+    if (result.becmi_command_choice) {
+      const {title, options, actor, message} = result.becmi_command_choice;
+      if (drawerRequestId === startingDrawer) showBecmiChoices(title, options, adventureId, 'becmi-command', actor, message);
+      return;
+    }
+    if (result.progress_marked || result.suggestion_rejected) {
+      if (activeId === payload.adventure_id) {
+        if (drawerRequestId === startingDrawer && document.body.classList.contains('inventory-open')) closeInventory();
+        output.textContent = result.output;
+        await refresh();
+      }
+      return;
+    }
+    if (result.reroll_choice) {
+      showArcherReroll(result, payload.adventure_id);
+      void refresh().catch(() => {});
+      return;
+    }
+    if (result.momentum_choice) {
+      if (activeId !== payload.adventure_id) return;
       const content = document.createDocumentFragment();
       const summary = document.createElement('p');
       summary.textContent = result.output;
@@ -2026,20 +2729,82 @@ async function sendAction(suggestion) {
       appendIronswornAction(content, 'Brucia Slancio', `/slancio brucia ${result.momentum_choice}`, result.track_actor, payload.adventure_id);
       appendIronswornAction(content, 'Mantieni il risultato', `/slancio mantieni ${result.momentum_choice}`, result.track_actor, payload.adventure_id);
       openDrawer('Scelta dello Slancio', content);
+      return;
+    }
+    if (result.danger_choice) {
+      const {id, options, summary: recap, command, title} = result.danger_choice;
+      const content = document.createDocumentFragment();
+      const summary = document.createElement('p');
+      summary.textContent = recap || result.output;
+      content.append(summary);
+      for (const {value, label, field} of options) {
+        const choice = `${command} ${value} ${id}`;
+        if (!field) {
+          appendIronswornAction(content, label, choice, result.track_actor, payload.adventure_id);
+          continue;
+        }
+        const details = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = label;
+        const form = document.createElement('form');
+        const instruction = document.createElement('label');
+        const input = document.createElement('input');
+        input.maxLength = 280;
+        instruction.append(field, input);
+        const confirm = document.createElement('button');
+        confirm.textContent = 'Conferma';
+        form.append(instruction, confirm);
+        form.onsubmit = (event) => {
+          event.preventDefault();
+          if (activeId !== payload.adventure_id) return;
+          const text = input.value.trim().replaceAll("'", "'\\''");
+          return sendAction({action: `${choice} '${text}'`, actor: result.track_actor});
+        };
+        details.append(title, form);
+        content.append(details);
+      }
+      openDrawer(title, content, null, command);
+      void refresh().catch(() => {});
+      return;
+    }
+    if (result.choice_resolved && drawerRequestId === startingDrawer) closeInventory();
+    const returnedChoice = result.adventure?.becmi_choices?.[0]?.id;
+    const becmiDrawerResolved = result.adventure && drawerRequestId === startingDrawer &&
+      ((activeDrawerCommand === 'becmi-scene' && returnedChoice !== previousBecmiChoice) ||
+       (activeDrawerCommand === 'becmi-command' && proposed));
+    if (becmiDrawerResolved) closeInventory();
+    const refreshedDrawer = drawerRequestId;
+    await refresh();
+    if (activeId !== payload.adventure_id) return;
+    const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
+    const currentBecmiChoices = state.adventures.find(item => item.id === adventureId)?.becmi_choices;
+    if (returnedChoice && returnedChoice !== previousBecmiChoice &&
+        returnedChoice === currentBecmiChoices?.[0]?.id && !actionActor.disabled &&
+        drawerRequestId === refreshedDrawer && (startingDrawer === refreshedDrawer || becmiDrawerResolved)) {
+      showBecmiChoices('Come procedi?', currentBecmiChoices, adventureId, 'becmi-scene');
     } else if (result.progress_tracks && activeId === payload.adventure_id) {
       showProgressTracks(result.progress_tracks, result.track_actor, payload.adventure_id, result.track_title);
     } else if (sheet) {
       showIronswornSheet(sheet);
+    } else if (result.choice_resolved) {
+      output.textContent = result.output.split('\n').at(-1);
     } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
-      const command = action.trim().split(/\s+/, 1)[0];
-      openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.');
-    } else if (action.startsWith('/slancio ') && !result.momentum_choice) {
+      const command = action.split(/\s+/, 1)[0].toLowerCase();
+      openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,
+        command === '/riassunto' ? command : null);
+    } else if (['/slancio ', '/costopericolo ', '/sceltacombattimento ', '/sceltasoggiorno '].some(command => action.startsWith(command))) {
       closeInventory();
     } else if (typeof result.rule_result === 'string') {
       openDrawer('Esito deterministico /regola', result.rule_result);
     }
   } catch(e) {
-    document.getElementById('output').textContent = e.message;
+    if (activeId === adventureId) {
+      document.getElementById('output').textContent = e.message;
+      if (e.status === 409 && activeDrawerCommand === 'becmi-scene' && suggestion?.id) {
+        closeInventory();
+        await refresh().catch(() => {});
+      }
+    }
   } finally {
     send.disabled = false;
   }
@@ -2047,6 +2812,11 @@ async function sendAction(suggestion) {
 
 async function initialize() {
   if (sessionChecked || sessionCheckInFlight) return;
+  if (pendingLogout) {
+    sessionChecked = true;
+    showLogin();
+    return;
+  }
   sessionCheckInFlight = true;
   try {
     const session = await api('/api/session');
@@ -2066,11 +2836,9 @@ async function initialize() {
 }
 
 function reportPollingError(error) {
-  if (error.status === 401) showLogin('La sessione è scaduta. Accedi di nuovo.');
-  else {
-    console.error('Aggiornamento della sessione non riuscito:', error);
-    document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${error.message}`;
-  }
+  if (error.status === 401) return;
+  console.error('Aggiornamento della sessione non riuscito:', error);
+  document.getElementById('refreshError').textContent = `Errore nel caricamento dei dati: ${error.message}`;
 }
 
 function activeOnlineAdventure() {
@@ -2101,6 +2869,10 @@ async function heartbeat() {
 initialize();
 window.setInterval(pollMultiplayer, 5000);
 window.setInterval(heartbeat, 40000);
+window.addEventListener('online', heartbeat);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) void heartbeat();
+});
 document.addEventListener('visibilitychange', async () => {
   if (!document.hidden && authenticated) {
     try { await updatePresence(); await refresh(false, true); }

@@ -29,9 +29,9 @@ def json_response(handler, status, data, headers=None):
     handler.wfile.write(payload)
 
 
-def body_json(handler):
+def body_json(handler, max_bytes=web_sicurezza.MAX_BODY_BYTES):
     size = int(handler.headers.get("Content-Length", "0"))
-    web_sicurezza.valida_dimensione_body(size)
+    web_sicurezza.valida_dimensione_body(size, max_bytes)
     if not size:
         return {}
     return json.loads(handler.rfile.read(size).decode("utf-8"))

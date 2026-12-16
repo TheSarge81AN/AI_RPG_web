@@ -59,6 +59,15 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		assert 'Scudo' in catalog and 'Palla di Fuoco' in catalog and 'Cura Ferite Leggere' not in catalog, catalog
 		output = post('/api/action', {'adventure_id': adventure['id'], 'action': '/magia Dorian'})['output']
 		assert 'non ha ancora slot' in output, output
+		preparation = post('/api/action', {'adventure_id': adventure['id'], 'actor': 'Elara',
+			'action': '/memorizza'})['becmi_command_choice']
+		assert {option['action'] for option in preparation['options']} == {
+			'/memorizza Luce | Dardo Incantato', '/memorizza Sonno | Dardo Incantato'
+		}, preparation
+		casting = post('/api/action', {'adventure_id': adventure['id'], 'actor': 'Elara',
+			'action': '/lancia'})['becmi_command_choice']
+		assert [option['action'] for option in casting['options']] == ['/lancia Dardo Incantato'], casting
+		assert web.DB.carica_tutti_personaggi()['Elara']['incantesimi_memorizzati'] == ['Dardo Incantato']
 		full = post('/api/action', {'adventure_id': adventure['id'], 'action': 'Elara: /memorizza Sonno'})
 		assert 'ha sostituito Dardo Incantato con Sonno' in full['output'], full
 		assert web.DB.carica_tutti_personaggi()['Elara']['incantesimi_memorizzati'] == ['Sonno']
@@ -80,11 +89,12 @@ with patch.object(web.game, 'chiama_gemini', fake_gemini), web.ThreadingHTTPServ
 		assert len(gemini_calls) == initial_calls, 'Incantesimo non preparato inviato al DM'
 
 		accepted = post('/api/action', {
-			'adventure_id': adventure['id'], 'action': 'Elara: /lancia Dardo Incantato'
+			'adventure_id': adventure['id'], 'action': 'Elara: /lancia Dardo Incantato | la sentinella'
 		})
 		assert accepted.get('ok') is True, accepted
 		cast_message = gemini_calls[-1][-1]['parts'][0]['text']
 		assert '[LANCIO INCANTESIMO AUTORIZZATO DAL MOTORE: Elara lancia Dardo Incantato' in cast_message, cast_message
+		assert 'Bersaglio indicato dal giocatore: la sentinella' in cast_message, cast_message
 		assert 'CONTROLLO INCANTESIMI OBBLIGATORIO' in system_prompts[-1], system_prompts[-1]
 		assert 'INFORMAZIONI NASCOSTE' in system_prompts[-1], system_prompts[-1]
 		assert 'Non rivelare, nominare o descrivere' in system_prompts[-1], system_prompts[-1]

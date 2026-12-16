@@ -4,7 +4,7 @@ from urllib.parse import parse_qs
 
 from db_backend import DatabaseUnavailable
 import web_py.web_main as core
-from web_py import web_characters, web_suggestions
+from web_py import web_characters, web_sponsorship, web_suggestions
 from character_creation import CARATTERISTICHE
 from web_py.web_character_creation import METODO_FLESSIBILE, applica_tiri_becmi_web, genera_tiri_becmi_web
 
@@ -138,7 +138,7 @@ class WebHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             cache_control = (
                 "no-cache"
-                if path in ("service-worker.js", "app.webmanifest", "javascript/app.js", "css/app.css")
+                if path in ("/service-worker.js", "/app.webmanifest", "/javascript/app.js", "/css/app.css")
                 else "public, max-age=3600"
             )
             self.send_header("Cache-Control", cache_control)
@@ -151,8 +151,14 @@ class WebHandler(BaseHTTPRequestHandler):
             payload = PAGE.encode("utf-8")
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(payload)
+            return
+        if path == "/api/sponsorship":
+            with LOCK:
+                settings = core.SPONSORSHIP.get()
+            json_response(self, 200, settings if settings["enabled"] else {"enabled": False})
             return
         if path == "/api/session":
             try:
@@ -178,7 +184,11 @@ class WebHandler(BaseHTTPRequestHandler):
                          "ultimo_messaggio": str(row["ultimo_messaggio"]) if row["ultimo_messaggio"] is not None else None}
                         for row in rows
                     ]
-                json_response(self, 200, {"users": AUTH_STORE.list_users(), "api_key": api_key_status(), "adventures": adventures})
+                    sponsorship = core.SPONSORSHIP.get()
+                json_response(self, 200, {
+                    "users": AUTH_STORE.list_users(), "api_key": api_key_status(), "adventures": adventures,
+                    "sponsorship": sponsorship,
+                })
             except (OSError, ValueError) as exc:
                 json_response(self, 500, {"error": str(exc)})
             return
@@ -258,6 +268,13 @@ class WebHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlsplit(self.path).path
         try:
+            if path == "/api/admin/sponsorship":
+                if self.require_admin():
+                    data = body_json(self, web_sponsorship.MAX_BODY_BYTES)
+                    with LOCK:
+                        settings = core.SPONSORSHIP.save(data)
+                    json_response(self, 200, {"ok": True, "sponsorship": settings})
+                return
             data = body_json(self)
 
             if path == "/api/login":
@@ -290,6 +307,11 @@ class WebHandler(BaseHTTPRequestHandler):
 
             user = self.require_auth()
             if user is None:
+                return
+
+            if path == "/api/tutorial/skip":
+                AUTH_STORE.hide_first_game_tutorial(user["id"])
+                json_response(self, 200, {"ok": True})
                 return
 
             if path == "/api/export":
@@ -486,6 +508,45 @@ class WebHandler(BaseHTTPRequestHandler):
                     json_response(self, 400, {"error": str(exc.args[0]) if exc.args else "Dati non validi."})
                     return
                 json_response(self, 200, {"ok": True, "character": ironsworn_character_view(pg)})
+                return
+
+            if path == "/api/ironsworn/character/advance":
+                name = str(data.get("character", "")).strip()
+                operation = data.get("operation")
+                if operation not in ("load", "buy", "upgrade") or not name:
+                    raise ValueError("Richiesta di avanzamento non valida.")
+                asset = data.get("asset")
+                ability = data.get("ability")
+                if operation != "load" and (not isinstance(asset, str) or not asset):
+                    raise ValueError("Seleziona una carta.")
+                if operation == "upgrade" and type(ability) is not int:
+                    raise ValueError("Seleziona un’abilità.")
+                with LOCK:
+                    if IRONSWORN_DB.proprietario(name) != user["id"]:
+                        json_response(self, 403, {"error": "Puoi spendere XP solo per i tuoi personaggi."})
+                        return
+                    affected_ids = core.ironsworn_character_adventure_ids(name) if operation != "load" else set()
+                with ExitStack() as locks:
+                    for aid in sorted(affected_ids):
+                        locks.enter_context(adventure_lock_for(aid))
+                    with LOCK:
+                        pg = IRONSWORN_DB.carica(name)
+                        if not pg or IRONSWORN_DB.proprietario(name) != user["id"] or pg.get("morto"):
+                            json_response(self, 403, {"error": "Puoi far avanzare solo un tuo personaggio vivo."})
+                            return
+                        if operation != "load":
+                            if not core.ironsworn_character_adventure_ids(name).issubset(affected_ids):
+                                json_response(self, 409, {"error": "Il personaggio ha cambiato avventura. Riprova."})
+                                return
+                            try:
+                                if operation == "buy":
+                                    ironsworn_personaggio.acquista_asset(pg, asset)
+                                else:
+                                    ironsworn_personaggio.abilita_abilita(pg, asset, ability)
+                            except KeyError as exc:
+                                raise ValueError("Carta sconosciuta.") from exc
+                            IRONSWORN_DB.salva(pg)
+                json_response(self, 200, {"ok": True, "advancement": web_characters.ironsworn_advancement_view(pg)})
                 return
 
             if path == "/api/ironsworn/character/delete":
@@ -821,6 +882,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 suggestion_id = data.get("suggestion_id")
                 if suggestion_id is not None and not isinstance(suggestion_id, str):
                     raise ValueError("Suggerimento non valido.")
+                reject_suggestion = data.get("reject_suggestion", False)
+                if type(reject_suggestion) is not bool:
+                    raise ValueError("Decisione sulla proposta non valida.")
                 manual_roll = data.get("manual_roll")
                 if manual_roll is not None and (
                     not isinstance(manual_roll, dict) or not isinstance(manual_roll.get("id"), str)
@@ -828,7 +892,10 @@ class WebHandler(BaseHTTPRequestHandler):
                     or any(type(value) is not int or not 1 <= value <= 100 for value in manual_roll["values"])
                 ):
                     raise ValueError("Valori dei dadi non validi.")
-                status, result = perform_action(adventure_id, action, user, actor.strip(), group, suggestion_id, manual_roll)
+                status, result = perform_action(
+                    adventure_id, action, user, actor.strip(), group, suggestion_id, manual_roll,
+                    reject_suggestion=reject_suggestion,
+                )
                 json_response(self, status, result)
                 return
 

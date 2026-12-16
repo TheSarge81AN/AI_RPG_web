@@ -17,11 +17,13 @@ import wave
 import zlib
 import hashlib
 import logging
+from collections import OrderedDict
 from contextlib import nullcontext
 from datetime import datetime
 from typing import Optional
 
 import db_backend
+from rpg_core import prompt_contesto_narrativo
 from BECMI import motore_regole
 from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
@@ -262,6 +264,7 @@ RANGHI_IMMORTALI = [
 class DnDDatabase:
     def __init__(self, db_path=DB_FILE):
         self.db_path = db_path
+        self._storie_polling = OrderedDict()
         self.conn = db_backend.connect(self.db_path, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode = WAL;")
         self._crea_schema()
@@ -348,6 +351,7 @@ class DnDDatabase:
                 self.conn.execute("ALTER TABLE avventure ADD COLUMN party_json TEXT DEFAULT '[]'")
             if "stato_dungeon_json" not in cols:
                 self.conn.execute("ALTER TABLE avventure ADD COLUMN stato_dungeon_json TEXT DEFAULT '{}'")
+            self._crea_revisione_cronaca(cols)
             cols_pg = self.conn.table_columns("personaggi")
             if "razza" not in cols_pg:
                 self.conn.execute("ALTER TABLE personaggi ADD COLUMN razza TEXT NOT NULL DEFAULT 'Umano'")
@@ -371,6 +375,52 @@ class DnDDatabase:
                 self.conn.executemany("INSERT OR IGNORE INTO incantesimi_appresi (personaggio_id, nome) VALUES (?, ?)",
                                       [(row["id"], nome) for nome in appresi])
                 self.conn.execute("UPDATE personaggi SET appresi_inizializzati = 1 WHERE id = ?", (row["id"],))
+
+    def _crea_revisione_cronaca(self, colonne):
+        if self.conn.remote:
+            if "revisione_cronaca" not in colonne:
+                self.conn.execute(
+                    "ALTER TABLE avventure ADD COLUMN IF NOT EXISTS revisione_cronaca BIGINT NOT NULL DEFAULT 0"
+                )
+            self.conn.execute("""
+                CREATE OR REPLACE FUNCTION aggiorna_revisione_cronaca() RETURNS trigger AS $$
+                BEGIN
+                    IF TG_OP = 'INSERT' THEN
+                        UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                        WHERE id = NEW.avventura_id;
+                    ELSIF TG_OP = 'DELETE' THEN
+                        UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                        WHERE id = OLD.avventura_id;
+                    ELSE
+                        UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                        WHERE id IN (OLD.avventura_id, NEW.avventura_id);
+                    END IF;
+                    RETURN NULL;
+                END;
+                $$ LANGUAGE plpgsql
+            """)
+            self.conn.execute("""
+                CREATE OR REPLACE TRIGGER revisione_messaggi_storia
+                AFTER INSERT OR UPDATE OR DELETE ON messaggi_storia
+                FOR EACH ROW EXECUTE FUNCTION aggiorna_revisione_cronaca()
+            """)
+            return
+
+        if "revisione_cronaca" not in colonne:
+            self.conn.execute("ALTER TABLE avventure ADD COLUMN revisione_cronaca INTEGER NOT NULL DEFAULT 0")
+        for operazione, destinazioni in (
+            ("INSERT", "NEW.avventura_id"),
+            ("UPDATE", "OLD.avventura_id, NEW.avventura_id"),
+            ("DELETE", "OLD.avventura_id"),
+        ):
+            self.conn.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS revisione_messaggi_{operazione.lower()}
+                AFTER {operazione} ON messaggi_storia
+                BEGIN
+                    UPDATE avventure SET revisione_cronaca = revisione_cronaca + 1
+                    WHERE id IN ({destinazioni});
+                END
+            """)
 
     def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False):
         sincronizza_statistiche_becmi(eroe)
@@ -436,28 +486,52 @@ class DnDDatabase:
             self.conn.execute("DELETE FROM inventario WHERE personaggio_id = (SELECT id FROM personaggi WHERE nome = ?)", (nome,))
             self.conn.execute("DELETE FROM personaggi WHERE nome = ?", (nome,))
 
-    def carica_tutti_personaggi(self) -> dict:
-        personaggi = {}
-        cur = self.conn.execute("SELECT * FROM personaggi ORDER BY id ASC")
-        for r in cur.fetchall():
+    def carica_tutti_personaggi(self, *, nomi=None) -> dict:
+        if nomi is None:
+            personaggi = self.conn.execute("SELECT * FROM personaggi ORDER BY id ASC").fetchall()
+        else:
+            if not nomi:
+                return {}
+            # Il confronto Python conserva il casefold Unicode anche su SQLite.
+            ids = tuple(row["id"] for row in self.conn.execute("SELECT id, nome FROM personaggi").fetchall()
+                        if row["nome"].casefold() in nomi)
+            if not ids:
+                return {}
+            marks = ", ".join("?" for _ in ids)
+            personaggi = self.conn.execute(
+                f"SELECT * FROM personaggi WHERE id IN ({marks}) ORDER BY id ASC", ids,
+            ).fetchall()
+        if not personaggi:
+            return {}
+        ids = tuple(row["id"] for row in personaggi)
+        marks = ", ".join("?" for _ in ids)
+        inventari, incantesimi = {}, {}
+        for row in self.conn.execute(
+            f"SELECT personaggio_id, oggetto FROM inventario WHERE personaggio_id IN ({marks}) ORDER BY id ASC", ids,
+        ).fetchall():
+            inventari.setdefault(row["personaggio_id"], []).append(row["oggetto"])
+        for row in self.conn.execute(
+            f"SELECT personaggio_id, nome FROM incantesimi_appresi WHERE personaggio_id IN ({marks}) ORDER BY nome", ids,
+        ).fetchall():
+            incantesimi.setdefault(row["personaggio_id"], []).append(row["nome"])
+
+        result = {}
+        for r in personaggi:
             pg = dict(r)
             pg["immortale"] = bool(pg["immortale"])
             pg["deceduto"] = bool(pg.get("deceduto", False))
             pg["avventura_morte"] = pg.get("avventura_morte", "")
-            inv_cur = self.conn.execute("SELECT oggetto FROM inventario WHERE personaggio_id = ? ORDER BY id ASC", (pg["id"],))
-            pg["equip"] = [ir["oggetto"] for ir in inv_cur.fetchall()]
+            pg["equip"] = inventari.get(pg["id"], [])
             try:
                 inc_data = json.loads(pg.get("incantesimi_json") or "{}")
             except Exception:
                 inc_data = {}
             pg["incantesimi_memorizzati"] = inc_data.get("memorizzati", [])
             pg["slot_usati"] = inc_data.get("usati", {})
-            pg["incantesimi_appresi"] = [item["nome"] for item in self.conn.execute(
-                "SELECT nome FROM incantesimi_appresi WHERE personaggio_id = ? ORDER BY nome", (pg["id"],)
-            ).fetchall()]
+            pg["incantesimi_appresi"] = incantesimi.get(pg["id"], [])
             sincronizza_statistiche_becmi(pg)
-            personaggi[pg["nome"]] = pg
-        return personaggi
+            result[pg["nome"]] = pg
+        return result
 
     def salva_metadati_avventura(self, adv: dict, *, commit=True):
         party_list = adv.get("party") or [adv.get("eroe", "Valen di Corvobianco")]
@@ -557,19 +631,95 @@ class DnDDatabase:
         with self.conn:
             self.conn.execute("DELETE FROM avventure WHERE id = ?", (avventura_id,))
 
-    def carica_tutte_avventure(self) -> dict:
-        avventure = {}
-        cur = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC")
-        for r in cur.fetchall():
-            adv_id = r["id"]
-            msg_cur = self.conn.execute(
+    def _carica_storia(self, avventura_id, stato=None):
+        if stato is None:
+            righe = self.conn.execute(
                 "SELECT ruolo, testo FROM messaggi_storia WHERE avventura_id = ? ORDER BY id ASC",
-                (adv_id,)
+                (avventura_id,),
+            ).fetchall()
+            return None, [{"role": r["ruolo"], "parts": [{"text": r["testo"]}]}
+                          for r in righe if r["testo"].strip()]
+
+        if stato["ultimo_id"] is None:
+            self._storie_polling.pop(avventura_id, None)
+            return stato["revisione_cronaca"], []
+
+        ultimo_id, revisione = stato["ultimo_id"], stato["revisione_cronaca"]
+        cached = self._storie_polling.get(avventura_id)
+        if cached is not None and cached[:2] == (ultimo_id, revisione):
+            self._storie_polling.move_to_end(avventura_id)
+            messaggi = cached[2]
+        else:
+            ultimo_id, revisione, messaggi = self._aggiorna_storia(
+                avventura_id, ultimo_id, revisione, cached,
             )
-            storia = []
-            for mr in msg_cur.fetchall():
-                if mr["testo"].strip():
-                    storia.append({"role": mr["ruolo"], "parts": [{"text": mr["testo"]}]})
+            if ultimo_id is not None:
+                self._storie_polling[avventura_id] = (ultimo_id, revisione, messaggi)
+                self._storie_polling.move_to_end(avventura_id)
+                if len(self._storie_polling) > 32:
+                    self._storie_polling.popitem(last=False)
+        return revisione, [{"role": ruolo, "parts": [{"text": testo}]} for ruolo, testo in messaggi]
+
+    def _aggiorna_storia(self, avventura_id, ultimo_id, revisione, cached):
+        query = """
+            SELECT m.id, m.ruolo, m.testo, a.revisione_cronaca
+            FROM messaggi_storia m JOIN avventure a ON a.id = m.avventura_id
+            WHERE m.avventura_id = ?
+        """
+        if cached is not None and ultimo_id > cached[0] and revisione > cached[1]:
+            delta = self.conn.execute(query + " AND m.id > ? ORDER BY m.id", (avventura_id, cached[0])).fetchall()
+            # Una revisione per riga nuova prova che non ci sono correzioni o rimozioni da recuperare.
+            if (len(delta) == revisione - cached[1] and delta[-1]["id"] == ultimo_id
+                    and delta[-1]["revisione_cronaca"] == revisione):
+                nuovi = tuple((r["ruolo"], r["testo"]) for r in delta if r["testo"].strip())
+                return ultimo_id, revisione, cached[2] + nuovi
+
+        righe = self.conn.execute(query + " ORDER BY m.id", (avventura_id,)).fetchall()
+        messaggi = tuple((r["ruolo"], r["testo"]) for r in righe if r["testo"].strip())
+        if not righe:
+            return None, revisione, messaggi
+        return righe[-1]["id"], righe[-1]["revisione_cronaca"], messaggi
+
+    def carica_tutte_avventure(self, *, storie_visibili=None, note_visibili=None, avventura_id=None) -> dict:
+        """Nel polling legge i cursori insieme ai metadati e lascia il testo dei moduli al motore."""
+        avventure = {}
+        if storie_visibili is None:
+            if avventura_id is None:
+                rows = self.conn.execute("SELECT * FROM avventure ORDER BY id ASC").fetchall()
+            else:
+                rows = self.conn.execute("SELECT * FROM avventure WHERE id = ?", (avventura_id,)).fetchall()
+        else:
+            ids = tuple(sorted(storie_visibili))
+            marks = ", ".join("?" for _ in ids) if ids else "NULL"
+            rows = self.conn.execute(f"""
+                SELECT a.id, a.titolo, a.eroe_nome, a.party_json, a.data_aggiornamento,
+                       a.modulo_pdf, a.stato_dungeon_json, a.revisione_cronaca,
+                       CASE WHEN a.id IN ({marks}) THEN (
+                           SELECT id FROM messaggi_storia WHERE avventura_id = a.id ORDER BY id DESC LIMIT 1
+                       ) END AS ultimo_id
+                FROM avventure a ORDER BY a.id ASC
+            """, ids).fetchall()
+
+        note_per_avventura = {}
+        if note_visibili:
+            ids = tuple(sorted(note_visibili))
+            marks = ", ".join("?" for _ in ids)
+            for nota in self.conn.execute(f"""
+                SELECT avventura_id, testo, timestamp FROM diario_note
+                WHERE avventura_id IN ({marks}) ORDER BY id ASC
+            """, ids).fetchall():
+                note_per_avventura.setdefault(nota["avventura_id"], []).append(
+                    f"- [{nota['timestamp']}] {nota['testo']}\n"
+                )
+
+        for r in rows:
+            adv_id = r["id"]
+            if storie_visibili is None:
+                revisione_cronaca, storia = self._carica_storia(adv_id)
+            elif adv_id in storie_visibili:
+                revisione_cronaca, storia = self._carica_storia(adv_id, r)
+            else:
+                revisione_cronaca, storia = None, []
 
             try:
                 party = json.loads(r["party_json"] or "[]")
@@ -590,13 +740,16 @@ class DnDDatabase:
                 "party": party,
                 "data": r["data_aggiornamento"],
                 "storia": storia,
-                "note": self.get_note_formattate(adv_id),
+                "note": (self.get_note_formattate(adv_id) if note_visibili is None
+                         else "".join(note_per_avventura.get(adv_id, []))),
                 "modulo_pdf": r["modulo_pdf"] or "",
-                "modulo_testo": r["modulo_testo"] or "",
+                "modulo_testo": (r["modulo_testo"] or "") if storie_visibili is None else "",
                 "stato_dungeon": st_dungeon,
                 "torcia_turni_rimasti": st_dungeon.get("torcia_turni", 6),
                 "torcia_attiva": st_dungeon.get("torcia_attiva", True)
             }
+            if storie_visibili is not None:
+                avventure[adv_id]["revisione_cronaca"] = revisione_cronaca
         return avventure
 
     def statistiche_db(self) -> dict:
@@ -1667,6 +1820,7 @@ def costruisci_system_prompt(eroi_party: list, avventura=None):
             (avventura.get("stato_dungeon") or {}).get("regole_aggiuntive", []) if avventura else []
         )
         + regole_sessione.istruzioni_pf_autorevoli(avventura, eroi_party)
+        + prompt_contesto_narrativo(avventura)
     )
 
 
@@ -1967,22 +2121,44 @@ def normalizza_storia_gemini(raw_contents):
     return puliti
 
 
-def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi"):
-    global MODELLO
+def inizio_finestra_gemini(storia_normalizzata):
+    if len(storia_normalizzata) <= 14:
+        return 0
+    inizio = len(storia_normalizzata) - 12
+    while storia_normalizzata[inizio]["role"] != "user":
+        inizio += 1
+    return inizio
+
+
+def prepara_storia_gemini(storia, righe_coperte=None):
+    if righe_coperte is not None:
+        # La cronaca web è contata prima di unire i messaggi consecutivi dello stesso ruolo.
+        if righe_coperte:
+            ripresa = {"role": "user", "parts": [{"text": (
+                "Il riassunto nel prompt di sistema copre gli eventi precedenti. "
+                "Segui ora la cronaca successiva al riassunto e riprendi dalla scena più recente."
+            )}]}
+            return normalizza_storia_gemini([ripresa, *storia[righe_coperte:]])
+        return normalizza_storia_gemini(storia)
     contents_invio = normalizza_storia_gemini(storia)
 
     # Finestra contestuale intelligente per mantenere le chiamate ultra-rapide (1-3s) ed evitare timeout su storie lunghe:
-    if len(contents_invio) > 14:
+    inizio = inizio_finestra_gemini(contents_invio)
+    if inizio:
         primo = contents_invio[0]
-        idx_start = -12
-        while abs(idx_start) <= len(contents_invio) and contents_invio[idx_start]["role"] != "user":
-            idx_start += 1
-        recenti = contents_invio[idx_start:]
+        recenti = contents_invio[inizio:]
         ponte_dm = {
             "role": "model",
             "parts": [{"text": "[Dungeon Master: Ricevuto lo scenario iniziale. Il gruppo ha proseguito l'esplorazione fino a questo punto. Situazione, eroi ed equipaggiamento sono sincronizzati nel prompt di sistema.]"}]
         }
         contents_invio = normalizza_storia_gemini([primo, ponte_dm] + recenti)
+    return contents_invio
+
+
+def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi", *,
+                 max_output_tokens=8192, temperature=0.85, righe_coperte=None):
+    global MODELLO
+    contents_invio = prepara_storia_gemini(storia, righe_coperte)
 
     pdf_part = None
     if pdf_path and os.path.exists(pdf_path) and contents_invio:
@@ -2004,8 +2180,8 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
 
     config = types.GenerateContentConfig(
         system_instruction=system_prompt,
-        max_output_tokens=8192,
-        temperature=0.85,
+        max_output_tokens=max_output_tokens,
+        temperature=temperature,
     )
 
     ultimo_errore = "Nessun modello disponibile."

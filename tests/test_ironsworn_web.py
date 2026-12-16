@@ -12,19 +12,29 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import web_py.web_main as web
 from IRONSWORN import ironsworn_personaggio as pgmod
+from rpg_core import CONFERMA_RIASSUNTO
 
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
 prompts = []
+recap_requests = []
+continuity_checks = []
+automatic_recap = "La memoria della cronaca conserva le piste già scoperte."
 
-def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa=""):
+def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **options):
+	if desc_attesa == "sta aggiornando il riassunto narrativo":
+		recap_requests.append(json.loads(storia[-1]["parts"][0]["text"]))
+		assert options["temperature"] == 0.2
+		return automatic_recap
 	prompts.append((storia[-1]["parts"][0]["text"], system_prompt))
 	action = storia[-1]["parts"][0]["text"]
+	if "Verifica continuità alla rocca" in action:
+		continuity_checks.append(web.game.prepara_storia_gemini(storia, options["righe_coperte"]))
 	if action == "[Aela] Ho già giurato di recuperare la mappa.":
 		assert "giurato esplicitamente" in system_prompt
 		return "Registriamo il voto?\n[AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]"
 	if action == "[Aela] Scopro il covo dei ladri.":
-		track = next(line for line in system_prompt.splitlines() if "voto · Recuperare la mappa" in line)
+		track = next(line for line in system_prompt.splitlines() if "giuramento · Recuperare la mappa" in line)
 		return "Hai una pista decisiva. Segniamo il progresso?\n[AZIONE PROPOSTA: /segna " + track.split()[0] + "]"
 	response = "Il vento freddo soffia sulle Terre del Ferro."
 	if "come dotazione iniziale" in system_prompt and "Aela" in storia[-1]["parts"][0]["text"]:
@@ -36,8 +46,8 @@ def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa=""):
 		response += "\n[ESITO DM: OGGETTO|Aela|Scudo]"
 	if "adattando mossa e statistica" in system_prompt:
 		response += "\n[AZIONE PROPOSTA: /mossa face_danger edge]"
-	elif "un'azione in prima persona" in system_prompt:
-		response += "\n[AZIONE PROPOSTA: Controllo la porta.]"
+	elif "SCELTE DEL GIOCATORE BECMI" in system_prompt:
+		response += "\n[SCELTA GIOCATORE: Controllo la porta.]\n[SCELTA GIOCATORE: Esploro il cortile.]"
 	return response
 
 web.game.chiama_gemini = fake_gemini
@@ -99,7 +109,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': 'Raccolgo la spada dal cadavere'})
 		assert status == 200 and len(data['adventure']['storia']) == 4, data
 		message = data['adventure']['storia'][-1]
-		assert '/mossa' not in message['text'] and message['suggestion']['label'] == 'Face Danger', message
+		assert '/mossa' not in message['text'] and message['suggestion']['label'] == 'Affronta un Pericolo', message
 		assert 'Aela raccoglie la spada.' in message['text'] and 'ESITO DM' not in message['text'], message
 		assert 'Arco' in prompts[-1][1]
 		assert web.IRONSWORN_DB.carica('Aela')['inventario'] == ['Arco', 'Spada']
@@ -110,14 +120,22 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		move = {'adventure_id': adv, 'action': suggestion['action'], 'suggestion_id': suggestion['id']}
 		assert request('/api/action', a, {**move, 'action': '/mossa gather_information wits'})[0] == 409
 		status, data, _ = request('/api/action', a, move)
-		assert status == 200 and data['slash'] and 'Face Danger' in data['output'], data
+		if data.get('danger_choice'):
+			choice = data['danger_choice']
+			option = 'slancio' if choice['command'] == '/costopericolo' else 'ovvio'
+			status, data, _ = request('/api/action', a, {
+				'adventure_id': adv, 'action': f"{choice['command']} {option} {choice['id']}",
+			})
+		assert status == 200 and data['slash'] and 'Affronta un Pericolo' in data['output'], data
 		assert request('/api/action', a, move)[0] == 409
 		assert 'ESITO DEL MOTORE' in prompts[-1][0] and 'PERSONAGGI' in prompts[-1][1]
 		calls = len(prompts)
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/scheda'})
 		assert status == 200 and 'Aela' in data['output'] and len(prompts) == calls
-		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/voto formidabile Trovare la spada'})
+		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/giuramento spaventoso Trovare la spada'})
 		assert status == 200, data
+		if choice := data.get('danger_choice'):
+			assert request('/api/action', a, {'adventure_id': adv, 'action': f"/sceltamossa continua {choice['id']}"} )[0] == 200
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/tracce'})
 		assert 'Trovare la spada' in data['output'], data
 		assert web.adventure_engine(web.safe_adventures()[adv]) == 'ironsworn'
@@ -126,6 +144,9 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 400, data
 		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/dm Cosa vedo?'})
 		assert status == 200 and 'fuori gioco' in prompts[-1][0]
+		assert '/mossa Soggiorna cuore' in prompts[-1][1]
+		status, data, _ = request('/api/action', a, {'adventure_id': adv, 'action': '/allevia'})
+		assert status == 400 and '/mossa Soggiorna cuore' in data['error'], data
 		status, data, _ = request('/api/action', b, {'adventure_id': adv, 'action': '/scheda'})
 		assert status == 403
 
@@ -206,9 +227,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert request('/api/adventure', a, {**becmi, 'titolo': 'Voto  del Nord'})[0] == 409
 		assert len(prompts) == calls
 		created_adventure = created['adventure']
-		suggestion = created_adventure['storia'][-1]['suggestion']
+		suggestion, alternate = created_adventure['becmi_choices']
 		assert created_adventure['storia'][-1]['text'].endswith('del Ferro.')
 		assert suggestion['action'] == 'Controllo la porta.'
+		assert alternate['action'] == 'Esploro il cortile.'
 		assert request('/api/action', a, {'adventure_id': created_adventure['id'], 'action': suggestion['action'],
 			'suggestion_id': suggestion['id']})[0] == 200
 
@@ -232,9 +254,16 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		proposal = proposed_track('Scopro il covo dei ladri.')
 		assert map_track()['tacche'] == 0
 		assert request('/api/action', b, {**proposal, 'actor': 'Brenn'})[0] == 403
-		assert request('/api/action', a, proposal)[0] == 200
+		status, data, _ = request('/api/action', a, proposal)
+		assert status == 200 and data['progress_marked']
+		confirmation = 'Progresso registrato: giuramento · Recuperare la mappa (Pericoloso) 2/10'
+		assert data['output'] == confirmation and data['adventure']['storia'][-1]['text'] == confirmation
 		assert map_track()['tacche'] == 8
 		assert request('/api/action', a, proposal)[0] == 409
+		web.DB.aggiungi_messaggio(adv, 'model', "5fa3f6a5 · voto · Recuperare la mappa (Pericoloso) 2/10")
+		_, state, _ = request('/api/state', a)
+		loaded = next(adventure for adventure in state['adventures'] if adventure['id'] == adv)
+		assert loaded['storia'][-1]['text'] == confirmation
 
 		status, manual_game, _ = request('/api/adventure', a, {
 			'motore': 'ironsworn', 'titolo': 'Tiri manuali', 'party': ['Aela'], 'modalita': 'interattiva'
@@ -255,18 +284,108 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(action, roll, [7, 4, 8])[0] == 400
 		assert len(prompts) == calls
 		status, data = manual(action, roll, [6, 4, 8])
-		assert status == 200 and 'punteggio 9 vs 4 e 8' in data['output'], data
+		assert status == 200 and 'punteggio 9 contro dadi sfida 4 e 8' in data['output'], data
 		assert manual(action, roll, [6, 4, 8])[0] == 409
 		status, data = manual('/traccia viaggio problematico Costa')
 		assert status == 200, data
-		assert manual('/segna Costa 2')[0] == 200
+		assert manual('/segna Costa 4')[0] == 200
+		coast = manual('/tracce')[1]['progress_tracks'][0]
+		assert coast['progress'] == 10 and coast['can_complete'] and not coast['can_mark']
+		assert manual('/completa Costa fulfill_your_vow')[0] == 400
+		xp_before_arrival = web.IRONSWORN_DB.carica('Aela')['xp_guadagnata']
 		status, data = manual('/completa Costa')
 		roll = data['roll_required']
 		assert status == 200 and roll['faces'] == [10, 10], data
 		status, data = manual('/completa Costa', roll, [1, 2])
-		assert status == 200 and 'vs 1 e 2' in data['output'] and 'd6' not in data['output'], data
+		assert status == 200 and 'contro dadi sfida 1 e 2' in data['output'] and 'd6' not in data['output'], data
+		assert manual(f"/sceltamossa slancio {data['danger_choice']['id']}")[0] == 200
+		assert web.IRONSWORN_DB.carica('Aela')['xp_guadagnata'] == xp_before_arrival
 		hero = web.IRONSWORN_DB.carica('Aela')
 		original_momentum = hero['slancio']
+		hero['slancio'] = 1
+		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa combat/enter_the_fray wits'
+		roll = manual(action)[1]['roll_required']
+		status, data = manual(action, roll, [6, 4, 3])
+		assert status == 200 and 'Slancio +2 → 3' in data['output'], data
+		assert data['adventure']['schede_ironsworn'][0]['slancio'] == 3
+		assert manual(action, roll, [6, 4, 3])[0] == 409
+		hero = web.IRONSWORN_DB.carica('Aela')
+		assert hero['slancio'] == 3
+		for action, dice, expected_options, bonus in (
+			('/mossa combat/clash iron', [5, 1, 4], {'slancio', 'danno'}, 1),
+			('/mossa combat/enter_the_fray wits', [5, 1, 8], {'slancio', 'iniziativa'}, 2),
+		):
+			roll = manual(action)[1]['roll_required']
+			calls = len(prompts)
+			status, data = manual(action, roll, dice)
+			assert status == 200 and len(prompts) == calls, data
+			choice = data['danger_choice']
+			assert choice['command'] == '/sceltacombattimento'
+			assert {option['value'] for option in choice['options']} == expected_options
+			assert manual('/sceltacombattimento')[1]['danger_choice'] == choice
+			assert manual('Proseguo subito.')[0] == 409
+			assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela')['slancio'] == hero['slancio']
+			command = f"/sceltacombattimento slancio {choice['id']}"
+			status, data = manual(command)
+			assert status == 200 and data['choice_resolved'], data
+			assert len(prompts) == calls + 1 and f'Ottieni +{bonus} Slancio' in prompts[-1][0]
+			assert manual(command)[0] == 400
+			after_choice = web.IRONSWORN_DB.carica('Aela')
+			assert after_choice['slancio'] == hero['slancio'] + bonus
+			hero = after_choice
+		archer = next(asset for asset in hero['asset'] if asset['id'] == 'combat_talent/archer')
+		archer['abilita'][1] = True
+		hero['slancio'] = 9
+		web.IRONSWORN_DB.salva(hero)
+		supply = hero['indicatori']['supply']
+		action = '/mossa colpisci arciere'
+		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
+		groups = {group['label']: group['options'] for group in sheet_result['comandi_combattimento']}
+		assert sheet_result['iniziativa'] == 'nemico'
+		assert [item['command'] for item in groups['Attacco normale con l’arco']] == ['/mossa scontrati arco']
+		raffica = groups['Raffica di Arciere (1 Provvista)']
+		assert [item['command'] for item in raffica] == ['/mossa scontrati arciere']
+		assert 'Il nemico ha l’iniziativa' in raffica[0]['label']
+		action = raffica[0]['command']
+		assert 'Raffica di Arciere' in sheet_result['abilita_sbloccate']
+		calls = len(prompts)
+		roll = manual(action)[1]['roll_required']
+		status, data = manual(action, roll, [1, 10, 8])
+		assert status == 200 and 'momentum_choice' not in data, data
+		reroll = data['reroll_choice']
+		assert reroll['dice'] == [1, 10, 8]
+		assert manual('/ritiroarciere')[1]['reroll_choice'] == reroll
+		state = request('/api/state', a)[1]
+		manual_adventure = next(adventure for adventure in state['adventures'] if adventure['id'] == manual_id)
+		assert manual_adventure['danger_resumptions'] == [{'actor': 'Aela', 'command': '/ritiroarciere'}]
+		assert manual('/slancio brucia')[0] == 400
+		assert manual('Proseguo subito.')[0] == 409
+		action = f"/ritiroarciere 2 {reroll['id']}"
+		roll = manual(action)[1]['roll_required']
+		assert roll['faces'] == [10] and roll['positions'] == [1]
+		status, data = manual(action, roll, [5])
+		assert status == 200 and 'dadi sfida 5 e 8' in data['output'], data
+		assert len(prompts) == calls
+		assert manual(action)[0] == 400
+		status, data = manual('/slancio brucia ' + data['momentum_choice'])
+		assert status == 200 and 'Arciere: infliggi +2 danni' in data['output'], data
+		assert data['danger_choice']['command'] == '/sceltacombattimento'
+		assert manual(f"/sceltacombattimento danno {data['danger_choice']['id']}")[0] == 200
+		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
+		assert sheet_result['iniziativa'] == 'personaggio'
+		assert [item['command'] for group in sheet_result['comandi_combattimento'] for item in group['options']] == [
+			'/mossa colpisci arco', '/mossa colpisci arciere',
+		]
+		assert len(prompts) == calls + 1 and 'Arciere: infliggi +2 danni' in prompts[-1][0]
+		hero = web.IRONSWORN_DB.carica('Aela')
+		assert hero['indicatori']['supply'] == supply - 1 and hero['slancio'] == 3
+		assert manual('/mossa scontrati arciere')[0] == 400
+		action = '/mossa entra nella mischia ingegno'
+		roll = manual(action)[1]['roll_required']
+		assert manual(action, roll, [6, 1, 2])[0] == 200
+		assert 'roll_required' in manual('/mossa scontrati arciere')[1]
+		hero = web.IRONSWORN_DB.carica('Aela')
 		hero['slancio'] = 9
 		web.IRONSWORN_DB.salva(hero)
 		calls = len(prompts)
@@ -277,8 +396,9 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual('Proseguo subito.')[0] == 409
 		momentum = '/slancio brucia ' + data['momentum_choice']
 		status, data = manual(momentum)
-		assert status == 200 and 'd6 1' in data['output'] and 'Colpo forte' in data['output'], data
-		assert len(prompts) == calls + 1 and 'Colpo forte' in prompts[-1][0]
+		assert status == 200 and 'd6 1' in data['output'] and 'Successo forte' in data['output'], data
+		assert 'punteggio 2 contro dadi sfida 5 e 8 (annullati dallo Slancio: 5, 8)' in data['output'], data
+		assert len(prompts) == calls + 1 and 'Successo forte' in prompts[-1][0]
 		assert web.IRONSWORN_DB.carica('Aela')['slancio'] == 3
 		assert manual(momentum)[0] == 400
 		hero = web.IRONSWORN_DB.carica('Aela')
@@ -289,10 +409,92 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		calls = len(prompts)
 		status, data = manual('/slancio mantieni ' + data['momentum_choice'])
 		assert status == 200 and 'Fallimento' in data['output'], data
+		assert len(prompts) == calls
+		assert manual(f"/sceltamossa ovvio {data['danger_choice']['id']}")[0] == 200
 		assert len(prompts) == calls + 1 and web.IRONSWORN_DB.carica('Aela')['slancio'] == 9
 		hero = web.IRONSWORN_DB.carica('Aela')
-		hero['slancio'] = original_momentum
+		hero['slancio'] = -6
+		before_supply = hero['indicatori']['supply']
 		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa face_danger iron'
+		_, data = manual(action)
+		_, data = manual(action, data['roll_required'], [6, 1, 8])
+		assert 'annullato dallo Slancio negativo' in data['output'], data
+		calls = len(prompts)
+		status, data = manual(f"/costopericolo slancio {data['danger_choice']['id']}")
+		setback = data['danger_choice']
+		assert status == 200 and 'Battuta d’Arresto' in setback['title']
+		assert manual('/sceltamossa')[1]['danger_choice'] == setback
+		assert len(prompts) == calls
+		command = f"/sceltamossa supply {setback['id']}"
+		assert manual(command)[1]['choice_resolved']
+		assert manual(command)[0] == 400
+		assert len(prompts) == calls + 1
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['supply'] == before_supply - 1
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['slancio'] = original_momentum
+		hero['indicatori']['supply'] = before_supply
+		web.IRONSWORN_DB.salva(hero)
+
+		for cost, indicator in (('slancio', None), ('scorte', 'supply'), ('salute', 'health'), ('spirito', 'spirit')):
+			before_cost = web.IRONSWORN_DB.carica('Aela')
+			before_cost['slancio'] = 2
+			web.IRONSWORN_DB.salva(before_cost)
+			calls = len(prompts)
+			action = '/mossa face_danger iron'
+			_, data = manual(action)
+			status, data = manual(action, data['roll_required'], [3, 3, 8])
+			assert status == 200 and 'Successo debole' in data['output'], data
+			choice = data['danger_choice']
+			assert {option['value'] for option in choice['options']} == {'slancio', 'salute', 'spirito', 'scorte'}
+			reopened = manual('/costopericolo')[1]
+			assert reopened['danger_choice'] == choice and reopened['slash']
+			assert reopened['output'] == data['output'] == choice['summary']
+			assert choice['id'] not in reopened['output'] and '/costopericolo' not in reopened['output']
+			_, state, _ = request('/api/state', a)
+			view = next(adv for adv in state['adventures'] if adv['id'] == manual_id)
+			assert view['danger_pending'] and view['danger_resumptions'] == [{'actor': 'Aela', 'command': '/costopericolo'}]
+			assert manual('Proseguo subito.')[0] == 409
+			assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela') == before_cost
+			command = f"/costopericolo {cost} {choice['id']}"
+			status, data = manual(command)
+			if cost in ('salute', 'spirito'):
+				assert 'roll_required' in data, data
+				status, data = manual(command, data['roll_required'], [3, 3, 10])
+			assert status == 200 and len(prompts) == calls + 1 and 'Costo scelto' in prompts[-1][0], data
+			assert manual(command)[0] == 400
+			after_cost = web.IRONSWORN_DB.carica('Aela')
+			if indicator:
+				assert after_cost['indicatori'][indicator] == before_cost['indicatori'][indicator] - 1
+			else:
+				assert after_cost['slancio'] == 1
+			web.IRONSWORN_DB.salva(before_cost)
+
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['indicatori']['spirit'] = 1
+		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa Soggiorna cuore'
+		roll = manual(action)[1]['roll_required']
+		calls = len(prompts)
+		status, data = manual(action, roll, [5, 1, 9])
+		assert status == 200 and 'Successo debole' in data['output'], data
+		choice = data['danger_choice']
+		assert choice['command'] == '/sceltasoggiorno'
+		assert {option['value'] for option in choice['options']} == {
+			'riprendersi', 'socializzare', 'provviste', 'pianificare', 'aiutare',
+		}
+		assert manual('/sceltasoggiorno')[1]['danger_choice'] == choice
+		assert manual('Socializzare')[0] == 409
+		assert len(prompts) == calls and web.IRONSWORN_DB.carica('Aela')['indicatori']['spirit'] == 1
+		assert manual(f"/sceltasoggiorno rincuorarsi {choice['id']}")[0] == 400
+		resolve = f"/sceltasoggiorno socializzare {choice['id']}"
+		status, data = manual(resolve)
+		assert status == 200 and len(prompts) == calls, data
+		status, data = manual(f"/sceltasoggiorno conferma {data['danger_choice']['id']}")
+		assert status == 200 and 'Spirito +2 → 3' in data['output'], data
+		assert len(prompts) == calls + 1 and 'Scelta: Socializzare' in prompts[-1][0]
+		assert manual(resolve)[0] == 400
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['spirit'] == 3
 
 		for choice, closed in [('rinnova', False), ('rinuncia', True)]:
 			title = 'Voto da ' + choice
@@ -310,18 +512,50 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 				old = web.safe_adventures()[manual_id]
 				t = next(t for t in old['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
 				t['completata'] = True
+				t['nome'] = f"{title} /segna {title}"
 				web.DB.salva_metadati_avventura(old)
 			retry_calls = len(prompts)
-			assert manual(command)[1]['progress_tracks'][0]['vow_choice'] == decision
+			failed_track = manual(command)[1]['progress_tracks'][0]
+			assert failed_track['vow_choice'] == decision and failed_track['vow_pending']
+			assert not failed_track['can_complete'] and failed_track['name'] == title
 			assert len(prompts) == retry_calls
-			resolve = f'/esitovoto {track_id} {choice} {decision}'
-			assert manual(resolve)[0] == 200
+			resolve = f'/esitogiuramento {track_id} {choice} {decision}'
+			status, data = manual(resolve)
+			if choice == 'rinuncia':
+				assert data['roll_required']['faces'] == [6, 10, 10]
+				status, data = manual(resolve, data['roll_required'], [6, 1, 2])
+				assert status == 200 and data['danger_choice']
+				status, data = manual(f"/sceltamossa recupero {data['danger_choice']['id']}")
+			assert status == 200, data
+			declaration = f'[Aela] {"Rinuncio al" if closed else "Rinnovo il"} giuramento «{title}».'
+			assert prompts[-1][0].startswith(declaration), prompts[-1][0]
+			assert track_id not in prompts[-1][0] and decision not in prompts[-1][0]
+			assert any(m['text'].startswith(declaration) for m in data['adventure']['storia'])
+			if closed:
+				assert 'Narra la scelta già confermata' not in prompts[-1][0]
+				assert 'Narra la scelta già confermata' in prompts[-1][1]
+				legacy_text = f'[Aela] {resolve}\n[ESITO DEL MOTORE]\nGiuramento abbandonato: {title} /segna {title}.'
+				visible = web.web_suggestions.testo_cronaca('user', legacy_text, True, [
+					{'id': track_id, 'nome': title, 'evento_completamento': decision},
+				])
+				assert visible == f'{declaration}\n[ESITO DEL MOTORE]\nGiuramento abbandonato: {title}.'
 			assert manual(resolve)[0] == 400
 			t = next(t for t in web.safe_adventures()[manual_id]['stato_dungeon']['ironsworn']['tracce'] if t['id'] == track_id)
 			assert t['completata'] is closed and t['decisione_fallimento'] == choice, t
 			if not closed:
 				assert t['tacche'] == 4 and t['rango'] == 'formidable', t
 
+		command = 'Sugello il giuramento.\n/giuramento formidabile "Portare il capo a Skerry"'
+		status, data = manual(command)
+		assert status == 200 and data['roll_required']['faces'] == [6, 10, 10], data
+		status, data = manual(command, data['roll_required'], [6, 1, 2])
+		assert status == 200, data
+		assert '[Aela] Sugello il giuramento.\n/giuramento' in prompts[-1][0]
+		assert any(t['name'] == 'Portare il capo a Skerry' and t['can_complete']
+				   for t in manual('/tracce')[1]['progress_tracks'])
+
+		status, data = manual('/mossa suffer/endure_harm iron')
+		assert status == 400 and '/danno' in data['error'], data
 		status, data = manual('/danno 4 tabella')
 		roll = data['roll_required']
 		status, data = manual('/danno 4 tabella', roll, [1, 10, 10])
@@ -330,6 +564,118 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		status, data = manual('/danno 4 tabella', roll, [1, 10, 10, 55])
 		assert status == 200 and 'd100 = 55' in data['output'], data
 		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 0
+		assert any('Salute -4 → 0' in msg['text'] for msg in data['adventure']['storia']), data
+
+		from web_py import web_suggestions
+		harm_proposal = {'storia': [{'role': 'model', 'parts': [{'text': 'Il guerriero ti ferisce.\n[AZIONE PROPOSTA: /danno 2]'}]}]}
+		assert web_suggestions.latest(harm_proposal, True)['action'] == '/danno 2'
+
+		def send(adventure_id, command, cookie=a):
+			return request('/api/action', cookie, {'adventure_id': adventure_id, 'action': command})[:2]
+
+		calls = len(prompts)
+		assert 'Nessun riassunto' in send(adv, '/riassunto')[1]['output']
+		assert not recap_requests
+		assert send(manual_id, '/riassunto', b)[0] == 403
+		assert send(adv, '/riassunto La pista è falsa.', b)[0] == 403
+		previous = 'La chiave era nel pozzo.'
+		corrected = 'La chiave è nel faro.\nMara ha visto i predoni partire.'
+		other = 'Il sigillo riporta il simbolo della quercia.'
+		memento_becmi = 'La sentinella custodisce la porta di bronzo.'
+		before = web.safe_adventures()[adv]
+		assert send(adv, '/riassunto ' + previous)[0] == 200
+		assert send(adv, '/RIASSUNTO\n' + corrected)[0] == 200
+		assert send(adv, '/riassunto ' + corrected)[0] == 200
+		assert send(adv, '/riassunto', b)[1]['output'] == corrected
+		assert corrected not in send(manual_id, '/riassunto')[1]['output']
+		assert send(manual_id, '/riassunto ' + other)[0] == 200
+		assert send(created_adventure['id'], '/riassunto ' + memento_becmi)[0] == 200
+		assert len(prompts) == calls
+		after = web.safe_adventures()[adv]
+		assert after['stato_dungeon']['ironsworn'] == before['stato_dungeon']['ironsworn']
+		assert after['storia'][:len(before['storia'])] == before['storia']
+		assert [m['parts'][0]['text'] for m in after['storia'][len(before['storia']):]] == [CONFERMA_RIASSUNTO] * 2
+		with ThreadPoolExecutor(max_workers=2) as pool:
+			check_first = pool.submit(send, adv, '/dm Qual è la pista del faro?')
+			check_second = pool.submit(send, manual_id, '/dm Cosa dice il sigillo?')
+			first, second = check_first.result(), check_second.result()
+			for status, data in (first, second):
+				assert status == 200, (status, data)
+		first_prompt = next(prompt for action, prompt in prompts[calls:] if 'pista del faro' in action)
+		second_prompt = next(prompt for action, prompt in prompts[calls:] if 'dice il sigillo' in action)
+		assert json.dumps(corrected, ensure_ascii=False) in first_prompt
+		assert previous not in first_prompt and other not in first_prompt
+		assert other in second_prompt and 'Mara ha visto' not in second_prompt
+		assert send(created_adventure['id'], '/dm Dove si trova la sentinella?')[0] == 200
+		assert memento_becmi in prompts[-1][1] and other not in prompts[-1][1]
+
+		def fill_chronicle(until):
+			start = len(web.safe_adventures()[adv]['storia'])
+			with web.DB.conn:
+				for n in range(start + 1, until + 1):
+					role = 'user' if n % 2 else 'model'
+					web.DB.aggiungi_messaggio(adv, role, f'Voce della cronaca {n}', commit=False)
+
+		fill_chronicle(149)
+		assert send(adv, '/dm Primo indizio alla soglia')[0] == 200
+		assert not recap_requests
+		assert send(adv, '/dm Verifica del primo riepilogo')[0] == 200
+		assert len(recap_requests) == 1
+		assert recap_requests[-1]['riassunto_del_proprietario'] == corrected
+		assert 'pista del faro' in recap_requests[-1]['cronaca'][0]['testo']
+		assert 'Primo indizio alla soglia' in recap_requests[-1]['cronaca'][-1]['testo']
+		assert automatic_recap in prompts[-1][1]
+
+		fill_chronicle(299)
+		assert send(adv, '/dm Secondo indizio alla soglia')[0] == 200
+		assert len(recap_requests) == 1
+		assert send(adv, '/dm Verifica del secondo riepilogo')[0] == 200
+		assert len(recap_requests) == 2
+		assert len(recap_requests[-1]['cronaca']) == 150
+		assert 'Secondo indizio alla soglia' in recap_requests[-1]['cronaca'][-1]['testo']
+		assert recap_requests[-1]['riassunto_automatico_precedente'] == automatic_recap
+		assert send(adv, '/riassunto')[1]['output'].endswith(automatic_recap)
+		assert send(manual_id, '/riassunto')[1]['output'] == other
+
+		assert send(adv, 'Lascio Voldir e raggiungo la rocca dei Sussurri di Pietra.')[0] == 200
+		fill_chronicle(350)
+		assert send(adv, '/dm Verifica continuità alla rocca')[0] == 200
+		assert len(recap_requests) == 2, 'aggiornamento periodico anticipato'
+		continuation = '\n'.join(item['parts'][0]['text'] for item in continuity_checks[-1])
+		assert 'Lascio Voldir e raggiungo la rocca dei Sussurri di Pietra.' in continuation
+		assert 'Voce della cronaca 299' not in continuation
+		assert 'Verifica continuità alla rocca' in continuation
+		assert send(adv, '/riassunto --aggiorna', b)[0] == 403
+		before_refresh = web.safe_adventures()[adv]['storia']
+		assert send(adv, '/riassunto --aggiorna')[1]['output'] == automatic_recap
+		updated = web.safe_adventures()[adv]
+		assert updated['storia'] == before_refresh
+		assert updated['stato_dungeon']['riassunto_narrativo_automatico']['righe_cronaca_coperte'] == len(before_refresh)
+		assert recap_requests[-1]['riassunto_del_proprietario'] == corrected
+		assert any('Lascio Voldir' in m['testo'] for m in recap_requests[-1]['cronaca'])
+		assert send(adv, '/riassunto --aggiorna')[1]['output'] == 'Il riassunto copre già tutta la cronaca.'
+
+		def advance(operation, cookie=a, **fields):
+			return request('/api/ironsworn/character/advance', cookie, {
+				'character': 'Aela', 'operation': operation, **fields,
+			})[:2]
+
+		hero = web.IRONSWORN_DB.carica('Aela')
+		hero['xp_guadagnata'] = 5
+		web.IRONSWORN_DB.salva(hero)
+		assert advance('load', b)[0] == 403
+		assert advance('upgrade', asset='path/alchemist', ability=True)[0] == 400
+		status, data = advance('upgrade', asset='path/alchemist', ability=1)
+		assert status == 200 and data['advancement']['xp'] == 3, data
+		assert data['advancement']['asset'][0]['abilita'][1]['attiva']
+		assert advance('upgrade', asset='path/alchemist', ability=1)[0] == 400
+		with ThreadPoolExecutor(max_workers=2) as pool:
+			buys = [pool.submit(advance, 'buy', asset='path/animal_kin') for _ in range(2)]
+			assert sorted(result.result()[0] for result in buys) == [200, 400]
+		assert advance('upgrade', asset='path/alchemist', ability=2)[0] == 400
+		saved = web.IRONSWORN_DB.carica('Aela')
+		assert saved['xp_spesa'] == 5
+		assert sum(asset['id'] == 'path/animal_kin' for asset in saved['asset']) == 1
 	finally:
 		server.shutdown()
 		thread.join()

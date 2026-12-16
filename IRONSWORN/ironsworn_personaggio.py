@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Iterator, Optional
 
 from IRONSWORN import ironsworn_dadi as dadi
 from IRONSWORN import ironsworn_dati as dati
@@ -10,13 +10,15 @@ from IRONSWORN import ironsworn_dati as dati
 ARRAY_STATISTICHE = (3, 2, 2, 1, 1)
 NUM_ASSET_INIZIALI = 3
 INDICATORI = ("health", "spirit", "supply")
-NOMI_INDICATORI = {"health": "Salute", "spirit": "Spirito", "supply": "Scorte"}
-NOMI_STAT = {"edge": "Agilità", "heart": "Cuore", "iron": "Ferro", "shadow": "Ombra", "wits": "Astuzia"}
+NOMI_INDICATORI = {"health": "Salute", "spirit": "Spirito", "supply": "Provviste"}
+NOMI_STAT = {"edge": "Scatto", "heart": "Cuore", "iron": "Ferro", "shadow": "Ombra", "wits": "Ingegno"}
 INDICATORE_MAX = 5
 INDICATORE_BLOCCATO_DA = {"health": "wounded", "spirit": "shaken", "supply": "unprepared"}
 IMPATTI = ("wounded", "shaken", "unprepared", "encumbered", "maimed", "corrupted", "cursed", "tormented")
+NOMI_IMPATTI = dict(zip(IMPATTI, ("Ferito", "Sconvolto", "Impreparato", "Sovraccarico", "Mutilato",
+                                  "Corrotto", "Maledetto", "Tormentato")))
 LEGACY = ("quests", "bonds", "discoveries")
-ORIGINI = {"ironlander": "Ironlander", "firstborn": "Firstborn (elfo)"}
+ORIGINI = {"ironlander": "Abitante delle Terre del Ferro", "firstborn": "Primogenito (elfo)"}
 XP_PER_ASSET_NUOVO, XP_PER_ABILITA = 3, 2
 
 
@@ -34,7 +36,7 @@ def crea_personaggio(
     if sorted(statistiche.values(), reverse=True) != sorted(ARRAY_STATISTICHE, reverse=True):
         raise ValueError("Assegna i valori 3, 2, 2, 1, 1 alle cinque statistiche.")
     if len(asset) != NUM_ASSET_INIZIALI or len(set(asset)) != NUM_ASSET_INIZIALI:
-        raise ValueError(f"Scegli {NUM_ASSET_INIZIALI} asset distinti.")
+        raise ValueError(f"Scegli {NUM_ASSET_INIZIALI} vantaggi distinti.")
     asset_pg = []
     for chiave in asset:
         a = dati.get_asset(chiave)
@@ -61,7 +63,7 @@ def crea_personaggio(
 
 def elenca_percorsi() -> dict[str, str]:
     """Asset selezionabili in creazione (in Ironsworn non esistono classi: gli asset ne fanno le veci)."""
-    return {chiave: a["name"] for chiave, a in dati.elenca_asset().items()}
+    return {chiave: dati.nome_asset(chiave) for chiave in dati.elenca_asset()}
 
 
 def numero_impatti(pg: dict) -> int:
@@ -104,7 +106,7 @@ def cambia_indicatore(pg: dict, indicatore: str, delta: int) -> int:
 
 def imposta_impatto(pg: dict, impatto: str, attivo: bool = True) -> None:
     if impatto not in IMPATTI:
-        raise ValueError(f"Impatto sconosciuto: {impatto}")
+        raise ValueError(f"Debolezza sconosciuta: {impatto}")
     pg["impatti"][impatto] = attivo
     imposta_slancio(pg, pg["slancio"])
 
@@ -119,7 +121,7 @@ def xp_disponibile(pg: dict) -> int:
 
 def acquista_asset(pg: dict, chiave: str) -> None:
     if any(a["id"] == chiave for a in pg["asset"]):
-        raise ValueError("Possiedi già questo asset.")
+        raise ValueError("Possiedi già questo vantaggio.")
     if xp_disponibile(pg) < XP_PER_ASSET_NUOVO:
         raise ValueError("XP insufficiente.")
     a = dati.get_asset(chiave)
@@ -130,7 +132,7 @@ def acquista_asset(pg: dict, chiave: str) -> None:
 def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
     voce = next((a for a in pg["asset"] if a["id"] == chiave), None)
     if voce is None or not 0 <= indice < len(voce["abilita"]):
-        raise ValueError("Asset o abilità non valida.")
+        raise ValueError("Vantaggio o abilità non validi.")
     if voce["abilita"][indice]:
         raise ValueError("Abilità già acquisita.")
     if xp_disponibile(pg) < XP_PER_ABILITA:
@@ -139,10 +141,78 @@ def abilita_abilita(pg: dict, chiave: str, indice: int) -> None:
     voce["abilita"][indice] = True
 
 
+def _avanzamenti_vantaggi(pg: dict) -> Iterator[tuple[str, list[int]]]:
+    catalogo = dati.elenca_asset()
+    for posizione, vantaggio in enumerate(pg["asset"]):
+        chiave = vantaggio["id"]
+        iniziale = posizione < NUM_ASSET_INIZIALI
+        # La creazione attiva sempre la prima abilità dei tre vantaggi iniziali.
+        sbloccate = [
+            indice
+            for indice, (attiva, base) in enumerate(zip(vantaggio["abilita"], catalogo[chiave]["abilities"]))
+            if attiva and not base.get("enabled") and not (iniziale and indice == 0)
+        ]
+        yield chiave, sbloccate
+
+
+def nomi_vantaggi(pg: dict) -> list[str]:
+    """Aggiunge «+» ai vantaggi con almeno un'abilità sbloccata."""
+    return [dati.nome_asset(chiave) + (" +" if sbloccate else "")
+            for chiave, sbloccate in _avanzamenti_vantaggi(pg)]
+
+
+def abilita_attiva(pg: dict, asset_id: str, indice: int) -> bool:
+    return any(asset["id"] == asset_id and asset["abilita"][indice] for asset in pg["asset"])
+
+
+def _mosse_con_arco(opzione: str) -> list[dict]:
+    return [
+        {"label": "Colpisci · Hai l’iniziativa", "command": f"/mossa colpisci {opzione}", "contesto": "personaggio"},
+        {"label": "Scontrati · Il nemico ha l’iniziativa", "command": f"/mossa scontrati {opzione}", "contesto": "nemico"},
+    ]
+
+
+def comandi_combattimento(pg: dict, iniziativa: Optional[str] = None) -> list[dict]:
+    gruppi = []
+    if abilita_attiva(pg, "combat_talent/archer", 0) or any(
+        nome.strip().casefold().partition(" ")[0] in {"arco", "bow", "longbow", "shortbow"}
+        for nome in pg.get("inventario", [])
+    ):
+        gruppi.append({"label": "Attacco normale con l’arco", "options": _mosse_con_arco("arco")})
+    if abilita_attiva(pg, "combat_talent/archer", 1):
+        gruppi.append({"label": "Raffica di Arciere (1 Provvista)", "options": _mosse_con_arco("arciere")})
+    if abilita_attiva(pg, "companion/cave_lion", 1):
+        gruppi.append({
+            "label": "Manda il felino all’attacco",
+            "options": [
+                {"label": "Entra nella Mischia · Inizia lo scontro", "command": "/mossa entra nella mischia felino",
+                 "contesto": "fuori"},
+                {"label": "Colpisci · Hai l’iniziativa", "command": "/mossa colpisci felino", "contesto": "personaggio"},
+            ],
+        })
+    if iniziativa in (None, "fuori"):
+        gruppi.insert(0, {"label": "Inizia lo scontro", "options": [
+            {"label": "Entra nella Mischia", "command": "/mossa entra nella mischia", "contesto": "fuori"},
+        ]})
+    for gruppo in gruppi:
+        gruppo["options"] = [opzione for opzione in gruppo["options"]
+                             if iniziativa is None or opzione["contesto"] == iniziativa]
+    return [gruppo for gruppo in gruppi if gruppo["options"]]
+
+
+def testo_abilita_sbloccate(pg: dict) -> str:
+    gruppi = []
+    for chiave, sbloccate in _avanzamenti_vantaggi(pg):
+        if sbloccate:
+            abilita = "\n".join(f"• {dati.testo_abilita_asset(chiave, indice)}" for indice in sbloccate)
+            gruppi.append(f"{dati.nome_asset(chiave)}\n{abilita}")
+    return "Abilità sbloccate\n\n" + "\n\n".join(gruppi) if gruppi else ""
+
+
 def riepilogo(pg: dict) -> str:
     st = " ".join(f"{NOMI_STAT[s]} {v}" for s, v in pg["statistiche"].items())
     ind = " ".join(f"{NOMI_INDICATORI[m]} {v}/{INDICATORE_MAX}" for m, v in pg["indicatori"].items())
-    imp = ", ".join(i for i, a in pg["impatti"].items() if a) or "nessuno"
-    asset = ", ".join(dati.get_asset(a["id"])["name"] for a in pg["asset"])
-    return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, reset {slancio_reset(pg)})"
-            f"\nImpatti: {imp}\nAsset: {asset}\nXP {xp_disponibile(pg)} disponibili")
+    imp = ", ".join(NOMI_IMPATTI.get(i, i) for i, a in pg["impatti"].items() if a) or "nessuna"
+    asset = ", ".join(nomi_vantaggi(pg))
+    return (f"{pg['nome']} — {st}\n{ind} | Slancio {pg['slancio']} (max {slancio_max(pg)}, ripristino {slancio_reset(pg)})"
+            f"\nDebolezze: {imp}\nVantaggi: {asset}\nXP {xp_disponibile(pg)} disponibili")

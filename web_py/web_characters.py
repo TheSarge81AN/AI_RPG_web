@@ -3,8 +3,8 @@ from copy import deepcopy
 
 from BECMI import regole_sessione
 from IRONSWORN import ironsworn_fork
-from IRONSWORN import ironsworn_avventura, ironsworn_dadi, ironsworn_personaggio as pgmod
-from IRONSWORN.ironsworn_asset_it import DESCRIZIONI_ASSET
+from IRONSWORN import ironsworn_avventura, ironsworn_dadi, ironsworn_dati, ironsworn_personaggio as pgmod
+from IRONSWORN.ironsworn_asset_it import CATEGORIE, DESCRIZIONI_ASSET
 from web_py import web_suggestions
 
 def character_view(character, game):
@@ -123,7 +123,8 @@ EDITABLE_CHARACTER_FIELDS = (
 )
 
 
-def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
+def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None):
+    xp = ironsworn_personaggio.xp_disponibile(pg)
     return {
         "nome": pg["nome"],
         "origine": ironsworn_personaggio.ORIGINI.get(pg.get("origine"), pg.get("origine", "")),
@@ -131,8 +132,46 @@ def ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati):
         "indicatori": pg["indicatori"],
         "slancio": pg["slancio"],
         "morto": bool(pg.get("morto")),
-        "asset": [ironsworn_dati.get_asset(a["id"])["name"] for a in pg["asset"]],
+        "asset": ironsworn_personaggio.nomi_vantaggi(pg),
+        "avanzamento_disponibile": not pg.get("morto") and (
+            xp >= ironsworn_personaggio.XP_PER_ASSET_NUOVO or (
+                xp >= ironsworn_personaggio.XP_PER_ABILITA and any(
+                    not all(asset["abilita"]) for asset in pg["asset"]
+                )
+            )
+        ),
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
+        "abilita_sbloccate": ironsworn_personaggio.testo_abilita_sbloccate(pg),
+        "iniziativa": iniziativa,
+        "comandi_combattimento": ironsworn_personaggio.comandi_combattimento(pg, iniziativa),
+        "vantaggi": _ironsworn_assets(pg),
+    }
+
+
+def _ironsworn_assets(pg):
+    return [
+        {
+            "id": owned["id"],
+            "nome": ironsworn_dati.nome_asset(owned["id"]),
+            "abilita": [
+                {"testo": ironsworn_dati.testo_abilita_asset(owned["id"], indice), "attiva": enabled}
+                for indice, enabled in enumerate(owned["abilita"])
+            ],
+            **({"azione": {"label": "Fabbrica frecce di qualità",
+                           "command": "/mossa procurati un vantaggio fabbrica-frecce ingegno"}}
+               if owned["id"] == "combat_talent/fletcher" and owned["abilita"][0] else {}),
+        }
+        for owned in pg["asset"]
+    ]
+
+
+def ironsworn_advancement_view(pg):
+    return {
+        "nome": pg["nome"],
+        "xp": pgmod.xp_disponibile(pg),
+        "costo_asset": pgmod.XP_PER_ASSET_NUOVO,
+        "costo_abilita": pgmod.XP_PER_ABILITA,
+        "asset": _ironsworn_assets(pg),
     }
 
 
@@ -189,18 +228,12 @@ def ironsworn_party(adventure, IRONSWORN_DB):
 
 def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
     assets = []
-    for key, asset in ironsworn_dati.elenca_asset().items():
-        description = DESCRIZIONI_ASSET.get(key)
-        if description is None:
-            ability = next((item["text"] for item in asset["abilities"] if item.get("enabled")), "")
-            first_line = ironsworn_dati.pulisci_testo(ability or asset.get("requirement") or "").strip().partition("\n")[0]
-            sentence, separator, _ = first_line.partition(". ")
-            description = sentence + ("." if separator else "")
+    for key in ironsworn_dati.elenca_asset():
         assets.append({
             "id": key,
-            "nome": asset["name"],
-            "categoria": asset["category"],
-            "descrizione": description,
+            "nome": ironsworn_dati.nome_asset(key),
+            "categoria": CATEGORIE[key.split("/", 1)[0]],
+            "descrizione": DESCRIZIONI_ASSET[key],
         })
     return {
         "statistiche": [
@@ -213,20 +246,36 @@ def ironsworn_options(ironsworn_personaggio, ironsworn_dati):
     }
 
 
-def adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, ironsworn_dati):
+def adventure_view(
+    adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironsworn_personaggio, *,
+    party_ironsworn=None, proprietari_ironsworn=None,
+):
     party = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
     storia = adventure.get("storia", [])
     is_ironsworn = adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN
+    if party_ironsworn is None:
+        party_ironsworn = ironsworn_party(adventure, IRONSWORN_DB) if is_ironsworn else []
+    sessione_ironsworn = adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {})
+    scelta_in_sospeso = bool(sessione_ironsworn.get("costo_pericolo_in_sospeso")) or any(
+        "comando" in tiro for tiro in sessione_ironsworn.get("tiro_in_sospeso", {}).values()
+    )
+    schede = []
+    for pg in party_ironsworn:
+        owner = (IRONSWORN_DB.proprietario(pg["nome"]) if proprietari_ironsworn is None
+                 else proprietari_ironsworn.get(pg["nome"]))
+        iniziativa = "scelta" if scelta_in_sospeso else sessione_ironsworn.get("iniziativa", {}).get(pg["nome"])
+        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio, iniziativa=iniziativa),
+                       "owned_by_current_user": owner == user["id"]})
+    tracks = sessione_ironsworn.get("tracce", []) if is_ironsworn else []
     story = []
     for message in storia[-200:]:
         if not message.get("parts"):
             continue
         role = message["role"]
         text = "".join(part.get("text", "") for part in message["parts"])
-        if role == "model":
-            text, _ = web_suggestions.separate(text, is_ironsworn)
-        story.append({"role": role, "text": text})
-    suggestion = web_suggestions.latest(adventure, is_ironsworn)
+        story.append({"role": role, "text": web_suggestions.testo_cronaca(role, text, is_ironsworn, tracks)})
+    choices = [] if is_ironsworn else web_suggestions.becmi_choices(adventure)
+    suggestion = None if choices else web_suggestions.latest(adventure, is_ironsworn)
     if suggestion and story:
         story[-1]["suggestion"] = suggestion
     return {
@@ -239,12 +288,10 @@ def adventure_view(adventure, user, game, ironsworn_fork, IRONSWORN_DB, ironswor
                      else adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO)),
         "motore": adventure_engine(adventure),
         "motore_info": ironsworn_fork.INFO_MOTORI[adventure_engine(adventure)],
-        "schede_ironsworn": [
-            {**ironsworn_character_view(pg, ironsworn_personaggio, ironsworn_dati), "owned_by_current_user": IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
-            for pg in (ironsworn_party(adventure, IRONSWORN_DB) if adventure_engine(adventure) == ironsworn_fork.MOTORE_IRONSWORN else [])
-        ],
+        "schede_ironsworn": schede,
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": story,
+        **({"becmi_choices": choices} if choices else {}),
     }
 
 

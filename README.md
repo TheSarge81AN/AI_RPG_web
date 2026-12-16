@@ -142,7 +142,7 @@ Il servizio usa `PORT` fornita da Render e ascolta su `0.0.0.0`. `WEB_USERNAME` 
 Il repository include lo script principale pronto all'uso:
 
 ```bash
-python3 dnd-fork.py
+python dnd_fork.py
 ```
 
 ### Gestione della Chiave API Gemini
@@ -150,12 +150,12 @@ Al primo avvio, il programma ti chiederà di inserire la tua chiave API Gemini:
 1. **Salvataggio locale facoltativo**: Puoi scegliere di salvarla in `.gemini_api_key` (con permessi protetti `0600`) per non doverla reinserire ai successivi avvii.
 2. **Linea di comando**: Puoi passare la chiave direttamente come argomento:
    ```bash
-   python3 dnd-fork.py LA_TUA_CHIAVE_API
+   python dnd_fork.py LA_TUA_CHIAVE_API
    ```
 3. **Variabile d'ambiente**: Oppure impostare la variabile:
    ```bash
    export GEMINI_API_KEY="LA_TUA_CHIAVE_API"
-   python3 dnd-fork.py
+   python dnd_fork.py
    ```
 4. **Gestione in-game**: Dal Menu Principale, premi `[K]` per visualizzare la chiave mascherata, cambiarla o eliminare il file salvato.
 
@@ -200,6 +200,7 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 │   ├── web_actions.py            # Azioni, comandi slash, riposi, bottino e risposte DM
 │   ├── web_auth.py               # Autenticazione, account e appartenenze
 │   ├── web_sicurezza.py          # Sicurezza e robustezza delle richieste web
+│   ├── web_suggestions.py        # Azioni proposte dal DM, separate dalla narrazione
 │   └── web_character_creation.py # Funzioni per la creazione flessibile BECMI
 ├── templates/
 │   └── index.html                # Template HTML dell'interfaccia web
@@ -208,11 +209,17 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 ├── javascript/
 │   └── app.js                    # Logica JavaScript dell'interfaccia web
 ├── IRONSWORN/                    # Motore e moduli Ironsworn
-├── BECMI/                        # Motore e dati BECMI
-├── dnd_fork.py                   # Motore BECMI condiviso con l'interfaccia web
-├── dnd-fork.py                   # Entry point principale CLI
+├── BECMI/                        # Motore e dati BECMI (incluse regole_aggiuntive.py
+│                                 # e dati/bestiario_srd521.json)
+├── dnd_fork.py                   # Motore BECMI, entry point CLI e modulo del web
 ├── db_backend.py                 # Backend SQLite locale / PostgreSQL remoto
+├── rpg_core.py, character_state.py, session_engine.py,
+│   character_creation.py, ai_gate.py
+│                                 # Contratti condivisi, indipendenti dall'interfaccia
+├── tools/                        # Script ausiliari (estrazione bestiario SRD)
+├── moduli_pdf/, moduli_ironsworn_pdf/  # Moduli di avventura PDF per i due motori
 ├── tests/                        # Test pytest
+├── backup/                       # Snapshot storici: solo consultazione, non eseguire
 ├── PROJECT_CONTEXT.md            # Documentazione architetturale
 └── README.md                     # Questo file
 ```

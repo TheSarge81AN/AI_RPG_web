@@ -12,6 +12,19 @@ RANGHI_NUMERO = {"troublesome": 1, "dangerous": 2, "formidable": 3, "extreme": 4
 NUMERO_RANGHI = {numero: chiave for chiave, numero in RANGHI_NUMERO.items()}
 TIPI_MINACCIA = ("voto", "combattimento")
 RANGO_PREDEFINITO = "troublesome"
+NATURE = {"Ironlander": "Abitante delle Terre del Ferro", "Firstborn": "Primogenito",
+          "Animal": "Animale", "Beast": "Bestia", "Horror": "Orrore"}
+NOMI = {
+    "Broken": "Spezzato", "Common Folk": "Gente comune", "Hunter": "Cacciatore",
+    "Mystic": "Mistico", "Raider": "Predone", "Warrior": "Guerriero", "Elf": "Elfo",
+    "Giant": "Gigante", "Primordial": "Primordiale", "Troll": "Troll", "Varou": "Varou",
+    "Bear": "Orso", "Boar": "Cinghiale", "Gaunt": "Emaciato", "Marsh Rat": "Ratto di palude",
+    "Wolf": "Lupo", "Basilisk": "Basilisco", "Elder Beast": "Bestia ancestrale",
+    "Harrow Spider": "Ragno del tormento", "Leviathan": "Leviatano", "Mammoth": "Mammut",
+    "Wyvern": "Viverna", "Bonewalker": "Scheletro errante", "Frostbound": "Vincolato al gelo",
+    "Chimera": "Chimera", "Haunt": "Spettro", "Hollow": "Svuotato", "Iron Revenant": "Redivivo di ferro",
+    "Sodden": "Annegato",
+}
 
 
 def _numero_rango(rango: Union[int, str]) -> int:
@@ -75,7 +88,7 @@ def blocco_prompt(lista_tracce: list[dict]) -> str:
         candidati += elenca_nemici(rango=numero - 1)
     if not candidati:
         return ""
-    righe = [f"- {n['nome']} ({tracce.RANGHI[n['rango_chiave']][0]}, {n['natura']})" for n in candidati]
+    righe = [f"- {NOMI[n['nome']]} ({tracce.RANGHI[n['rango_chiave']][0]}, {NATURE[n['natura']]})" for n in candidati]
     return (
         "\nBESTIARIO IRONSWORN: per nemici non previsti dal modulo (incontri imprevisti, imboscate, rinforzi) "
         "non riutilizzare i nemici del modulo: scegli solo dall'elenco seguente, adatto al rango della minaccia "
