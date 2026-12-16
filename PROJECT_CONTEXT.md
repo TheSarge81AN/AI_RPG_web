@@ -8,25 +8,30 @@ La priorita operativa per modifiche future e mantenere la coerenza con il codice
 
 ## Stato reale del repository
 
-- Entry point principale documentato: `dnd-fork.py`.
-- Alias locale identico: `dnd_fork.py` (stesso contenuto di `dnd-fork.py`).
-- Versione monolitica precedente equivalente: `dnd.py` e `dnd-v9_1_5.py` (stesso contenuto).
-- `dnd-fork.py` e la variante piu recente: aggiunge gestione chiave Gemini da file locale, variabile d'ambiente, argomento CLI e menu `[K]`.
-- `dnd-v9_1_5.py`, `dnd.py`, `dnd-v9_1_4.py`, `dnd-v9_1_3.py`, `dnd-v9_1.py`, `dnd-v9_0.py` e `dnd_legacy_pre915.py` sono snapshot storici, non moduli da importare.
-- `db_manager.py` e un modulo SQLite autonomo/demo separato dal motore persistente interno a `dnd-fork.py`. Non viene importato dagli entry point verificati.
-- `requirements.txt` dichiara l'SDK ufficiale `google-genai`; il resto del motore usa la standard library Python.
+- Entry point CLI: `dnd_fork.py` (con underscore) e l'unico motore BECMI: contiene `main()` con guard `__main__`, menu principale, sessione, LAN e utility; viene importato anche dal server web (`web_py/web_main.py` lo carica come modulo `game`).
+- Il file `dnd-fork.py` (con trattino), citato in vecchie versioni di questa documentazione, non esiste nel repository: è stato assorbito da `dnd_fork.py`.
+- Entry point web: `dnd_web.py`, launcher di cinque righe che invoca `web_py.web_main.main()`; il core del server sta in `web_py/web_main.py`.
+- `backup/` contiene gli snapshot storici `dnd-fork.py`, `dnd.py`, `dnd-v9_1_5.py`, `dnd-v9_1_4.py`, `dnd-v9_1_3.py`, `dnd-v9_1.py`, `dnd-v9_0.py` e `dnd_legacy_pre915.py`: non moduli da importare né entry point da usare.
+- `db_manager.py` e un modulo SQLite autonomo/demo separato dal motore persistente interno a `dnd_fork.py`. Non viene importato dagli entry point verificati.
+- `requirements.txt` dichiara l'SDK ufficiale `google-genai` e `psycopg[binary]` (PostgreSQL); il resto del motore usa la standard library Python.
 - Tutti i file Python principali compilano con `python -m compileall`.
 - Non sono presenti database SQLite nel repository allo stato iniziale: sono dati generati/runtime e ignorati da Git.
+
+## Ramo Ironsworn
+
+Il motore di regole e ambientazione basato su Ironsworn, sviluppato originariamente sul ramo `Ironsworn`, e integrato in `IRONSWORN/`: e costruito a moduli. Il modulo principale è `ironsworn_fork.py` (tiro azione, tiro progresso, slancio); i moduli successivi vengono aggiunti accanto e orchestrati da esso. Ironsworn è disponibile solo nell'interfaccia web (`dnd_web.py`, scelta del motore nel dialogo "Nuova avventura"), non nella CLI. Le avventure PDF per Ironsworn stanno in `moduli_ironsworn_pdf/` (D&D in `moduli_pdf/`): il dialogo web mostra i moduli della cartella del motore scelto. I dati di regole Ironsworn provengono dal submodule git `vendor/datasworn` (https://github.com/rsek/datasworn, `git submodule update --init`), caricati con `ironsworn_fork.carica_datasworn()`. La barra del titolo web mostra modello e fonte/copyright del motore (`INFO_MOTORI`). Moduli del motore: `ironsworn_dadi` (tiri), `ironsworn_dati` (Datasworn), `ironsworn_personaggio` (in Ironsworn non esistono classi/razze: statistiche 3/2/2/1/1, 3 asset e origine), `ironsworn_tracce`, `ironsworn_mosse`, `ironsworn_oracoli`, `ironsworn_sessione` (comandi `/mossa`, `/oracolo`, `/voto`... e prompt DM), orchestrati da `ironsworn_fork.py`. A questi si aggiungono `ironsworn_avventura` (esecuzione dei comandi, prompt DM e stato avventura), `ironsworn_bestiario` (nemici Datasworn per rango) e `ironsworn_asset_it` (descrizioni asset in italiano). I personaggi Ironsworn sono nella tabella indipendente `personaggi_ironsworn` (`ironsworn_db.py`, proprietario nella colonna `proprietario_id`), separata da `personaggi`/`web_character_owners` di D&D; API web `/api/ironsworn/character` (+`/delete`) e pannello "Personaggi Ironsworn"; il dialogo "Nuovo personaggio" ha un radio button per scegliere il modello (D&D o Ironsworn). Le avventure Ironsworn sono giocabili dal web (`ironsworn_avventura.py`, `create_ironsworn_adventure` e `perform_ironsworn_action` in `dnd_web.py`): `stato_dungeon["motore"] == "ironsworn"` esclude `get_party`, la proprietà D&D e l'export; i personaggi si caricano da `personaggi_ironsworn` (proprietario via `IRONSWORN_DB.proprietario`), tracce e registro stanno in `stato_dungeon["ironsworn"]`; i comandi `/mossa /oracolo /si /voto /completa` sono risolti dal motore e poi narrati da Gemini (`[ESITO DEL MOTORE]`), gli altri comandi sono solo consultazione, `/dm` fa domande fuori gioco e `Nome: azione` agisce con un altro proprio personaggio. Senza PDF l'avventura può partire da oracolo (`modulo="__oracolo__"`: `genera_spunto` tira regione, guaio, ruolo/obiettivo PNG, azione e tema e li passa al DM come Quest Starter). Fonti di avventure in `moduli_ironsworn_pdf/LEGGIMI.txt`. Test: `python -m unittest test_ironsworn_fork test_ironsworn_motore test_ironsworn_web`.
 
 ## Avvio
 
 ```bash
-python dnd-fork.py
-python dnd-fork.py LA_CHIAVE_GEMINI
-python dnd-fork.py --join IP_HOST
+python dnd_fork.py
+python dnd_fork.py LA_CHIAVE_GEMINI
+python dnd_fork.py --join IP_HOST
 ```
 
 ## Interfaccia web
+
+`POST /api/adventure` usa un ID derivato da utente, motore, titolo inserito, ordine del party e modulo. Per BECMI include anche modalità e regole normalizzate. Le richieste con lo stesso ID vengono serializzate nel processo e riutilizzano l’avventura se appartiene al richiedente. La protezione si applica alle nuove avventure di entrambi i motori.
 
 Il file `dnd_web.py` espone l'interfaccia su `http://127.0.0.1:8765` in locale e si adatta a `PORT`/`0.0.0.0` su Render.
 
@@ -35,13 +40,13 @@ python dnd_web.py
 python dnd_web.py LA_CHIAVE_GEMINI
 ```
 
-La pagina usa API HTTP JSON e riusa funzioni di `dnd-fork.py` per personaggi, avventure, Gemini, comandi e PDF. `DB_LOCATION=local` usa SQLite; una connection string `postgres://`/`postgresql://` usa PostgreSQL tramite `db_backend.py` e `psycopg`, compatibile con Neon. `web_auth.py` gestisce account, hash password, cookie di sessione, proprietà personaggi e appartenenza alle avventure. Funzionalita web:
+La pagina usa API HTTP JSON e riusa funzioni di `dnd_fork.py` per personaggi, avventure, Gemini, comandi e PDF. `DB_LOCATION=local` usa SQLite; una connection string `postgres://`/`postgresql://` usa PostgreSQL tramite `db_backend.py` e `psycopg`, compatibile con Neon. `web_py/web_auth.py` gestisce account, hash password, cookie di sessione, proprietà personaggi e appartenenza alle avventure. Funzionalita web:
 
 - login con cookie HttpOnly, logout e provisioning account riservato all'amministratore;
 - gestione account JSON locale oppure tabella PostgreSQL `web_users` remota, con hash/salt scrypt, reimpostazione password e revoca degli account;
 - pagina amministrativa per chiave Gemini, gestione account e pulizia di tutte le avventure (comprese quelle iniziali o senza proprietario);
 - pagina `Regole applicate`, accessibile dal pulsante `?` accanto ad Amministrazione per tutti gli utenti autenticati, con riepilogo delle meccaniche, limiti dell'IA e fonti aperte;
-- catalogo modulare `regole_aggiuntive.py` con opzioni selezionabili per avventura, whitelist API e istruzioni al DM per sorpresa/iniziativa e abilità percentuali del Ladro; le selezioni sono conservate nello stato dungeon JSON;
+- catalogo modulare `BECMI/regole_aggiuntive.py` con opzioni selezionabili per avventura, whitelist API e istruzioni al DM per sorpresa/iniziativa e abilità percentuali del Ladro; le selezioni sono conservate nello stato dungeon JSON;
 - personaggi associati all'account che li crea, eliminabili dall'interfaccia; l'eliminazione li rimuove dai party delle avventure ma è bloccata se il personaggio è l'ultimo membro di un'avventura;
 - i personaggi morti sono persistiti e mostrati nel Cimitero degli Eroi con il titolo dell'avventura in cui sono caduti; non sono ammessi ad azioni di gioco, nuove avventure o join; risultati dei comandi slash esposti nel drawer condiviso con l'inventario;
 - elenco e join delle sole avventure con creatore online, verificato anche dal server al join; la presenza usa `web_sessions.last_seen_at` e un heartbeat ogni 10 secondi con timeout di 90 secondi, indipendente dal polling della cronaca; le avventure senza proprietario non vengono elencate;
@@ -58,7 +63,7 @@ Per il motore CLI la chiave viene risolta nell'ordine: argomento CLI, `GEMINI_AP
 
 ## Architettura
 
-Il programma CLI e prevalentemente monolitico: configurazione, modelli dati, SQLite, chiamate REST, UI ANSI, audio, PDF, LAN e loop di gioco stanno nel singolo entry point. Il server web usa `db_backend.py` per selezionare SQLite locale o PostgreSQL remoto.
+Il programma CLI e prevalentemente monolitico: configurazione, modelli dati, SQLite, chiamate REST, UI ANSI, audio, PDF, LAN e loop di gioco stanno nel singolo entry point `dnd_fork.py`, che il server web importa come modulo `game`. Il server web è il package `web_py/`, il cui core `web_py/web_main.py` coordina handler, azioni, personaggi, autenticazione e utility, e usa `db_backend.py` per selezionare SQLite locale o PostgreSQL remoto. Alla radice del repository alcuni moduli definiscono contratti condivisi indipendenti dall'interfaccia: `rpg_core.py` (comandi e contratto risposta AI), `character_state.py` (stato/inventario/slot), `session_engine.py` (sessione con DM non proattivo), `character_creation.py` (creazione flessibile 3d6, usata da `web_py/web_character_creation.py`) e `ai_gate.py` (gate delle meccaniche autorizzate dalla scena); sono esercitati dalla suite `tests/`.
 
 ### Flusso principale
 
@@ -124,39 +129,63 @@ Il database ha priorita una volta migrato. Evitare modifiche alla migrazione sen
 - Esportazione cronache Markdown.
 - Controllo automatico hash/manuale PDF all'avvio.
 
-La pagina web `Regole applicate` distingue i calcoli automatici implementati in `dnd-fork.py` dalle procedure delegate al prompt Gemini e dalle estensioni personalizzate. Tra le fonti aperte consigliate cita il Basic Fantasy RPG (CC BY-SA 4.0, riferimento old-school) e gli SRD ufficiali D&D 5.1/5.2.1 (CC BY 4.0, edizione diversa da BECMI): verificare licenze e attribuzione prima di integrare contenuti. Le opzioni aggiuntive per avventura sono definite in `regole_aggiuntive.py`, così descrizioni, validazione e istruzioni del DM restano raccolte in un modulo dedicato; la risoluzione resta affidata al DM AI.
+La pagina web `Regole applicate` distingue i calcoli automatici implementati in `dnd_fork.py` e `BECMI/` dalle procedure delegate al prompt Gemini e dalle estensioni personalizzate. Tra le fonti aperte consigliate cita il Basic Fantasy RPG (CC BY-SA 4.0, riferimento old-school) e gli SRD ufficiali D&D 5.1/5.2.1 (CC BY 4.0, edizione diversa da BECMI): verificare licenze e attribuzione prima di integrare contenuti. Le opzioni aggiuntive per avventura sono definite in `BECMI/regole_aggiuntive.py`, così descrizioni, validazione e istruzioni del DM restano raccolte in un modulo dedicato; la risoluzione resta affidata al DM AI.
 
 ## Struttura repository
 
 ```text
-dnd-fork.py                 Entry point principale CLI
-dnd_fork.py                 Alias esatto del punto d'ingresso CLI
-dnd.py / dnd-v9_1_5.py      Copia storica della versione precedente
-dnd_web.py                  Entry point dell'interfaccia web e deploy Render
-regole_aggiuntive.py        Catalogo e istruzioni delle regole opzionali
+dnd_web.py                  Launcher web: entry point e deploy Render
+dnd_fork.py                 Motore BECMI, entry point CLI e modulo condiviso col web
+web_py/                     Package del server web: web_main (core), web_handler,
+                            web_actions, web_characters, web_auth, web_utils,
+                            web_sicurezza, web_character_creation, web_suggestions
+BECMI/                      Motore e dati BECMI: motore_regole, regole_aggiuntive,
+                            regole_sessione, ricompense, ricompense_web,
+                            becmi_bestiario, dati/bestiario_srd521.json
+IRONSWORN/                  Motore e moduli Ironsworn (fork, dadi, mosse, tracce,
+                            oracoli, sessione, avventura, dati, bestiario,
+                            personaggio, asset_it, db)
+templates/ css/ javascript/ imgs/
+                            Template, stili, JavaScript e immagini del frontend
+rpg_core.py character_state.py session_engine.py
+character_creation.py ai_gate.py
+                            Contratti condivisi (comandi, stato, sessione,
+                            creazione, gate meccaniche), indipendenti dall'UI
 db_backend.py               Adattatore SQLite locale / PostgreSQL remoto
-web_auth.py                 Account JSON/DB, sessioni e partecipazione web
-utenti_web.json              Account giocatori runtime locale (ignorato da Git)
-db_manager.py               Database demo indipendente non usato dal gioco
-avventure_dnd.json          Seed/migrazione avventure legacy
-personaggi_dnd.json         Seed/migrazione personaggi legacy
-salvataggio_dnd.json        Snapshot legacy
-manuale_comandi_dnd.pdf     Manuale generato
-moduli_pdf/                 Moduli PDF importabili
-cronache/                   Cronache Markdown generate
-mappe/                      Mappe A4 PDF generate
-schede/                     Schede A4 PDF generate
-suoni/                      Effetti WAV
+db_manager.py               Modulo demo SQLite autonomo, non usato dagli entry point
+tools/estrai_bestiario_srd.py  Rigenera BECMI/dati/bestiario_srd521.json dallo SRD
+moduli_pdf/ moduli_ironsworn_pdf/
+                            Moduli PDF per i due motori
+tests/                      Test pytest dell'applicazione web e dei motori
+backup/                     Snapshot storici (dnd.py, dnd-v9_*.py, dnd-fork.py):
+                            solo consultazione, non importare né eseguire
 PROJECT_CONTEXT.md          Questo documento
 README.md                   Installazione e guida utente
-.gitignore                  Credenziali, DB e output ignorati
 ```
+
+### Separazione dei motori
+
+- **BECMI** usa `dnd_fork.py`, `BECMI/` e il prompt `costruisci_system_prompt()`.
+- **Ironsworn** usa i moduli in `IRONSWORN/` e il prompt `ironsworn_avventura.prompt_sistema()`.
+- `dnd_fork.py` non deve importare moduli Ironsworn né generare prompt Ironsworn.
+- Le avventure Ironsworn conservano tracce e registro in `stato_dungeon["ironsworn"]`.
+- Il bestiario BECMI è in `BECMI/dati/bestiario_srd521.json`; non duplicare il file in `dati/`.
+
+### Cache del JavaScript
+
+`javascript/app.js` è servito con `Cache-Control: no-cache`. Dopo ogni modifica al file, incrementa la versione nella pagina:
+
+```html
+<script src="/javascript/app.js?v=2"></script>
+```
+
+Questo evita che i browser continuino a eseguire JavaScript obsoleto contro API aggiornate.
 
 ## File principali da modificare
 
-Per nuove funzionalita di gioco modificare prima `dnd-fork.py`. Aggiornare `dnd-fork.py` e `dnd_fork.py` solo se si vuole mantenere l'alias identico: al momento sono copie byte-identiche.
+Per nuove funzionalita di gioco modificare `dnd_fork.py`: e l'unico file del motore BECMI, usato sia dalla CLI (`main()`/`__main__`) sia dal server web tramite `web_py/web_main.py`. Non esistono piu copie o alias del file.
 
-Non propagare modifiche agli snapshot `dnd-v9_*.py` salvo una migrazione/versioning esplicitamente richiesta.
+Non propagare modifiche agli snapshot in `backup/` (`dnd.py`, `dnd-v9_*.py`, `dnd_legacy_pre915.py`, `dnd-fork.py`) salvo una migrazione/versioning esplicitamente richiesta.
 
 `db_manager.py` descrive uno schema diverso da quello del gioco principale. Non presumere che metodi o tabelle siano condivisi.
 
@@ -189,7 +218,7 @@ Cartella `suoni/`. Il motore prova prima player disponibili (`paplay`, `pw-play`
 ## LAN
 
 - Host: server TCP locale, porta default `5555`.
-- Client: avviabile con menu o `python dnd-fork.py --join IP`.
+- Client: avviabile con menu o `python dnd_fork.py --join IP`.
 - Il protocollo scambia dizionari Python serializzati come pacchetti JSON.
 - Operazioni LAN devono preservare il database dell'host come fonte autorevole.
 
@@ -203,17 +232,23 @@ Cartella `suoni/`. Il motore prova prima player disponibili (`paplay`, `pw-play`
 
 ## Validazione attuale
 
-Verifica minima:
+Verifica minima di sintassi:
 
 ```bash
-python -m compileall dnd-fork.py dnd_fork.py dnd.py dnd-v9_1_5.py db_manager.py dnd_web.py regole_aggiuntive.py web_auth.py db_backend.py
+python -m compileall dnd_fork.py dnd_web.py db_backend.py BECMI IRONSWORN web_py
 ```
 
-Non esiste uno script ufficiale di test. Per una modifica mirata, creare o usare uno snippet diretto che eserciti la funzione modificata senza avviare Gemini o una partita interattiva. I test devono coprire: migrazioni SQLite, salvataggi JSON, calcoli BECMI, parsing comandi/dadi, generazione PDF e timeout/fallback API.
+Suite di test in `tests/`, eseguita con pytest (vedi README per il baseline e i requisiti dei test browser):
+
+```bash
+python -m pytest tests/ -v
+```
+
+Per una modifica mirata, creare o usare uno snippet diretto che eserciti la funzione modificata senza avviare Gemini o una partita interattiva. I test devono coprire: migrazioni SQLite, salvataggi JSON, calcoli BECMI, parsing comandi/dadi, generazione PDF e timeout/fallback API.
 
 ## Precauzioni per agenti
 
-- Partire da `dnd-fork.py`, non dagli snapshot storici.
+- Partire da `dnd_fork.py` (CLI/motore BECMI) e da `web_py/` (web), non dagli snapshot in `backup/`.
 - Usare `apply_patch`/patch chirurgici nel file principale.
 - Mantenere compatibile SQLite e i dati JSON gia presenti.
 - Non registrare o committare `.gemini_api_key`, `dnd_becmi.db`, export, PDF runtime o WAL.

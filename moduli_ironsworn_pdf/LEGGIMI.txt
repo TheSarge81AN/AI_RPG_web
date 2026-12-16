@@ -1,0 +1,11 @@
+Metti qui i PDF delle avventure Ironsworn (compaiono nel dialogo "Nuova avventura").
+In alternativa scegli "Inizio da oracolo": lo spunto viene generato con i tiri sugli oracoli, senza PDF.
+
+Avventure e quest starter gratuiti o a offerta libera, dalla lista https://github.com/Billiam/awesome-ironsworn
+(da scaricare a mano, rispettando le licenze degli autori):
+- Escape (starter): https://drakonspyre.itch.io/escape-a-starter-adventure-for-ironsworn
+- Hadley's Beast: https://drakonspyre.itch.io/hadleys-beast
+- Sea Beast: https://croakerrpgs.itch.io/sea-beast
+- The Selkie Envoy: https://chihuahuazero.itch.io/the-selkie-envoy
+- Cargoth: Ruinous Edition: https://croakerrpgs.itch.io/cargoth-ruinous-edition
+- Quest Fronts (DriveThruRPG): https://www.drivethrurpg.com/product/360541/Quest-Fronts--Issue-1

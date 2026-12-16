@@ -1,5 +1,7 @@
 # 🐉 Avventure Fantasy - AI Dungeon Master
 
+**Origine del progetto.** AI_RPG_web è l’evoluzione web di [Dnd_ScatolaRossa](https://github.com/nghtcp/Dnd_ScatolaRossa), il progetto originale per terminale avviato da `nghtcp` a cui `TheSarge81AN` ha contribuito. L’app web supporta BECMI e Ironsworn.
+
 Un gioco di ruolo fantasy testuale con regole BECMI e procedure opzionali ispirate allo SRD 5.2.1, animato dall'intelligenza artificiale **Google Gemini** come Dungeon Master interattivo. Il progetto è indipendente e non affiliato ai titolari delle fonti citate.
 
 Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SDK ufficiale Google `google-genai`.
@@ -50,8 +52,8 @@ Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SD
 Clona il repository e installa la dipendenza Gemini:
 
 ```bash
-git clone https://github.com/nghtcp/Dnd_ScatolaRossa.git
-cd Dnd_ScatolaRossa
+git clone https://github.com/TheSarge81AN/AI_RPG_web.git
+cd AI_RPG_web
 python -m pip install -r requirements.txt
 ```
 
@@ -62,6 +64,8 @@ Se la rete richiede un proxy, impostare `HTTP_PROXY` e `HTTPS_PROXY` nell'ambien
 ## 🎮 Avvio del Gioco
 
 ### Interfaccia web
+
+In **Nuovo personaggio**, **Annulla** chiude il modulo anche a nome vuoto. Quando crei un’avventura, **Inizia** si disabilita fino alla risposta. Ripetendo la stessa configurazione sullo stesso account, il server restituisce l’avventura già creata. Per crearne un’altra puoi scegliere un titolo diverso.
 
 Per usare il nuovo menu web locale:
 
@@ -75,10 +79,11 @@ Il server apre `http://127.0.0.1:8765`; accedi con l'account amministratore oppu
 python dnd_web.py LA_TUA_CHIAVE_API
 ```
 
-L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. La pagina è servita direttamente da `dnd_web.py` (non usa Flask); l'utente può scegliere tra le palette Rosso, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
+L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. Il launcher `dnd_web.py` avvia il server HTTP della Standard Library tramite `web_py/web_main.py`; `web_py/web_handler.py` serve la pagina `templates/index.html` e gli asset statici (non usa Flask); l'utente può scegliere tra le palette Rosso, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
 
 - login e sessione persistente nel browser; gli account sono creati dall'amministratore;
 - gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e della chiave Gemini;
+- selettore BECMI / Ironsworn sopra il pannello Partita: mostra personaggi e avventure del modello scelto e lo usa per le nuove creazioni. Cambiando modalità la cronaca visualizzata viene ripulita fino alla selezione di una partita. Le vecchie avventure senza motore esplicito sono BECMI; il selettore non modifica i salvataggi;
 - creazione ed eliminazione dei personaggi associati al proprio account; l'eliminazione li rimuove dai party delle avventure, ma è bloccata se sono l'ultimo personaggio di un'avventura;
 - creazione di avventure e join alle sessioni esistenti usando un proprio personaggio: sono visibili solo le avventure il cui creatore è online e il server verifica nuovamente la presenza quando ci si unisce;
 - regole opzionali per avventura: calcoli deterministici parziali sono disponibili su richiesta con `/regola` (iniziativa, attacco/danno, prove, tiri salvezza, tiri contro morte, condizioni registrate e riposi; sorpresa e abilità del Ladro Basic Fantasy). Modificatori e CD sono forniti dall'utente; il motore non simula l'intero combattimento e gli effetti delle condizioni restano al DM. `/regola sorpresa` si usa all'inizio di un incontro, non viene tirato a ogni turno. Per i critici specifica `critico` nel comando danno; `/regola stabilizza "Nome PG" <modificatore Medicina>` tenta la stabilizzazione a CD 10. Il risultato deterministico prevale nel turno del comando; nei turni narrativi successivi prevalgono i riquadri del DM;
@@ -110,11 +115,21 @@ Il registro `ricompense_avventura` conserva gli eventi previsti e quelli effetti
 
 L'applicazione delle quote è transazionale e aggiorna direttamente le schede; eliminare una partita cancella il suo registro, non i PE, le monete e gli oggetti già acquisiti dai personaggi. Il registro e l'assegnazione automatica delle ricompense descritti qui sono disponibili sul web; la CLI mantiene il proprio flusso narrativo precedente. Per gli acquisti con importo esplicito il DM deve segnalare l'acquisto strutturato: il motore verifica personaggio, importo e fondi, sottrae le monete e registra l'oggetto senza attribuire PE. Se le indicazioni sono assenti o contraddittorie, segnala la verifica necessaria.
 
+### Aggiornamenti al JavaScript
+
+Il JavaScript è separato in `javascript/app.js`. Dopo ogni modifica, incrementa la versione del riferimento in `templates/index.html` per invalidare la cache del browser:
+
+```html
+<script src="/javascript/app.js?v=2" defer></script>
+```
+
+Così i browser non continuano a usare una versione obsoleta del JavaScript.
+
 ### Pubblicazione su Render
 
 Il repository include `render.yaml` per creare un Web Service Render con disco persistente (piano Starter a pagamento). Puoi usarlo come Blueprint oppure impostare manualmente:
 
-- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py motore_regole.py regole_aggiuntive.py regole_sessione.py web_auth.py db_backend.py`
+- **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py db_backend.py web_py BECMI IRONSWORN`
 - **Start Command:** `python dnd_web.py`
 - **Health Check Path:** `/health`
 - **Environment:** `DB_LOCATION`, `WEB_USERNAME`, `DnD_USER_PASSWORD`, `GEMINI_API_KEY`
@@ -127,7 +142,7 @@ Il servizio usa `PORT` fornita da Render e ascolta su `0.0.0.0`. `WEB_USERNAME` 
 Il repository include lo script principale pronto all'uso:
 
 ```bash
-python3 dnd-fork.py
+python dnd_fork.py
 ```
 
 ### Gestione della Chiave API Gemini
@@ -135,12 +150,12 @@ Al primo avvio, il programma ti chiederà di inserire la tua chiave API Gemini:
 1. **Salvataggio locale facoltativo**: Puoi scegliere di salvarla in `.gemini_api_key` (con permessi protetti `0600`) per non doverla reinserire ai successivi avvii.
 2. **Linea di comando**: Puoi passare la chiave direttamente come argomento:
    ```bash
-   python3 dnd-fork.py LA_TUA_CHIAVE_API
+   python dnd_fork.py LA_TUA_CHIAVE_API
    ```
 3. **Variabile d'ambiente**: Oppure impostare la variabile:
    ```bash
    export GEMINI_API_KEY="LA_TUA_CHIAVE_API"
-   python3 dnd-fork.py
+   python dnd_fork.py
    ```
 4. **Gestione in-game**: Dal Menu Principale, premi `[K]` per visualizzare la chiave mascherata, cambiarla o eliminare il file salvato.
 
@@ -176,26 +191,89 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 ## 📁 Struttura del Repository
 
 ```text
-├── dnd-fork.py            # Entry point principale CLI
-├── dnd_fork.py            # Motore condiviso con l'interfaccia web
-├── dnd_web.py             # Entry point del sito web multiplayer
-├── motore_regole.py       # Calcoli deterministici per regole 5e e Basic Fantasy
-├── regole_aggiuntive.py   # Catalogo e istruzioni delle regole opzionali per avventura
-├── regole_sessione.py     # Collegamento condiviso motore/catalogo e comandi di sessione
-├── db_backend.py          # Backend SQLite locale / PostgreSQL remoto
-├── web_auth.py            # Autenticazione, account e appartenenze
-├── utenti_web.json        # Account locali (generato dall'admin, ignorato da Git)
-├── db_manager.py          # Modulo per la gestione del database SQLite
-├── manuale_comandi_dnd.pdf# Manuale comandi pronto per la stampa
-├── avventure_dnd.json     # Dati iniziali delle avventure predefinite
-├── personaggi_dnd.json    # Dati iniziali degli eroi pregenerati
-├── suoni/                 # Effetti sonori chiptune a 8-bit (.wav)
-├── cronache/              # Cartella di output per le cronache esportate (.md)
-├── mappe/                 # Cartella di output per le mappe A4 in PDF
-├── schede/                # Cartella di output per le schede PG A4 in PDF
-├── PROJECT_CONTEXT.md     # Documentazione architetturale dettagliata
-└── README.md              # Questo file
+├── dnd_web.py                    # Launcher del server web multiplayer
+├── web_py/
+│   ├── web_main.py               # Core: configurazione, coordinamento, API e avvio server
+│   ├── web_handler.py            # Handler HTTP, endpoint e asset statici
+│   ├── web_utils.py              # JSON, parsing body, pulizia ANSI e cattura console
+│   ├── web_characters.py         # Viste, validazione, personaggi, party e avventure
+│   ├── web_actions.py            # Azioni, comandi slash, riposi, bottino e risposte DM
+│   ├── web_auth.py               # Autenticazione, account e appartenenze
+│   ├── web_sicurezza.py          # Sicurezza e robustezza delle richieste web
+│   ├── web_suggestions.py        # Azioni proposte dal DM, separate dalla narrazione
+│   └── web_character_creation.py # Funzioni per la creazione flessibile BECMI
+├── templates/
+│   └── index.html                # Template HTML dell'interfaccia web
+├── css/
+│   └── app.css                   # Stili e layout responsive
+├── javascript/
+│   └── app.js                    # Logica JavaScript dell'interfaccia web
+├── IRONSWORN/                    # Motore e moduli Ironsworn
+├── BECMI/                        # Motore e dati BECMI (incluse regole_aggiuntive.py
+│                                 # e dati/bestiario_srd521.json)
+├── dnd_fork.py                   # Motore BECMI, entry point CLI e modulo del web
+├── db_backend.py                 # Backend SQLite locale / PostgreSQL remoto
+├── rpg_core.py, character_state.py, session_engine.py,
+│   character_creation.py, ai_gate.py
+│                                 # Contratti condivisi, indipendenti dall'interfaccia
+├── tools/                        # Script ausiliari (estrazione bestiario SRD)
+├── moduli_pdf/, moduli_ironsworn_pdf/  # Moduli di avventura PDF per i due motori
+├── tests/                        # Test pytest
+├── backup/                       # Snapshot storici: solo consultazione, non eseguire
+├── PROJECT_CONTEXT.md            # Documentazione architetturale
+└── README.md                     # Questo file
 ```
+
+### Architettura web e refactoring
+
+Il refactoring in tre fasi separa le responsabilità del frontend e del backend, mantenendo il comando di avvio `python dnd_web.py`.
+
+1. **Fase 1 — Separazione del frontend e dell'handler HTTP:** estrazione dell'HTML in `templates/index.html`, degli stili in `css/app.css` e della classe `WebHandler` in `web_py/web_handler.py`. Il JavaScript resta in `javascript/app.js`.
+2. **Fase 2 — Modularizzazione delle utility e dei personaggi:** estrazione delle funzioni di supporto in `web_py/web_utils.py` e delle viste, della validazione e della costruzione dei dati di personaggi, party e avventure in `web_py/web_characters.py`.
+3. **Fase 3 — Separazione delle azioni:** estrazione delle funzioni operative in `web_py/web_actions.py`, inclusi comandi slash, riposi, bottino, risposta del DM e dispatcher delle azioni.
+
+Il core `web_py/web_main.py` configura le dipendenze condivise di `web_actions` e mantiene gli alias utilizzati dagli altri moduli. La classe `WebHandler` serve il template HTML caricato dal core. Il launcher `dnd_web.py` richiama `web_main.main()`, che costituisce la modalità documentata di avvio.
+
+Per integrare il refactoring in una copia precedente, rispettare la struttura delle directory sopra indicata e conservare database, moduli BECMI/IRONSWORN, asset e `javascript/app.js`. Non sovrascrivere i dati persistenti.
+
+---
+
+## 🧪 Test e verifiche di regressione
+
+Dalla root del repository, con le dipendenze di progetto e `pytest` installati:
+
+```bash
+python -m pytest tests/ -v
+```
+
+Per verificare in modo mirato la selezione del personaggio, il cambio motore BECMI/Ironsworn, la compatibilità dei salvataggi legacy e il layout responsive:
+
+```bash
+python -m pytest tests/test_web_actor_selection.py tests/test_web_engine_switch.py tests/test_web_responsive.py -v
+```
+
+I test browser richiedono un browser Chromium compatibile (ad esempio Google Chrome o Microsoft Edge). I test di integrazione web utilizzano sottoprocessi e directory temporanee per i dati di test.
+
+### Ultima verifica completa — 1 dicembre 2026
+
+Esecuzione locale su Windows, Python 3.15.2 e pytest 9.2.0:
+
+| Esito | Risultato |
+|---|---:|
+| Test superati | 298 |
+| Sottotest superati | 83 |
+| Test falliti | 0 |
+| Warning | 1 |
+| Durata | 96,86 secondi |
+
+```text
+298 passed, 1 warning, 83 subtests passed in 96.86s (0:01:36)
+```
+
+L'unico warning è un `DeprecationWarning` proveniente da `google/genai/types.py:42`, relativo a `_UnionGenericAlias`, previsto per la rimozione in Python 3.17. Non ha causato fallimenti nella suite eseguita.
+
+I test di regressione sono stati adeguati ai namespace introdotti dal refactoring: mock delle azioni in `web_actions`, iniezione HTML degli scenari browser in `web_handler.PAGE` e verifica del codice di uscita dello scenario Python esterno, dopo il controllo interno del risultato DOM. Le asserzioni funzionali JavaScript restano attive.
+
 
 ---
 
@@ -203,4 +281,22 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 
 Le opzioni 5e e la tabella PE per grado di sfida riutilizzano materiale dello SRD 5.2.1 secondo CC BY 4.0. Le ricompense sono adattate a soglie e progressione BECMI e a un'attribuzione automatica da parte del motore. Attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
+### Ironsworn
+
+Il motore Ironsworn è basato su [Ironsworn](https://shawn-tomkin.itch.io/ironsworn), creato da **Shawn Tomkin**. Il contenuto dello SRD, il testo delle carte asset e le tabelle degli oracoli sono disponibili secondo la [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Il testo integrale del manuale e dei materiali di gioco è pubblicato secondo la [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/). Queste licenze riguardano il testo. [Condizioni e attribuzione di Tomkin Press](https://tomkinpress.com/pages/licensing).
+
+### Datasworn
+
+Le descrizioni brevi degli asset nella creazione del personaggio sono traduzioni e adattamenti italiani delle carte di Shawn Tomkin, a partire dai dati Ironsworn Classic di Datasworn (CC BY 4.0).
+
+[Datasworn](https://github.com/rsek/datasworn), mantenuto da **rsek**, è incluso come submodule in `vendor/datasworn`. La [documentazione della revisione usata](https://github.com/rsek/datasworn/blob/0e995ed485d7f6bf56e30342a4b91b8348282b4c/README.md#licensing) indica la [licenza MIT](https://opensource.org/license/mit) per gli schemi JSON, le definizioni dei tipi e gli strumenti interni. I contenuti di gioco seguono le licenze indicate nei rispettivi dati e nelle fonti. Il [ruleset Ironsworn Classic](https://github.com/rsek/datasworn/blob/0e995ed485d7f6bf56e30342a4b91b8348282b4c/datasworn/classic/classic.json), caricato dal motore, dichiara [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) e attribuisce il materiale a **Shawn Tomkin**.
+
 Il progetto contiene adattamenti di meccaniche e testi originali; non riproduce testi, tabelle, illustrazioni, loghi o impaginazione di fonti non distribuite con licenza aperta compatibile. È indipendente e non affiliato né approvato dai titolari delle fonti.
+
+## Sostieni il progetto
+
+Puoi dare un contributo facoltativo per sostenere lo sviluppo e i costi di hosting di AI_RPG_web. L’app resta accessibile gratuitamente.
+
+[Contribuisci con PayPal.Me (@Emanuele81an)](https://paypal.me/Emanuele81an)
+
+[<img src="imgs/qrcode-paypal.webp" width="220" alt="QR code PayPal per sostenere AI_RPG_web">](https://paypal.me/Emanuele81an)

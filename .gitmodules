@@ -1,0 +1,3 @@
+[submodule "vendor/datasworn"]
+	path = vendor/datasworn
+	url = https://github.com/rsek/datasworn
