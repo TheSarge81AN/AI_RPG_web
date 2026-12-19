@@ -259,16 +259,15 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
     padding:12px 0;
 }
 #adminUsers { container-type:inline-size; }
-#adminUsers .admin-user-row :is(strong, input) {
-    grid-column:1 / -1;
-    min-width:0;
-}
-#adminUsers .admin-user-row > button {
-    width:100%;
-    min-width:0;
-    margin:0;
-    justify-self:stretch;
-}
+
+#adminUsers .admin-user-row > strong { grid-column:1 / -1; grid-row:1; min-width:0; }
+#adminUsers .admin-user-row > input  { grid-column:1 / -1; grid-row:2; min-width:0; }
+
+#adminUsers .admin-user-row > button { grid-row:3; width:100%; min-width:0; margin:0; }
+#adminUsers .admin-user-row > button:nth-of-type(1) { grid-column:1; }
+#adminUsers .admin-user-row > button:nth-of-type(2) { grid-column:2; }
+
+#adminUsers .admin-user-row > :not(strong):not(input):not(button) { display:none !important; }
 .admin-key-status { margin-top:10px; color:var(--label); }
 .rules-options { margin:12px 0 0; padding:12px; border:1px solid var(--panel-border); border-radius:10px; }
 .rules-options legend { padding:0 6px; color:var(--red); font-weight:700; }
