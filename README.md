@@ -77,6 +77,8 @@ Per seguire gli sviluppi consulta [Evoluzione di ASIA](AI_EVOLUZIONE.md). Per le
 
 ### Motore narrativo web
 
+La pagina **Amministrazione** dispone i quattro pannelli su quattro colonne da 1280 px, due colonne da 701 a 1279 px e una colonna fino a 700 px. Ogni pannello adatta la propria altezza al contenuto.
+
 Apri **Amministrazione → Motore narrativo**, scegli il provider, controlla il nome del modello e premi **Salva e attiva**. La scelta vale per tutte le partite sul server. Il provider selezionato riceve il contesto delle richieste successive, inclusi cronaca, memoria e dati del modulo. Gli allegati PDF scansionati richiedono Gemini. Per OpenAI scegli un modello Chat Completions compatibile con il parametro `temperature`.
 
 | Provider | Variabile sul server |

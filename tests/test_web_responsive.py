@@ -114,6 +114,32 @@ script = """
 	  content.querySelectorAll('button').length === 2, 'scelta del riposo');
 	byId('inventoryClose').click();
   }
+  function checkAdminLayout(doc) {
+    const grid = doc.querySelector('.admin-main');
+    const cards = [...grid.children];
+    const width = doc.defaultView.innerWidth;
+    const columns = width <= 700 ? 1 : width < 1280 ? 2 : 4;
+    const rects = cards.map(card => card.getBoundingClientRect());
+    check(cards.length === 4 && new Set(rects.map(r => r.left)).size === columns, 'colonne amministrazione ' + width);
+    check(Math.abs(rects[0].left - (doc.documentElement.clientWidth - rects[columns - 1].right)) <= 1,
+      'margini amministrazione simmetrici ' + width);
+    check(grid.querySelector('#adminUsers .admin-user-row'), 'account di prova presente');
+    for (const [i, card] of cards.entries()) {
+      check(card.scrollWidth <= card.clientWidth + 1, 'contenuto fuori dal pannello ' + i + ' a ' + width);
+      for (const el of card.querySelectorAll('button,input,select')) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width) check(rect.left >= rects[i].left && rect.right <= rects[i].right,
+          'controllo fuori dal pannello ' + i + ' a ' + width);
+      }
+      if (columns === 1 && i) check(Math.abs(rects[i].top - rects[i-1].bottom - 12) <= 1, 'spazio fra pannelli mobili');
+    }
+    const users = doc.getElementById('adminUsers');
+    const height = cards[0].offsetHeight;
+    users.hidden = true;
+    check(cards[0].offsetHeight < height && cards[1].offsetHeight === Math.round(rects[1].height),
+      'altezza indipendente dei pannelli ' + width);
+    users.hidden = false;
+  }
   async function checkAdvancement(doc, adventureId) {
 	const byId = id => doc.getElementById(id);
 	doc.defaultView.selectAdventure(adventureId);
@@ -359,7 +385,9 @@ script = """
 	check(donationBox.getBoundingClientRect().right <= document.documentElement.clientWidth, 'box donazioni nel viewport');
 	const login = await api('/api/login', {username:'owner', password:'Owner-password-123'});
 	await showGame(login.user);
+	await api('/api/admin/users', {operation:'create', username:'GiocatoreConNomeMoltoLungo123', password:'Test-account-123'});
 	await openAdmin();
+	checkAdminLayout(document);
 	const selector = document.getElementById('adminProvider');
 	const keyInput = document.getElementById('adminApiKey');
 	check(selector.value === 'gemini', 'provider iniziale');
@@ -452,6 +480,9 @@ script = """
 	  doc.getElementById('sidebarToggle').click();
 	  check(doc.body.classList.contains('sidebar-open'), 'menu non aperto a 320px');
 	  doc.getElementById('sidebarBackdrop').click();
+	  await doc.defaultView.openAdmin();
+	  checkAdminLayout(doc);
+	  await doc.getElementById('adminBack').onclick();
 	  await checkBecmiChoices(doc, 'becmi-mobile');
 	  await checkMomentum(doc, 'momentum-mobile');
 	  await checkRecap(doc, 'momentum-mobile', 'momentum-wide');
@@ -493,7 +524,7 @@ class TestWebResponsive(unittest.TestCase):
 		browser = browser_path()
 		if not browser:
 			self.skipTest('Browser Chromium non disponibile')
-		for size in ('1445,768', '900,720', '700,720', '500,720'):
+		for size in ('1920,1080', '1445,768', '900,720', '700,720', '500,720'):
 			with self.subTest(size=size), tempfile.TemporaryDirectory() as directory:
 				Path(directory, 'utenti_web.json').write_text('{"users": []}', encoding='utf-8')
 				env = os.environ.copy()

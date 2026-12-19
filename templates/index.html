@@ -276,7 +276,7 @@
 <section id="adminView" hidden>
   <header>
     <h1>Amministrazione</h1>
-    <div style="display:flex;align-items:center;gap:12px"><span id="adminCurrentUser" class="status"></span><button id="adminBack" class="secondary" type="button">Torna al gioco</button><button id="adminLogoutBtn" class="secondary" type="button">Esci</button></div>
+    <div class="header-actions"><span id="adminCurrentUser" class="status"></span><button id="adminBack" class="secondary" type="button">Torna al gioco</button><button id="adminLogoutBtn" class="secondary" type="button">Esci</button></div>
   </header>
   <main class="admin-main">
     <section class="panel">
@@ -329,7 +329,7 @@
       <p class="muted">Lascia vuota la chiave per mantenere quella configurata. Il file locale protetto ha priorità su <code id="adminKeyEnv"></code>.</p>
       <label for="adminApiKey">Nuova chiave API</label>
       <input id="adminApiKey" type="password" autocomplete="new-password" placeholder="Incolla la chiave per sostituirla">
-      <div style="display:flex;gap:8px;margin-top:12px"><button id="saveApiKey" type="button">Salva e attiva</button><button id="clearApiKey" class="secondary" type="button">Rimuovi chiave salvata</button></div>
+      <div class="admin-key-actions"><button id="saveApiKey" type="button">Salva e attiva</button><button id="clearApiKey" class="secondary" type="button">Rimuovi chiave salvata</button></div>
       <p id="adminApiKeyStatus" class="admin-key-status" role="status"></p>
       <p id="adminApiKeyMessage" class="admin-key-status" role="alert"></p>
     </section>

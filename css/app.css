@@ -222,7 +222,14 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .engine-switch input:checked + span { background:var(--red); color:#fff; }
 .engine-switch input:focus-visible + span { outline:2px solid var(--gold); outline-offset:2px; }
 .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-#adminView main.admin-main { height:auto; min-height:calc(var(--app-height) - 64px); display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-content:start; gap:16px; padding:20px; }
+#adminView .admin-main {
+    display:grid; grid-template-columns:repeat(4, minmax(0, 1fr));
+    align-items:start; gap:16px; padding:20px;
+}
+.admin-main > .panel { min-width:0; margin:0; overflow-wrap:anywhere; }
+.admin-main :is(input, select, button) { min-width:0; max-width:100%; }
+.admin-key-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.admin-key-actions button { flex:1 1 9rem; }
 #cemeteryView main.cemetery-main, #rulesView main.rules-main { flex:1; min-height:0; display:block; overflow:auto; padding:clamp(16px,4vw,36px); }
 #cemeteryView:not([hidden]), #rulesView:not([hidden]) { display:flex; flex-direction:column; height:var(--app-height); }
 #cemeteryView > header, #rulesView > header { flex:none; }
@@ -243,9 +250,17 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .cemetery-card { background:var(--panel); border:1px solid var(--panel-border); border-left:4px solid var(--muted); border-radius:14px; padding:16px; box-shadow:var(--card-shadow); }
 .cemetery-card h3 { margin:0 0 8px; color:var(--red); }
 .cemetery-empty { max-width:1100px; margin:auto; padding:24px; text-align:center; color:var(--muted); background:var(--panel); border:1px dashed var(--panel-border); border-radius:14px; }
-.admin-user-row { display:flex; align-items:center; gap:8px; border-bottom:1px dashed var(--panel-heading-border); padding:8px 0; }
-.admin-user-row strong { min-width:120px; }
-.admin-user-row input { min-width:100px; }
+.admin-user-row {
+    display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center;
+    gap:8px; border-bottom:1px dashed var(--panel-heading-border); padding:12px 0;
+}
+#adminUsers { container-type:inline-size; }
+#adminUsers .admin-user-row { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+#adminUsers .admin-user-row :is(strong, input) { grid-column:1 / -1; }
+@container (min-width:24rem) {
+    #adminUsers .admin-user-row { grid-template-columns:minmax(0, 1fr) auto auto; }
+    #adminUsers .admin-user-row input { grid-column:auto; }
+}
 .admin-key-status { margin-top:10px; color:var(--label); }
 .rules-options { margin:12px 0 0; padding:12px; border:1px solid var(--panel-border); border-radius:10px; }
 .rules-options legend { padding:0 6px; color:var(--red); font-weight:700; }
@@ -279,6 +294,9 @@ dialog h2 { color:var(--red); }
 .diary-note-time { display:block; margin-bottom:5px; color:var(--muted); font-size:12px; }
 .diary-note-delete { flex:0 0 auto; }
 .chat { min-width:0; }
+@media (max-width:1279px) {
+    #adminView .admin-main { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width:900px) {
     main { grid-template-columns:240px minmax(0, 1fr); }
     .header-actions { gap:8px; }
@@ -297,7 +315,7 @@ dialog h2 { color:var(--red); }
     #gameView > main { position:relative; }
     #firstGameTutorial { align-items:flex-start; flex-direction:column; gap:8px; padding:10px 12px; }
     .first-game-preference { flex-basis:100%; }
-    #adminView main.admin-main { display:block; height:auto; }
+    #adminView .admin-main { grid-template-columns:minmax(0, 1fr); gap:12px; padding:12px; }
     #adminView header, #cemeteryView header, #rulesView header { flex-wrap:wrap; }
     #adminView header h1, #cemeteryView header h1, #rulesView header h1 { flex:1 1 100%; white-space:normal; }
     #adminView .header-actions, #cemeteryView .header-actions, #rulesView .header-actions { flex:1 1 100%; flex-wrap:wrap; }
