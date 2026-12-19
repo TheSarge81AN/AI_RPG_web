@@ -33,6 +33,8 @@ responses = iter(['Entrate nella locanda. [Ambiente: taverna]\n[Thorin | PF: 99/
 				  'Siete allâ€™aperto di giorno. [Ambiente: giorno]'])
 calls = []
 def fake_dm(history, *args, **kwargs):
+	if kwargs.get('desc_attesa') == 'sta pianificando l’arco narrativo':
+		return '{}'
 	calls.append(history[-1]['parts'][0]['text'])
 	return next(responses)
 

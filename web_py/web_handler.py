@@ -1,6 +1,7 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
 import logging
-import memoria_narrativa
+from ASIA.moduli import carica_modulo
+from ASIA.orchestratore import Turno
 from urllib.parse import parse_qs
 
 from db_backend import DatabaseUnavailable
@@ -51,7 +52,6 @@ regole_sessione = core.regole_sessione
 ricompense_web = core.ricompense_web
 safe_adventures = core.safe_adventures
 safe_characters = core.safe_characters
-scanned_module_path = core.scanned_module_path
 url_quote = core.url_quote
 urlsplit = core.urlsplit
 uuid = core.uuid
@@ -955,19 +955,7 @@ class WebHandler(BaseHTTPRequestHandler):
             return
 
         module_name = str(data.get("modulo", "")).strip()
-        module_pdf = ""
-        module_text = ""
-        module_path = ""
-        if module_name:
-            module_dir = game.MODULI_DIR if engine == ironsworn_fork.MOTORE_DND else ironsworn_fork.CARTELLE_MODULI[engine]
-            module_path = os.path.join(module_dir, os.path.basename(module_name))
-            if os.path.isfile(module_path):
-                module_pdf = os.path.basename(module_path)
-                module_text, b64 = game.prepara_contenuto_modulo(module_path)
-                if not module_text and b64:
-                    module_pdf = os.path.abspath(module_path)
-                elif not module_text:
-                    raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
+        module_pdf, module_text = carica_modulo(game.MODULI_DIR, module_name, game.prepara_contenuto_modulo, key)
 
         if title:
             adventure_title = title
@@ -987,7 +975,7 @@ class WebHandler(BaseHTTPRequestHandler):
             catalogo_risposta = game.chiama_gemini(
                 [{"role": "user", "parts": [{"text": catalogo_input}]}], key,
                 ricompense_web.CATALOGO_PROMPT,
-                pdf_path=module_path if not module_text else None,
+                pdf_path=module_pdf if not module_text else None,
                 desc_attesa="sta indicizzando le ricompense del modulo",
             )
             try:
@@ -995,7 +983,8 @@ class WebHandler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 logging.getLogger(__name__).info("Catalogo ricompense avventura %s: %s", adventure_id, exc)
 
-        scenario_prompt = game.SCENARI_AVVENTURA["1"][1]
+        scenario_prompt = ("Apri la scena iniziale prevista dal modulo selezionato."
+                           if module_pdf else game.SCENARI_AVVENTURA["1"][1])
         adventure = {
             "id": adventure_id,
             "titolo": adventure_title,
@@ -1025,12 +1014,9 @@ class WebHandler(BaseHTTPRequestHandler):
                 batch["testo"] for batch in game.genera_batteria_party(party, adventure)
             )
         adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
-        response = memoria_narrativa.narrate(
-            game.chiama_gemini, adventure, key,
-            game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT
-            + ricompense_web.istruzioni([]) + web_suggestions.BECMI_PROMPT,
-            pdf_path=scanned_module_path(adventure),
-            desc_attesa="sta generando la scena iniziale",
+        response = core.orchestratore.esegui(
+            game.chiama_gemini, adventure, party, key, Turno.INIZIO,
+            LOOT_PROMPT + AMBIENTE_PROMPT + ricompense_web.istruzioni([]) + web_suggestions.BECMI_PROMPT,
         )
         aggiorna_ambiente_web(adventure, response)
         death_saves_enabled = "morte_5e" in regole_sessione.regole_attive(adventure)

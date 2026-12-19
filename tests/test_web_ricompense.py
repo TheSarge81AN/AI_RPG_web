@@ -33,8 +33,10 @@ web.AUTH_STORE.add_member(player['id'], 'rewards')
 web.AUTH_STORE.set_member_character(owner['id'], 'rewards', 'Thorin')
 response_text = ''
 attachments = []
+requests_dm = []
 def dm(history, key, prompt, **kwargs):
 	attachments.append(kwargs.get('pdf_path'))
+	requests_dm.append((history[-1]['parts'][0]['text'], prompt))
 	if 'Analizza il modulo riservato' in prompt:
 		return json.dumps([{'id':'sala-1', 'tipo':'mostro', 'descrizione':'SEGRETO riservato', 'cr':None, 'quantita':1},
 						   {'id':'sala-2', 'tipo':'tesoro', 'descrizione':'Baule nascosto', 'valore':5},
@@ -127,6 +129,8 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 			created = post('/api/adventure', {'titolo':'Nuova', 'party':['Thorin','Elara','Kael'], 'modulo':'modulo.pdf', 'regole_aggiuntive':['pe_oro']})['adventure']
 		assert values() == [(34,13),(33,11),(33,11)], values()
 		assert 'SEGRETO' not in json.dumps(created, ensure_ascii=False)
+		assert 'cripta' not in requests_dm[-1][0].lower()
+		assert 'Modulo riservato' in requests_dm[-1][1] and attachments[-1] is None
 		rows = web.DB.conn.execute('SELECT evento_id, cr, valore, stato FROM ricompense_avventura WHERE avventura_id = ? ORDER BY evento_id', (created['id'],)).fetchall()
 		assert [(r['evento_id'],r['cr'],r['valore'],r['stato']) for r in rows] == [('sala-2',None,5,'previsto'),('sala-3',None,0,'previsto')], rows
 		status, result, _ = request('/api/adventure/rewards', {'adventure_id':created['id']}, cookie)
@@ -177,6 +181,7 @@ with patch.object(web.game, 'chiama_gemini', dm), patch.object(web.game, 'suona'
 		with patch.object(web.game, 'MODULI_DIR', module_dir), patch.object(web.game, 'prepara_contenuto_modulo', return_value=('', 'base64')):
 			scanned = post('/api/adventure', {'titolo':'Scansione', 'party':['Thorin'], 'modulo':'modulo.pdf'})['adventure']
 		assert attachments[-2:] == [module_file, module_file], attachments[-2:]
+		assert scanned['modulo_pdf'] == 'modulo.pdf' and module_dir not in requests_dm[-1][1]
 		assert scanned['storia'][-1]['text'] == 'Uno scheletro sbuca dalla nicchia.', scanned
 		assert values() == [(59,16),(53,12),(53,12)], values()
 		rows = web.DB.conn.execute("SELECT descrizione, stato FROM ricompense_avventura "

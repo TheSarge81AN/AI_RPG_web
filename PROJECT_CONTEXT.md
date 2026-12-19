@@ -2,7 +2,7 @@
 
 ## Scopo
 
-Applicazione Python da terminale che usa Google Gemini come Dungeon Master per campagne basate sulle regole storiche D&D BECMI. Il repository contiene un gioco CLI completo, persistenza locale SQLite, mappe e schede in PDF generati nativamente, effetti sonori, moduli PDF di avventura e partita LAN TCP.
+Applicazione Python con interfaccia web per BECMI e Ironsworn e versione da terminale per BECMI. La versione web coordina i turni narrativi con [ASIA 1.0](AI_EVOLUZIONE.md). Il repository contiene un gioco CLI completo, persistenza locale SQLite, mappe e schede in PDF generati nativamente, effetti sonori, moduli PDF di avventura e partita LAN TCP.
 
 La priorita operativa per modifiche future e mantenere la coerenza con il codice reale, distinguendo chiaramente il punto d'ingresso principale dalle copie storiche.
 
@@ -13,7 +13,7 @@ La priorita operativa per modifiche future e mantenere la coerenza con il codice
 - Entry point web: `dnd_web.py`, launcher di cinque righe che invoca `web_py.web_main.main()`; il core del server sta in `web_py/web_main.py`.
 - `backup/` contiene gli snapshot storici `dnd-fork.py`, `dnd.py`, `dnd-v9_1_5.py`, `dnd-v9_1_4.py`, `dnd-v9_1_3.py`, `dnd-v9_1.py`, `dnd-v9_0.py` e `dnd_legacy_pre915.py`: non moduli da importare né entry point da usare.
 - `db_manager.py` e un modulo SQLite autonomo/demo separato dal motore persistente interno a `dnd_fork.py`. Non viene importato dagli entry point verificati.
-- `requirements.txt` dichiara l'SDK ufficiale `google-genai` e `psycopg[binary]` (PostgreSQL); il resto del motore usa la standard library Python.
+- `requirements.txt` dichiara `google-genai`, `httpx`, `psycopg[binary]` e `pypdf`.
 - Tutti i file Python principali compilano con `python -m compileall`.
 - Non sono presenti database SQLite nel repository allo stato iniziale: sono dati generati/runtime e ignorati da Git.
 
@@ -44,18 +44,18 @@ La pagina usa API HTTP JSON e riusa funzioni di `dnd_fork.py` per personaggi, av
 
 - login con cookie HttpOnly, logout e provisioning account riservato all'amministratore;
 - gestione account JSON locale oppure tabella PostgreSQL `web_users` remota, con hash/salt scrypt, reimpostazione password e revoca degli account;
-- pagina amministrativa per chiave Gemini, gestione account e pulizia di tutte le avventure (comprese quelle iniziali o senza proprietario);
+- pagina amministrativa per provider IA, modello e chiavi API, gestione account e pulizia di tutte le avventure (comprese quelle iniziali o senza proprietario);
 - pagina `Regole applicate`, accessibile dal pulsante `?` accanto ad Amministrazione per tutti gli utenti autenticati, con riepilogo delle meccaniche, limiti dell'IA e fonti aperte;
 - catalogo modulare `BECMI/regole_aggiuntive.py` con opzioni selezionabili per avventura, whitelist API e istruzioni al DM per sorpresa/iniziativa e abilità percentuali del Ladro; le selezioni sono conservate nello stato dungeon JSON;
 - personaggi associati all'account che li crea, eliminabili dall'interfaccia; l'eliminazione li rimuove dai party delle avventure ma è bloccata se il personaggio è l'ultimo membro di un'avventura;
 - i personaggi morti sono persistiti e mostrati nel Cimitero degli Eroi con il titolo dell'avventura in cui sono caduti; non sono ammessi ad azioni di gioco, nuove avventure o join; risultati dei comandi slash esposti nel drawer condiviso con l'inventario;
 - elenco e join delle sole avventure con creatore online, verificato anche dal server al join; la presenza usa `web_sessions.last_seen_at` e un heartbeat ogni 10 secondi con timeout di 90 secondi, indipendente dal polling della cronaca; le avventure senza proprietario non vengono elencate;
-- azioni e risposte Gemini salvate nel database configurato e visualizzate dagli altri partecipanti tramite polling ogni 2,5 secondi;
+- azioni e risposte del DM salvate nel database configurato e visualizzate dagli altri partecipanti tramite polling ogni 2,5 secondi;
 - azioni concorrenti serializzate per singola avventura per preservare l'ordine del transcript;
 - eliminazione consentita solo al creatore dell'avventura;
 - selezione modulo PDF, inventario, comandi slash, cronaca e riepilogo party.
 
-L'amministratore è identificato da `WEB_USERNAME` e `DnD_USER_PASSWORD`; su Render la password è generata dal Blueprint. Solo l'amministratore può creare, aggiornare ed eliminare account nella pagina admin. Gli account giocatore sono definiti in `utenti_web.json` con salt/hash scrypt in modalità locale, oppure nella tabella `web_users` del DB PostgreSQL remoto; mai password in chiaro. La stessa pagina aggiorna la chiave Gemini salvandola nel file protetto `.gemini_api_key`; una chiave salvata ha precedenza su `GEMINI_API_KEY`. Gli endpoint di gioco richiedono un account autenticato; `/health` resta pubblico e i cookie su Render sono marcati `Secure`.
+L'amministratore è identificato da `WEB_USERNAME` e `DnD_USER_PASSWORD`; su Render la password è generata dal Blueprint. Solo l'amministratore può creare, aggiornare ed eliminare account nella pagina admin. Gli account giocatore sono definiti in `utenti_web.json` con salt/hash scrypt in modalità locale, oppure nella tabella `web_users` del DB PostgreSQL remoto; mai password in chiaro. La pagina salva la scelta del provider e i modelli in `web_ai`. Le chiavi sono separate per provider e restano sul server. Vedi la [configurazione IA](README.md#motore-narrativo-web). Gli endpoint di gioco richiedono un account autenticato; `/health` resta pubblico e i cookie su Render sono marcati `Secure`.
 
 `DB_LOCATION=local` (default, anche `LOCAL`) usa SQLite e conserva account in `utenti_web.json`; su Render richiede `DND_DATA_DIR` sul disco persistente `/var/data`. Se `DB_LOCATION` è una URI PostgreSQL (`postgres://` o `postgresql://`), personaggi, inventario, avventure, messaggi, note, account, sessioni e associazioni sono salvati in PostgreSQL (Neon supportato via `psycopg`). Un eventuale `utenti_web.json` viene importato all'avvio remoto solo se `web_users` è vuota; le operazioni account successive agiscono sul DB. Il file `.gemini_api_key` rimane locale: con un filesystem effimero usa la variabile `GEMINI_API_KEY` o un disco persistente. Il Blueprint Render predefinito usa SQLite su disco persistente da 1 GB e piano Starter; Neon consente di spostare i dati DB fuori dal filesystem, ma il piano Render Free resta effimero e può sospendere il servizio. La conversione del DB SQLite esistente a PostgreSQL non è automatica; pianificare una migrazione prima di cambiare backend.
 
@@ -65,7 +65,18 @@ Per il motore CLI la chiave viene risolta nell'ordine: argomento CLI, `GEMINI_AP
 
 Il programma CLI e prevalentemente monolitico: configurazione, modelli dati, SQLite, chiamate REST, UI ANSI, audio, PDF, LAN e loop di gioco stanno nel singolo entry point `dnd_fork.py`, che il server web importa come modulo `game`. Il server web è il package `web_py/`, il cui core `web_py/web_main.py` coordina handler, azioni, personaggi, autenticazione e utility, e usa `db_backend.py` per selezionare SQLite locale o PostgreSQL remoto. Alla radice del repository alcuni moduli definiscono contratti condivisi indipendenti dall'interfaccia: `rpg_core.py` (comandi e contratto risposta AI), `character_state.py` (stato/inventario/slot), `session_engine.py` (sessione con DM non proattivo), `character_creation.py` (creazione flessibile 3d6, usata da `web_py/web_character_creation.py`) e `ai_gate.py` (gate delle meccaniche autorizzate dalla scena); sono esercitati dalla suite `tests/`.
 
-### Flusso principale
+### Turni web di ASIA 1.0
+
+Consulta gli schemi della [struttura](AI_EVOLUZIONE.md#mappa-del-repository) e del [processo](AI_EVOLUZIONE.md#flusso-di-un-turno-web).
+
+- `web_py/web_main.py` registra le funzioni che preparano il contesto BECMI e Ironsworn. Le vecchie avventure senza motore esplicito usano BECMI.
+- `web_py/web_handler.py` avvia le avventure. `web_py/web_actions.py` gestisce i comandi comuni e i turni BECMI. `web_py/web_main.py` gestisce i turni Ironsworn.
+- `ASIA/orchestratore.py` riceve a ogni chiamata il provider configurato, il gruppo e la singola avventura. Il [flusso dei turni](AI_EVOLUZIONE.md#come-si-svolge-un-turno) descrive i punti di integrazione con i regolamenti.
+- `ASIA/regista.py` salva in `stato_dungeon_json.asia_regia` il piano validato, la revisione e un’impronta dei dati che determinano il rinnovo. I campi facoltativi `svolta` e `riprova_da` controllano la prossima richiesta. Nessuna migrazione è necessaria.
+- L’orchestratore esclude `asia_regia` dal contesto dei regolamenti. `ASIA/narratore.py` riceve soltanto `piano.scena` come indicazioni di regia e usa il controllo delle contraddizioni di `memoria_narrativa.py`.
+- `avventure.stato_dungeon_json` contiene `memoria_narrativa`, `riassunto_narrativo` e `riassunto_narrativo_automatico` quando presenti. Le colonne `modulo_pdf` e `modulo_testo` restano separate.
+
+### Flusso principale da terminale
 
 1. `main()` richiede/risolve la chiave API.
 2. `DnDDatabase` apre `dnd_becmi.db`, abilita foreign key e WAL, crea o migra lo schema.
@@ -136,6 +147,9 @@ La pagina web `Regole applicate` distingue i calcoli automatici implementati in 
 ```text
 dnd_web.py                  Launcher web: entry point e deploy Render
 dnd_fork.py                 Motore BECMI, entry point CLI e modulo condiviso col web
+ASIA/                       Orchestratore, cronaca e gestione dei PDF
+ai_provider.py              Provider web e configurazione amministrativa
+memoria_narrativa.py        Schede PNG, mondo, contesto e controlli di continuità
 web_py/                     Package del server web: web_main (core), web_handler,
                             web_actions, web_characters, web_auth, web_utils,
                             web_sicurezza, web_character_creation, web_suggestions
@@ -235,7 +249,7 @@ Cartella `suoni/`. Il motore prova prima player disponibili (`paplay`, `pw-play`
 Verifica minima di sintassi:
 
 ```bash
-python -m compileall dnd_fork.py dnd_web.py db_backend.py BECMI IRONSWORN web_py
+python -m compileall dnd_fork.py dnd_web.py db_backend.py BECMI IRONSWORN ASIA web_py
 ```
 
 Suite di test in `tests/`, eseguita con pytest (vedi README per il baseline e i requisiti dei test browser):

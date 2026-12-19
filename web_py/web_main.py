@@ -2,7 +2,6 @@ import getpass
 import hashlib
 import json
 import os
-import memoria_narrativa
 import re
 import shlex
 import shutil
@@ -20,6 +19,8 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote as url_quote, urlsplit
 
+from ASIA.moduli import allegato_pdf, carica_modulo
+from ASIA.orchestratore import Orchestratore, Turno
 import db_backend
 import ai_provider
 import dnd_fork as game
@@ -139,15 +140,11 @@ def api_key_status():
     return AI.status()
 
 
-def scanned_module_path(adventure, key=None):
-    path = adventure.get('modulo_pdf', '')
-    if not adventure.get('modulo_testo') and path and os.path.isabs(path):
-        if isinstance(key, ai_provider.Config) and key.provider != "gemini":
-            raise ValueError("Questa avventura richiede Gemini per leggere il PDF scansionato.")
-        if not os.path.isfile(path):
-            raise FileNotFoundError("Il modulo PDF scansionato non è più disponibile sul server.")
-        return path
-    return None
+orchestratore = Orchestratore({
+    ironsworn_fork.MOTORE_DND: lambda avventura, party: game.costruisci_system_prompt(party, avventura),
+    ironsworn_fork.MOTORE_IRONSWORN: ironsworn_avventura.prompt_sistema,
+})
+
 
 def adventure_lock_for(adventure_id):
     with ADVENTURE_LOCKS_LOCK:
@@ -285,10 +282,11 @@ def get_party(adventure, characters):
 
 
 
-def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False, initial=False, *,
+def ironsworn_narrate(adventure, party, key, text, turno, *, user_saved=False,
                       esito_prompt=""):
     """Registra l'azione, narra l'esito e salva gli oggetti effettivamente assegnati."""
-    attachment = scanned_module_path(adventure, key)
+    allegato_pdf(adventure, key)
+    suggest = turno is not Turno.DOMANDA
     if text is not None:
         adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
     if text is not None and not user_saved:
@@ -307,19 +305,15 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
             "Usa il nome breve dell'oggetto. Non registrare oggetti soltanto avvistati, proposti, "
             "usati o già posseduti. Se il destinatario o l'acquisizione sono incerti, chiedi conferma.\n"
         )
-        if initial:
+        if turno is Turno.INIZIO:
             inventory_prompt += (
                 "Nella scena iniziale registra anche gli oggetti che assegni esplicitamente come dotazione "
                 "iniziale; rispetta la dotazione già presente e i vantaggi scelti.\n"
             )
 
-    web_actions.aggiorna_riassunto_automatico(adventure, key)
-    response = memoria_narrativa.narrate(
-        game.chiama_gemini, adventure, key, ironsworn_avventura.prompt_sistema(adventure, party)
-        + inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else "") + esito_prompt,
-        update=suggest,
-        pdf_path=attachment, desc_attesa=desc,
-        righe_coperte=web_actions.righe_da_omettere(adventure),
+    response = orchestratore.esegui(
+        game.chiama_gemini, adventure, party, key, turno,
+        inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else "") + esito_prompt,
     )
     objects = {}
     if suggest:
@@ -355,7 +349,8 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
 def narra_esito_registrato(adventure, party, key, message=None):
     pending = ironsworn_avventura.stato_avventura(adventure)["narrazione_in_sospeso"]
     try:
-        ironsworn_narrate(adventure, party, key, message, "sta narrando l'esito",
+        ironsworn_narrate(adventure, party, key, message,
+                          Turno.RIPRESA if message is None else Turno.ESITO,
                           user_saved=True, esito_prompt=pending["istruzioni"])
     except Exception as exc:
         web_actions.LOGGER.warning("Narrazione dell'esito interrotta (%s)", type(exc).__name__)
@@ -396,7 +391,7 @@ def perform_ironsworn_action(
         ironsworn_narrate(
             adventure, party, key,
             f"[Domanda fuori gioco - {user['username']}] {question}\n(Rispondi direttamente, senza far avanzare la scena.)",
-            "sta rispondendo alla domanda", suggest=False,
+            Turno.DOMANDA,
         )
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
@@ -428,7 +423,7 @@ def perform_ironsworn_action(
             return 400, {"error": "Chiave del provider IA non configurata."}
         group_names = ", ".join(name for name in names if name in alive_owned)
         ironsworn_narrate(adventure, party, key, web_actions.group_action_message(action, group_names),
-                         "sta valutando la scena")
+                         Turno.AZIONE)
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
     requested = requested or selected_actor
     actor = requested or AUTH_STORE.member_character(user["id"], adventure_id)
@@ -511,10 +506,10 @@ def perform_ironsworn_action(
     if narrative and not key and original_command not in ("danno", "stress", "prezzo"):
         return 400, {"error": "Chiave del provider IA non configurata."}
     if key:
-        scanned_module_path(adventure, key)
+        allegato_pdf(adventure, key)
     if command is None:
         AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
-        ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", "sta valutando la scena")
+        ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", Turno.AZIONE)
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     actor_pg = next(pg for pg in party if pg["nome"] == actor)
@@ -694,16 +689,10 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
     from_oracle = module_name == ironsworn_avventura.INIZIO_ORACOLO
     if from_oracle:
         module_name = ""
-    module_pdf = module_text = ""
-    if module_name:
-        module_path = os.path.join(ironsworn_fork.CARTELLE_MODULI[ironsworn_fork.MOTORE_IRONSWORN], os.path.basename(module_name))
-        if os.path.isfile(module_path):
-            module_pdf = os.path.basename(module_path)
-            module_text, b64 = game.prepara_contenuto_modulo(module_path)
-            if not module_text and b64:
-                module_pdf = os.path.abspath(module_path)
-            elif not module_text:
-                raise ValueError("Il modulo PDF non contiene testo estraibile ed è troppo grande per essere analizzato.")
+    module_pdf, module_text = carica_modulo(
+        ironsworn_fork.CARTELLE_MODULI[ironsworn_fork.MOTORE_IRONSWORN], module_name,
+        game.prepara_contenuto_modulo, key,
+    )
     title = str(data.get("titolo", "")).strip()
     if not title:
         title = (
@@ -741,7 +730,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
             prompt = ironsworn_avventura.prompt_da_oracolo(party, ironsworn_avventura.genera_spunto())
         else:
             prompt = ironsworn_avventura.prompt_iniziale(party, title if module_name or data.get("titolo") else None)
-        ironsworn_narrate(adventure, party, key, prompt, "sta generando la scena iniziale", initial=True)
+        ironsworn_narrate(adventure, party, key, prompt, Turno.INIZIO)
     except Exception:
         with LOCK:
             DB.elimina_avventura(adventure["id"])
@@ -760,7 +749,7 @@ web_actions.configure(
     capture_console=capture_console, AUTH_STORE=AUTH_STORE,
     adventure_lock_for=adventure_lock_for, safe_adventures=safe_adventures,
     safe_characters=safe_characters, api_key_active=api_key_active,
-    scanned_module_path=scanned_module_path, adventure_engine=adventure_engine,
+    orchestratore=orchestratore, adventure_engine=adventure_engine,
     adventure_view=adventure_view, get_party=get_party,
     perform_ironsworn_action=perform_ironsworn_action, ironsworn_fork=ironsworn_fork,
     ricompense_web=ricompense_web,

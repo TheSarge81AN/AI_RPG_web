@@ -1,5 +1,6 @@
 """Viste e validazione delle schede personaggio per l'interfaccia web."""
 from copy import deepcopy
+from pathlib import Path
 
 from BECMI import regole_sessione
 from IRONSWORN import ironsworn_fork
@@ -293,7 +294,7 @@ def adventure_view(
         "titolo": adventure["titolo"],
         "party": party,
         "data": adventure.get("data", ""),
-        "modulo_pdf": adventure.get("modulo_pdf", ""),
+        "modulo_pdf": Path(adventure.get("modulo_pdf") or "").name,
         "modalita": (ironsworn_avventura.modalita_dadi(adventure) if is_ironsworn
                      else adventure.get("stato_dungeon", {}).get("modalita_gioco", game.MODALITA_GIOCO)),
         "motore": adventure_engine(adventure),

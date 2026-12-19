@@ -1,18 +1,141 @@
-# Evoluzione AI: DM non proattivo
+# Evoluzione di ASIA
 
-## Obiettivo
+**ASIA 1.0** significa Agente di Supervisione Immersività e Avventura. L’orchestratore viene eseguito nello stesso processo dell’applicazione web. Per configurare il provider consulta il [README](README.md#motore-narrativo-web).
+
+## Avanzamento
+
+| Passo | Stato | Risultato |
+| --- | --- | --- |
+| 1 | Completato | [PR #20](https://github.com/TheSarge81AN/AI_RPG_web/pull/20) integrata in `Ver_2.0` |
+| 2 | Completato | Ramo `ASIA-1.0` creato dal commit `9b6274a` |
+| 3 | Implementato e provato in locale | Orchestratore condiviso tra BECMI e Ironsworn |
+| 4 | Implementato e provato in locale | Regista per la pianificazione dell’arco narrativo e Narratore per le scene |
+| 5 | Completato in locale con provider simulato | Revisione congiunta e test dei due agenti |
+| 6 | Previsto | Pubblicazione e prova sul servizio distribuito |
+
+## Mappa del repository
+
+Le frecce indicano come collaborano i componenti principali. ASIA coordina il percorso web. L’avvio da terminale BECMI segue un percorso separato.
+
+```mermaid
+flowchart TD
+    UI["templates/ · javascript/ · css/"] --> WEB["dnd_web.py → web_py/"]
+    CLI["dnd_fork.py · terminale"] --> B["BECMI/"]
+    WEB --> B
+    WEB --> I["IRONSWORN/"]
+    WEB --> DB["db_backend.py · SQLite o PostgreSQL"]
+    WEB --> O["ASIA/orchestratore.py"]
+    PDF["moduli_pdf/ · moduli_ironsworn_pdf/"] --> M["ASIA/moduli.py"]
+    M --> O
+    O --> C["ASIA/cronaca.py"]
+    O --> R["ASIA/regista.py"]
+    O --> N["ASIA/narratore.py"]
+    R --> MEM["memoria_narrativa.py"]
+    N --> MEM
+    C --> IA["Generazione IA · ai_provider.py"]
+    R --> IA
+    N --> IA
+```
+
+Per trovare un intervento nel codice, parti da [web_py](web_py/) per comandi, permessi e salvataggi, da [ASIA](ASIA/) per la costruzione della scena e da [tests](tests/) per le verifiche di regressione.
+
+## Flusso di un turno web
+
+```mermaid
+flowchart TD
+    A["Richiesta e verifica accesso"] --> B["Carica la singola avventura e applica il regolamento"]
+    B --> D{"Serve la narrazione?"}
+    D -->|No| UI["Risultato locale o scelta nel drawer"]
+    UI -->|Scelta confermata| A
+    D -->|Sì| C["Prepara modulo e riepilogo se dovuto"]
+    C --> T{"Domanda o ripresa?"}
+    T -->|Sì| N["Narratore"]
+    T -->|No| P{"Piano da creare o aggiornare?"}
+    P -->|No| S["Solo indicazioni di scena"]
+    P -->|Sì| R["Regista"]
+    R -->|Piano valido| S
+    R -->|Errore o attesa| N
+    S --> N
+    N --> V{"Verifica risposta e memoria"}
+    V -->|Prima contraddizione| X["Una riscrittura"]
+    X --> V
+    V -->|Errore definitivo| F["Conserva lo stato narrativo precedente"]
+    V -->|Risposta valida| G["Salva cronaca e aggiornamenti ammessi"]
+    G --> U["Mostra la risposta al giocatore"]
+```
+
+Una domanda fuori gioco salta l’aggiornamento della memoria strutturata. Una ripresa riutilizza l’esito registrato. Il server può quindi conservare un tiro anche quando la narrazione non riesce.
+
+## Come si svolge un turno
+
+Il server identifica l’avventura e verifica i permessi. Il motore del regolamento risolve le meccaniche e le eventuali scelte del giocatore. Quando serve una risposta narrativa, il server passa il turno a [Orchestratore.esegui](ASIA/orchestratore.py).
+
+| Turno | Comportamento |
+| --- | --- |
+| `INIZIO` | Apre la scena secondo il modulo scelto, lo scenario o lo spunto degli oracoli Ironsworn. |
+| `AZIONE` | Usa l’ultima azione, il contesto della partita e le istruzioni del regolamento. |
+| `ESITO` | Chiede al DM di rispettare l’esito registrato e le decisioni già prese. |
+| `RIPRESA` | Riutilizza l’ultimo esito Ironsworn in sospeso senza ritirare i dadi. |
+| `DOMANDA` | Risponde a `/dm` o `/info` e scarta gli aggiornamenti della memoria strutturata. La domanda e la risposta restano nella cronaca. |
+
+[La cronaca](ASIA/cronaca.py) aggiorna il riepilogo prima di preparare il contesto del turno. Dopo un riepilogo automatico può conservare fino a otto messaggi già riassunti, entro 12.000 caratteri. Così una risposta come «la seconda» può ancora riferirsi alle alternative offerte nella scena precedente.
+
+[La memoria](memoria_narrativa.py) seleziona i fatti pertinenti e verifica le variazioni proposte. Se rileva una contraddizione, richiede al massimo una riscrittura. L’orchestratore trasferisce alla partita il riepilogo e la memoria aggiornati solo dopo una risposta valida. Il server gestisce il salvataggio e gli effetti di gioco. Un errore del provider può lasciare un tiro già registrato in attesa di narrazione.
+
+## Regista e Narratore
+
+Il [Regista](ASIA/regista.py) prepara un piano riservato all’apertura o al primo turno narrativo di un salvataggio precedente. Considera il modulo, i riepiloghi, la memoria pertinente, i giuramenti e fino a dodici messaggi recenti. Distingue il conflitto in corso dagli sviluppi possibili. Per esempio, se il gruppo si allea con un rivale, il piano può cambiare senza registrare come avvenuta la battaglia inizialmente prevista.
+
+Il [Narratore](ASIA/narratore.py) riceve dal piano solo lo spunto, la tensione della scena e gli indizi con le condizioni per rivelarli. Interpreta i PNG e descrive le conseguenze in italiano. Può segnalare una svolta con una riga interna `[SVOLTA]`, rimossa prima di mostrare la risposta. In caso di riscrittura conta solo il segnale dell’ultima risposta.
+
+ASIA riusa le indicazioni finché restano invariati luogo confermato, eventi, indizi, obiettivi, conseguenze, elenco ed esiti dei giuramenti e copertura del riepilogo automatico. Una svolta richiede una nuova pianificazione al turno narrativo successivo. Anche la modifica del riepilogo manuale con `/riassunto testo` azzera il piano. Le domande fuori gioco e le riprese di esiti sospesi saltano la pianificazione.
+
+La nuova regia entra nel salvataggio solo dopo una risposta valida del Narratore. Se il Regista fallisce o produce un piano non valido, il Narratore prosegue senza indicazioni di regia. ASIA conserva l’eventuale piano precedente e attende almeno dieci messaggi di cronaca prima di riprovare.
+
+## Avventure da PDF
+
+[Il caricatore](ASIA/moduli.py) verifica il file selezionato nella cartella del regolamento. Se manca, la creazione si ferma. La scena iniziale BECMI segue il PDF scelto anche quando il gioco ha uno scenario predefinito.
+
+- **PDF con testo**. Il server conserva nel database fino a 180.000 caratteri estratti. Il testo è un riferimento riservato per il DM.
+- **PDF senza testo estraibile**. Gemini riceve il file come allegato, fino a 18 MB. Il salvataggio conserva il percorso assoluto. Quando si migra il server occorre mantenere disponibile il file allo stesso percorso. Il client web riceve il solo nome del file.
+
+## Verifiche di ASIA
+
+Dalla radice del repository, con le dipendenze installate e pytest disponibile, esegui
+
+```bash
+python -m pytest -q tests/test_asia.py tests/test_agenti_asia.py tests/test_continuita_narrativa.py tests/test_memoria_narrativa.py tests/test_ironsworn_web.py tests/test_web_ricompense.py tests/test_web_actor_selection.py
+```
+
+Le prove coprono la revisione del piano, la gestione delle svolte, l’isolamento fra partite simultanee, riepilogo alla soglia, errori del provider, ripresa, riservatezza delle schede, compatibilità dei PDF e ricompense BECMI. Il provider è simulato. La qualità della narrazione richiede una prova di gioco.
+
+### Revisione del passo 5
+
+La suite completa ha superato 379 test e 89 sottotest. I casi riproducibili in [test_agenti_asia.py](tests/test_agenti_asia.py) includono le seguenti verifiche.
+
+| Scenario | Risultato verificato |
+| --- | --- |
+| Da Skerry a Voldir senza segnale di svolta | Con entrambi i regolamenti il cambio di luogo registrato sostituisce le indicazioni della spiaggia con quelle della dogana. Un favore dovuto al custode aggiorna ancora il piano. |
+| Avventura con modulo esterno e 301 messaggi | La seconda sintesi integra la prima e copre fino al messaggio 300. Il Regista riceve il modulo e il Narratore tiene conto della nuova sintesi. Il messaggio 301 resta da risolvere. |
+| Due spostamenti incoerenti consecutivi proposti dal modello | Dopo una sola riscrittura il turno restituisce un errore e mantiene piano e memoria precedenti. |
+
+Per la prova sul servizio del passo 6, confrontare due partite con lo stesso nome di PNG e indizi diversi. In una partita proporre un’alleanza inattesa, cambiare luogo, salvare e riaprire. Verificare che il PNG ricordi l’accordo, che il DM rispetti l’ambientazione del modulo e che nessun indizio passi da una partita all’altra.
+
+## Note sul DM non proattivo
+
+### Obiettivo
 
 Impedire al Dungeon Master AI di anticipare scelte del giocatore o di eseguire
 meccaniche BECMI non giustificate dallo stato della scena.
 
-## Architettura
+### Architettura
 
 - `ai_gate.py`: autorizzazione delle meccaniche BECMI e stato della scena.
 - `rpg_core.py`: contratti condivisi per comandi, personaggi, avventure e risposte DM AI.
 - `character_state.py`: contratto condiviso per stato, inventario e slot incantesimi.
 - `session_engine.py`: ciclo a turni, azioni del giocatore e integrazione con la risposta AI.
 - `character_creation.py`: generazione BECMI flessibile con 3d6 e assegnazione libera.
-- `web_character_creation.py`: contratto web per la creazione flessibile BECMI.
+- `web_py/web_character_creation.py`: contratto web per la creazione flessibile BECMI.
 
 I moduli sono pensati per essere importati da `dnd_web.py` e, in futuro,
 da `dnd_fork.py`, senza modificare direttamente i due entry point.
@@ -28,32 +151,9 @@ da `dnd_fork.py`, senza modificare direttamente i due entry point.
 5. Valida che ogni valore sia compreso tra 3 e 18.
 6. Applica l'assegnazione solo se è completa e valida.
 
-## Contratto web
+## Integrazione web della creazione BECMI
 
-`web_character_creation.py` espone:
-
-- `genera_tiri_becmi_web()`
-- `valida_assegnazione_web(payload)`
-- `crea_personaggio_web(payload)`
-
-Queste funzioni sono pronte per essere collegate agli endpoint di `dnd_web.py`
-quando sarà disponibile la versione integrale del file.
-
-## Pulsante scegli personaggio
-
-Il pulsante **Scegli personaggio** non deve essere disattivato durante
-l'avventura, perché nuovi PG possono unirsi alla sessione.
-
-## Integrazione futura
-
-Quando sarà disponibile una versione completa e non troncata di `dnd_web.py`:
-
-1. Importare `web_character_creation`.
-2. Aggiungere un endpoint per `genera_tiri_becmi_web()`.
-3. Aggiungere un endpoint per `valida_assegnazione_web()`.
-4. Aggiungere un endpoint per `crea_personaggio_web()`.
-5. Collegare la UI di creazione personaggio a questi endpoint.
-6. Mantenere il pulsante **Scegli personaggio** sempre attivo.
+Il server espone `/api/character/roll` e applica i risultati con `applica_tiri_becmi_web` durante la creazione. Le funzioni si trovano in [web_character_creation.py](web_py/web_character_creation.py). Le regole di creazione restano separate dalla generazione delle scene.
 
 ## Test
 

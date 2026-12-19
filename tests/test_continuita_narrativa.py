@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import dnd_fork as game
 from rpg_core import CONFERMA_RIASSUNTO, prompt_contesto_narrativo
-from web_py import web_actions
+from ASIA import cronaca
 
 
 def scena():
@@ -25,11 +25,11 @@ def scena():
 
 def test_scelta_dopo_riassunto_conserva_la_domanda():
     adv = scena()
-    storia = game.prepara_storia_gemini(adv["storia"], web_actions.righe_da_omettere(adv))
+    storia = game.prepara_storia_gemini(adv["storia"], cronaca.righe_da_omettere(adv))
     assert storia[-2:] == adv["storia"][-2:]
     assert "Indizio superato" not in str(storia) and CONFERMA_RIASSUNTO not in str(storia)
     assert str(storia).count("La seconda") == 1
-    assert web_actions.righe_coperte_riassunto(adv) == 4
+    assert cronaca.righe_coperte_riassunto(adv) == 4
 
 
 def test_memoria_invalida_non_nasconde_la_cronaca():
@@ -38,7 +38,7 @@ def test_memoria_invalida_non_nasconde_la_cronaca():
     del stato["riassunto_narrativo"]
     for fine, testo in [(99, "Obsoleto"), (4, " "), (True, "Obsoleto")]:
         stato["riassunto_narrativo_automatico"] = {"testo": testo, "righe_cronaca_coperte": fine}
-        assert web_actions.righe_da_omettere(adv) == 0
+        assert cronaca.righe_da_omettere(adv) == 0
         assert "Obsoleto" not in prompt_contesto_narrativo(adv)
 
 

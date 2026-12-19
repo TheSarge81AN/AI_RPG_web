@@ -63,6 +63,18 @@ Se la rete richiede un proxy, impostare `HTTP_PROXY` e `HTTPS_PROXY` nell'ambien
 
 ## 🎮 Avvio del Gioco
 
+### ASIA 1.0 — Agente di Supervisione Immersività e Avventura
+
+[Mappa del repository](AI_EVOLUZIONE.md#mappa-del-repository) · [Flusso di un turno web](AI_EVOLUZIONE.md#flusso-di-un-turno-web)
+
+L’orchestratore in `ASIA/orchestratore.py` coordina le scene web di BECMI e Ironsworn nello stesso processo. Distingue apertura, azione, esito già calcolato, ripresa e domanda fuori gioco. Prima prepara il riepilogo e il contesto del regolamento, poi passa la richiesta al provider configurato e controlla la continuità. Le domande fuori gioco non aggiornano lo stato narrativo. I motori di gioco continuano a gestire tiri e costi. La persistenza resta affidata al server web.
+
+Il **Regista** prepara un arco narrativo per ogni avventura e lo aggiorna quando cambiano i fatti rilevanti. Il **Narratore** usa le indicazioni di scena e lascia al giocatore le decisioni. Entrambi usano il provider configurato. La pianificazione aggiunge una richiesta all’apertura e a ogni revisione. Se correggi il riepilogo con `/riassunto testo`, ASIA ricostruisce il piano al prossimo turno narrativo.
+
+Per creare una partita da un PDF, scegli il modulo nell’elenco del regolamento. ASIA usa il testo estratto da `pdftotext` o `pypdf` e conservato nel salvataggio (fino a 180.000 caratteri). Per i documenti senza testo estraibile serve Gemini. La scansione, fino a 18 MB, deve rimanere disponibile sul server allo stesso percorso. Se manca il modulo selezionato, la creazione si interrompe.
+
+Per seguire gli sviluppi consulta [Evoluzione di ASIA](AI_EVOLUZIONE.md). Per le informazioni inviate al provider e i limiti dei controlli consulta le [FAQ](FAQ.md).
+
 ### Motore narrativo web
 
 Apri **Amministrazione → Motore narrativo**, scegli il provider, controlla il nome del modello e premi **Salva e attiva**. La scelta vale per tutte le partite sul server. Il provider selezionato riceve il contesto delle richieste successive, inclusi cronaca, memoria e dati del modulo. Gli allegati PDF scansionati richiedono Gemini. Per OpenAI scegli un modello Chat Completions compatibile con il parametro `temperature`.
@@ -170,7 +182,7 @@ Il repository include lo script principale pronto all'uso:
 python dnd_fork.py
 ```
 
-### Gestione della Chiave API Gemini
+### Chiave Gemini per la versione da terminale
 Al primo avvio, il programma ti chiederà di inserire la tua chiave API Gemini:
 1. **Salvataggio locale facoltativo**: Puoi scegliere di salvarla in `.gemini_api_key` (con permessi protetti `0600`) per non doverla reinserire ai successivi avvii.
 2. **Linea di comando**: Puoi passare la chiave direttamente come argomento:
@@ -192,6 +204,11 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 
 | Comando | Descrizione |
 |---|---|
+| `/memoria` | Consulta i fatti registrati per la partita web. |
+| `/riassunto` | Leggi il riepilogo del proprietario e gli aggiornamenti automatici. |
+| `/riassunto --aggiorna` | Il proprietario può anticipare l’aggiornamento senza attendere la soglia dei 150 messaggi. |
+| `/riassunto testo` | Il proprietario sostituisce il riepilogo. Un testo diverso azzera la memoria strutturata e il riepilogo automatico precedenti. |
+| `/riprendi` | In Ironsworn riprende la narrazione dell’ultimo esito in sospeso per il personaggio selezionato. |
 | `/help` / `/aiuto` | Mostra la guida comandi e le azioni disponibili |
 | `/help pdf` | Genera o apre la guida comandi in PDF A4 (`manuale_comandi_dnd.pdf`) |
 | `/inventario` | Mostra equipaggiamento, armi, armatura e monete d'oro |
@@ -217,6 +234,14 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 
 ```text
 ├── dnd_web.py                    # Launcher del server web multiplayer
+├── ASIA/
+│   ├── regista.py                # Pianifica sviluppi alternativi per avventura
+│   ├── narratore.py              # Interpreta la scena e segnala le svolte
+│   ├── orchestratore.py          # Coordina i turni web di entrambi i regolamenti
+│   ├── cronaca.py                # Riepiloghi e messaggi da inviare
+│   └── moduli.py                 # Caricamento PDF e verifica delle scansioni
+├── memoria_narrativa.py          # Stato del mondo, schede PNG e continuità
+├── ai_provider.py                # Configurazione e adattatori IA
 ├── web_py/
 │   ├── web_main.py               # Core: configurazione, coordinamento, API e avvio server
 │   ├── web_handler.py            # Handler HTTP, endpoint e asset statici
@@ -279,21 +304,9 @@ python -m pytest tests/test_web_actor_selection.py tests/test_web_engine_switch.
 
 I test browser richiedono un browser Chromium compatibile (ad esempio Google Chrome o Microsoft Edge). I test di integrazione web utilizzano sottoprocessi e directory temporanee per i dati di test.
 
-### Ultima verifica completa — 1 dicembre 2026
+### Verifica locale di ASIA 1.0 al passo 5
 
-Esecuzione locale su Windows, Python 3.15.2 e pytest 9.2.0:
-
-| Esito | Risultato |
-|---|---:|
-| Test superati | 298 |
-| Sottotest superati | 83 |
-| Test falliti | 0 |
-| Warning | 1 |
-| Durata | 96,86 secondi |
-
-```text
-298 passed, 1 warning, 83 subtests passed in 96.86s (0:01:36)
-```
+Con Python 3.14.10, `python -m pytest -q` ha completato 379 test e 89 sottotest senza errori. I test usano risposte IA simulate. Le prove sui PDF includono l’estrazione senza Poppler e un documento senza testo. Per ripeterle consulta le [verifiche di ASIA](AI_EVOLUZIONE.md#verifiche-di-asia).
 
 L'unico warning è un `DeprecationWarning` proveniente da `google/genai/types.py:42`, relativo a `_UnionGenericAlias`, previsto per la rimozione in Python 3.17. Non ha causato fallimenti nella suite eseguita.
 

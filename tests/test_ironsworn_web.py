@@ -18,11 +18,17 @@ from rpg_core import CONFERMA_RIASSUNTO
 STAT = {"edge": 3, "heart": 2, "iron": 2, "shadow": 1, "wits": 1}
 ASSET = ["path/alchemist", "combat_talent/archer", "companion/hound"]
 prompts = []
+regie = []
 recap_requests = []
 continuity_checks = []
 automatic_recap = "La memoria della cronaca conserva le piste già scoperte."
 
 def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **options):
+	if desc_attesa == "sta pianificando l’arco narrativo":
+		regie.append(json.loads(storia[-1]["parts"][0]["text"]))
+		return json.dumps({"fase":"Ricerca", "conflitto":"Il furto", "segreti":["Verità privata ASIA"],
+			"sviluppi":[{"se":"Cerca il ladro","allora":"Incontra la guardia"},{"se":"Parte","allora":"Cambia la pista"}],
+			"scena":{"tensione":"Alba imminente","spunto":"Passi sulla ghiaia","indizi":[]}})
 	if desc_attesa == "sta aggiornando il riassunto narrativo":
 		recap_requests.append(json.loads(storia[-1]["parts"][0]["text"]))
 		assert options["temperature"] == 0.2
@@ -103,6 +109,10 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert len(data['adventure']['storia']) == 2
 		assert 'Aela parte con un arco.' in data['adventure']['storia'][-1]['text']
 		assert '[MEMORIA]' not in str(data['adventure']['storia'])
+		assert len(regie) == 1 and 'Passi sulla ghiaia' in prompts[-1][1]
+		assert 'Verità privata ASIA' not in str(data) + str(prompts[-1])
+		assert 'Verità privata ASIA' in str(web.safe_adventures()[adv]['stato_dungeon']['asia_regia'])
+		assert 'Verità privata ASIA' not in str(request('/api/state', a)[1])
 		assert 'Ponte di Skerry' in request('/api/action', a, {'adventure_id': adv, 'action': '/memoria'})[1]['output']
 		assert 'Ponte di Skerry' not in request('/api/action', a, {'adventure_id': 'legacy', 'action': '/memoria'})[1]['output']
 		_, _, admin = request('/api/login', data={'username': 'admin', 'password': 'Admin-password-123'})
@@ -220,6 +230,21 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert status == 200 and data['adventure']['titolo'] == 'Avventura da oracolo', data
 		assert 'RISULTATI ORACOLI' in prompts[-1][0] and 'Regione (d100' in prompts[-1][0], prompts[-1][0]
 		assert not data['adventure']['modulo_pdf']
+		from pathlib import Path
+		import tempfile
+		with tempfile.TemporaryDirectory() as folder, patch.dict(web.ironsworn_fork.CARTELLE_MODULI, {'ironsworn': folder}):
+			payload = {'motore':'ironsworn', 'party':['Aela'], 'modulo':'Il guado.pdf'}
+			calls_before = len(prompts)
+			assert request('/api/adventure', a, payload)[0] == 400
+			assert len(prompts) == calls_before
+			Path(folder, 'Il guado.pdf').write_bytes(b'test')
+			with patch.object(web.game, 'prepara_contenuto_modulo', return_value=('La grotta sotto il guado', None)):
+				status, created_pdf, _ = request('/api/adventure', a, payload)
+			assert status == 200 and 'La grotta sotto il guado' in prompts[-1][1], created_pdf
+			assert regie[-1]['modulo'] == 'La grotta sotto il guado'
+			assert 'La grotta sotto il guado' not in str(created_pdf)
+			status, _, _ = request('/api/action', a, {'adventure_id':created_pdf['adventure']['id'], 'action':'Esploro.'})
+			assert status == 200 and 'La grotta sotto il guado' in prompts[-1][1]
 		assert set(web.safe_characters()) == dnd_before
 		status, state, _ = request('/api/state', a)
 		assert any(x['motore'] == 'ironsworn' for x in state['adventures'])
@@ -658,6 +683,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert send(created_adventure['id'], '/riassunto ' + memento_becmi)[0] == 200
 		assert len(prompts) == calls
 		after = web.safe_adventures()[adv]
+		assert 'asia_regia' not in after['stato_dungeon']
 		assert after['stato_dungeon']['ironsworn'] == before['stato_dungeon']['ironsworn']
 		assert after['storia'][:len(before['storia'])] == before['storia']
 		assert [m['parts'][0]['text'] for m in after['storia'][len(before['storia']):]] == [CONFERMA_RIASSUNTO] * 2

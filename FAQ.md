@@ -1,6 +1,28 @@
 # FAQ sulla sicurezza del Dungeon Master IA
 
-Queste risposte riguardano il flusso web di BECMI e Ironsworn verificato alla revisione `bfe313d`. Le prove sono state eseguite in locale con SQLite, Chromium e Gemini simulato.
+## Quali dati riceve il provider di ASIA?
+
+Per una scena il provider configurato dall’amministratore può ricevere la cronaca pertinente, il riepilogo, le informazioni del gruppo e una selezione della memoria dell’avventura. Le schede selezionate possono includere informazioni riservate al DM. Il comando `/memoria` nasconde segreti, conoscenze e obiettivi interni delle schede. Il filtro del comando non garantisce che il modello eviti ogni anticipazione nel testo narrativo.
+
+## Chi può leggere il piano del Regista?
+
+Il piano è salvato nel database dell’avventura. Il provider lo riceve quando il Regista lo aggiorna. La cronaca, `/memoria` e la risposta di `/api/state` escludono il piano interno. Il Narratore riceve solo le indicazioni per la scena corrente, oltre al normale contesto di gioco. Chi ha accesso al database può leggere il piano.
+
+## I due agenti raddoppiano le richieste?
+
+Nei turni ordinari il Narratore riutilizza le indicazioni disponibili. Ogni nuova pianificazione aggiunge una chiamata allo stesso provider e può aumentare tempi e consumo della quota, soprattutto con un PDF allegato. Restano possibili richieste per il riepilogo e la correzione di contraddizioni.
+
+## Cosa succede ai PDF esterni?
+
+Il testo estratto entra nel contesto del DM. Per le scansioni Gemini riceve il documento come allegato. Scegli solo documenti che puoi condividere con il provider. Il nome del modulo è visibile ai giocatori. Consulta [Avventure da PDF](AI_EVOLUZIONE.md#avventure-da-pdf) per i limiti e la persistenza.
+
+## Le verifiche di continuità proteggono da istruzioni ostili?
+
+I controlli esaminano alcuni fatti e aggiornamenti narrativi. Non costituiscono una protezione completa contro istruzioni ostili. I permessi, la validazione dei comandi e l’applicazione degli effetti rimangono responsabilità del server.
+
+## Verifiche storiche
+
+Le risposte seguenti riguardano il flusso web di BECMI e Ironsworn verificato alla revisione `bfe313d`. Le prove sono state eseguite in locale con SQLite, Chromium e Gemini simulato.
 
 ## Il testo libero può causare XSS nella cronaca?
 

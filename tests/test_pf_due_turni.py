@@ -20,6 +20,8 @@ web.AUTH_STORE.configure_admin('tester', 'Password-test-123')
 calls = []
 
 def gemini(history, *args, **kwargs):
+    if kwargs.get('desc_attesa') == 'sta pianificando l’arco narrativo':
+        return '{}'
     calls.append(copy.deepcopy(history))
     if len(calls) < 3:
         return 'La scena prosegue.'
