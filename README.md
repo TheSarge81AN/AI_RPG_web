@@ -84,11 +84,11 @@ Apri **Amministrazione → Motore narrativo**, scegli il provider, controlla il 
 | Provider | Variabile sul server |
 | --- | --- |
 | Google Gemini | `GEMINI_API_KEY` |
-| OpenAI | `OPENAI_API_KEY` |
-| Anthropic Claude | `ANTHROPIC_API_KEY` |
+| OpenAI | `OPEN_API_KEY` (fallback `OPENAI_API_KEY`) |
+| Anthropic Claude | `CLAUDE_API_KEY` (fallback `ANTHROPIC_API_KEY`) |
 | Mistral AI | `MISTRAL_API_KEY` |
 
-La tabella `web_ai` conserva la selezione e i modelli. Il server li carica all’avvio. Le chiavi inserite nel pannello sono salvate in file locali con permessi riservati nella directory dati e precedono le variabili d’ambiente. Su Render con filesystem effimero configura le variabili nei segreti del servizio. Lascia vuoto il campo della chiave per riutilizzare quella del provider selezionato.
+Le variabili preferite sono quelle indicate nella tabella. I nomi storici `OPENAI_API_KEY` e `ANTHROPIC_API_KEY` restano accettati come fallback se la variabile principale non è impostata.
 
 ### Memoria di BECMI e Ironsworn
 
@@ -171,7 +171,7 @@ Il repository include `render.yaml` per creare un Web Service Render con disco p
 - **Build Command:** `python -m compileall -q dnd_web.py dnd_fork.py db_backend.py web_py BECMI IRONSWORN`
 - **Start Command:** `python dnd_web.py`
 - **Health Check Path:** `/health`
-- **Environment:** `DB_LOCATION`, `WEB_USERNAME`, `DnD_USER_PASSWORD`, `GEMINI_API_KEY`
+- **Environment:** `DB_LOCATION`, `WEB_USERNAME`, `DnD_USER_PASSWORD`, `GEMINI_API_KEY`, `OPEN_API_KEY`, `CLAUDE_API_KEY`, `MISTRAL_API_KEY`
 - In modalità locale: disco persistente da almeno 1 GB montato su `/var/data` e `DND_DATA_DIR=/var/data`
 
 Il servizio usa `PORT` fornita da Render e ascolta su `0.0.0.0`. `WEB_USERNAME` identifica l'amministratore e Render genera `DnD_USER_PASSWORD`. L'amministratore crea gli account giocatore dalla pagina Amministrazione; le sessioni attive sono condivise tra account e la cronaca viene aggiornata automaticamente nel browser. Il browser invia un segnale di presenza ogni 10 secondi anche nelle altre pagine dell'applicazione; una sessione non risulta più online dopo 90 secondi senza segnale o al logout. Il creatore resta online se ha almeno un'altra sessione attiva; quando è offline le sue avventure non sono visibili né accessibili per nuovi join. Le avventure senza un creatore associato non vengono mostrate; la loro pulizia resta disponibile all'amministratore. La presenza può essere influenzata dalle sospensioni delle schede o della rete.
