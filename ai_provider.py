@@ -48,6 +48,10 @@ class ProviderStore:
     def _env_names(self, provider):
         if provider == "anthropic":
             return ("CLAUDE_API_KEY", "ANTHROPIC_API_KEY")
+        if provider == "openai":
+            return ("OPEN_API_KEY", "OPENAI_API_KEY")
+        if provider == "mistral":
+            return ("MISTRAL_API_KEY",)
         return (provider.upper() + "_API_KEY",)
 
     def credential(self, provider):
