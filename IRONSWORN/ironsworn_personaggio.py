@@ -172,14 +172,16 @@ def _mosse_con_arco(opzione: str) -> list[dict]:
     ]
 
 
-def comandi_combattimento(pg: dict, iniziativa: Optional[str] = None) -> list[dict]:
+def comandi_combattimento(
+    pg: dict, iniziativa: Optional[str] = None, *, raffica_usata: bool = False,
+) -> list[dict]:
     gruppi = []
     if abilita_attiva(pg, "combat_talent/archer", 0) or any(
         nome.strip().casefold().partition(" ")[0] in {"arco", "bow", "longbow", "shortbow"}
         for nome in pg.get("inventario", [])
     ):
         gruppi.append({"label": "Attacco normale con l’arco", "options": _mosse_con_arco("arco")})
-    if abilita_attiva(pg, "combat_talent/archer", 1):
+    if not raffica_usata and pg["indicatori"]["supply"] >= 1 and abilita_attiva(pg, "combat_talent/archer", 1):
         gruppi.append({"label": "Raffica di Arciere (1 Provvista)", "options": _mosse_con_arco("arciere")})
     if abilita_attiva(pg, "companion/cave_lion", 1):
         gruppi.append({

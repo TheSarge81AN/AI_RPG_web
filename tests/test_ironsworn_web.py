@@ -375,7 +375,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
 		assert sheet_result['iniziativa'] == 'personaggio'
 		assert [item['command'] for group in sheet_result['comandi_combattimento'] for item in group['options']] == [
-			'/mossa colpisci arco', '/mossa colpisci arciere',
+			'/mossa colpisci arco',
 		]
 		assert len(prompts) == calls + 1 and 'Arciere: infliggi +2 danni' in prompts[-1][0]
 		hero = web.IRONSWORN_DB.carica('Aela')
@@ -384,7 +384,11 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		action = '/mossa entra nella mischia ingegno'
 		roll = manual(action)[1]['roll_required']
 		assert manual(action, roll, [6, 1, 2])[0] == 200
-		assert 'roll_required' in manual('/mossa scontrati arciere')[1]
+		sheet_result = manual('/scheda')[1]['adventure']['schede_ironsworn'][0]
+		assert [item['command'] for group in sheet_result['comandi_combattimento'] for item in group['options']] == [
+			'/mossa colpisci arco', '/mossa colpisci arciere',
+		]
+		assert 'roll_required' in manual('/mossa colpisci arciere')[1]
 		hero = web.IRONSWORN_DB.carica('Aela')
 		hero['slancio'] = 9
 		web.IRONSWORN_DB.salva(hero)

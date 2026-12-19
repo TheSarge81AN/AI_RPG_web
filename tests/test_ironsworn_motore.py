@@ -191,6 +191,8 @@ class MosseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Provvista"):
             pg["indicatori"]["supply"] = 0
             sessione.esegui_comando(stato, "Aela", comando, FakeRng())
+        gruppi = pgmod.comandi_combattimento(pg, "nemico")
+        self.assertEqual([o["command"] for g in gruppi for o in g["options"]], ["/mossa scontrati arco"])
         pg["indicatori"]["supply"] = 1
         sessione.esegui_comando(stato, "Aela", comando, FakeRng(1, 8, 9))
         tiro = sessione.tiro_in_attesa(stato, "Aela")

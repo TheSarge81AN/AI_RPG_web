@@ -123,7 +123,7 @@ EDITABLE_CHARACTER_FIELDS = (
 )
 
 
-def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None):
+def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None, raffica_usata=False):
     xp = ironsworn_personaggio.xp_disponibile(pg)
     return {
         "nome": pg["nome"],
@@ -143,7 +143,9 @@ def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None):
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
         "abilita_sbloccate": ironsworn_personaggio.testo_abilita_sbloccate(pg),
         "iniziativa": iniziativa,
-        "comandi_combattimento": ironsworn_personaggio.comandi_combattimento(pg, iniziativa),
+        "comandi_combattimento": ironsworn_personaggio.comandi_combattimento(
+            pg, iniziativa, raffica_usata=raffica_usata,
+        ),
         "vantaggi": _ironsworn_assets(pg),
     }
 
@@ -264,8 +266,11 @@ def adventure_view(
         owner = (IRONSWORN_DB.proprietario(pg["nome"]) if proprietari_ironsworn is None
                  else proprietari_ironsworn.get(pg["nome"]))
         iniziativa = "scelta" if scelta_in_sospeso else sessione_ironsworn.get("iniziativa", {}).get(pg["nome"])
-        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio, iniziativa=iniziativa),
-                       "owned_by_current_user": owner == user["id"]})
+        scheda = ironsworn_character_view(
+            pg, ironsworn_personaggio, iniziativa=iniziativa,
+            raffica_usata=sessione_ironsworn.get("raffiche_arciere", {}).get(pg["nome"], False),
+        )
+        schede.append({**scheda, "owned_by_current_user": owner == user["id"]})
     tracks = sessione_ironsworn.get("tracce", []) if is_ironsworn else []
     story = []
     for message in storia[-200:]:
