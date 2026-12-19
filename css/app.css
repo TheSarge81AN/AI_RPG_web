@@ -251,15 +251,23 @@ body.inventory-open #inventoryPanel { transform:translate(-50%,0); }
 .cemetery-card h3 { margin:0 0 8px; color:var(--red); }
 .cemetery-empty { max-width:1100px; margin:auto; padding:24px; text-align:center; color:var(--muted); background:var(--panel); border:1px dashed var(--panel-border); border-radius:14px; }
 .admin-user-row {
-    display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center;
-    gap:8px; border-bottom:1px dashed var(--panel-heading-border); padding:12px 0;
+    display:grid;
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+    align-items:center;
+    gap:8px;
+    border-bottom:1px dashed var(--panel-heading-border);
+    padding:12px 0;
 }
 #adminUsers { container-type:inline-size; }
-#adminUsers .admin-user-row { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-#adminUsers .admin-user-row :is(strong, input) { grid-column:1 / -1; }
-@container (min-width:24rem) {
-    #adminUsers .admin-user-row { grid-template-columns:minmax(0, 1fr) auto auto; }
-    #adminUsers .admin-user-row input { grid-column:auto; }
+#adminUsers .admin-user-row :is(strong, input) {
+    grid-column:1 / -1;
+    min-width:0;
+}
+#adminUsers .admin-user-row > button {
+    width:100%;
+    min-width:0;
+    margin:0;
+    justify-self:stretch;
 }
 .admin-key-status { margin-top:10px; color:var(--label); }
 .rules-options { margin:12px 0 0; padding:12px; border:1px solid var(--panel-border); border-radius:10px; }
