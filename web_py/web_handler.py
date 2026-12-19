@@ -478,7 +478,17 @@ class WebHandler(BaseHTTPRequestHandler):
                                 raise ValueError("Seleziona almeno un campo modificabile valido.")
                             if is_ironsworn:
                                 updated = web_characters.validate_ironsworn_edit(hero, changes)
-                                IRONSWORN_DB.salva(updated)
+                                if "supply" in changes and not updated.get("morto"):
+                                    gruppo = [updated] + [
+                                        pg for pg in web_characters.ironsworn_party(adventure, IRONSWORN_DB)
+                                        if pg["nome"] != canonical and not pg.get("morto")
+                                    ]
+                                    ironsworn_personaggio.condividi_provviste(gruppo)
+                                    with DB.conn:
+                                        for pg in gruppo:
+                                            IRONSWORN_DB.salva(pg, commit=False)
+                                else:
+                                    IRONSWORN_DB.salva(updated)
                             else:
                                 updated = validate_character_edit(hero, changes, adventure)
                                 DB.salva_personaggio(updated, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(adventure))

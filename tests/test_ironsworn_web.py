@@ -312,6 +312,11 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert manual(action, roll, [6, 4, 3])[0] == 409
 		hero = web.IRONSWORN_DB.carica('Aela')
 		assert hero['slancio'] == 3
+		assert manual('/mossa combat/clash iron')[0] == 400
+		action = '/mossa colpisci arco'
+		roll = manual(action)[1]['roll_required']
+		assert manual(action, roll, [4, 1, 10])[0] == 200
+		assert manual(action)[0] == 400
 		for action, dice, expected_options, bonus in (
 			('/mossa combat/clash iron', [5, 1, 4], {'slancio', 'danno'}, 1),
 			('/mossa combat/enter_the_fray wits', [5, 1, 8], {'slancio', 'iniziativa'}, 2),
@@ -475,6 +480,29 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 			web.IRONSWORN_DB.salva(before_cost)
 
 		hero = web.IRONSWORN_DB.carica('Aela')
+		baseline = web.IRONSWORN_DB.carica('Aela')
+		hero['indicatori']['supply'] = 1
+		hero['slancio'] = 2
+		web.IRONSWORN_DB.salva(hero)
+		action = '/mossa face_danger iron'
+		for remaining in (0, -1):
+			roll = manual(action)[1]['roll_required']
+			choice = manual(action, roll, [3, 3, 8])[1]['danger_choice']
+			calls = len(prompts)
+			status, data = manual(f"/costopericolo scorte {choice['id']}")
+			assert status == 200 and web.IRONSWORN_DB.carica('Aela')['impatti']['unprepared']
+			if remaining == 0:
+				assert manual('/mossa Rifornisciti')[0] == 400
+				continue
+			cost = data['danger_choice']
+			assert len(prompts) == calls and 'Provviste Finite' in cost['title']
+			assert manual('/sceltamossa')[1]['danger_choice'] == cost
+			assert {v['value'] for v in cost['options']} == {'health', 'spirit', 'momentum'}
+			resolve = f"/sceltamossa momentum {cost['id']}"
+			assert manual(resolve)[0] == 200 and len(prompts) == calls + 1
+			assert manual(resolve)[0] == 400
+			assert web.IRONSWORN_DB.carica('Aela')['slancio'] == 1
+		hero = baseline
 		hero['indicatori']['spirit'] = 1
 		web.IRONSWORN_DB.salva(hero)
 		action = '/mossa Soggiorna cuore'

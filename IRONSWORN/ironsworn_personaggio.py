@@ -94,13 +94,30 @@ def brucia_slancio(pg: dict) -> int:
     return bruciato
 
 
+def condividi_provviste(party, valore=None):
+    """Il primo membro vivo fa da riferimento quando le vecchie schede non concordano."""
+    for pg in party:
+        if pg.get("morto"):
+            continue
+        if valore is None:
+            valore = pg["indicatori"]["supply"]
+        pg["indicatori"]["supply"] = valore
+        if pg["impatti"].get("unprepared") != (valore == 0):
+            imposta_impatto(pg, "unprepared", valore == 0)
+
+
 def cambia_indicatore(pg: dict, indicatore: str, delta: int) -> int:
     """Modifica un indicatore; il recupero è bloccato dall'impatto associato. Ritorna il valore."""
     if indicatore not in INDICATORI:
         raise ValueError(f"Indicatore sconosciuto: {indicatore}")
     if delta > 0 and pg["impatti"].get(INDICATORE_BLOCCATO_DA[indicatore]):
         return pg["indicatori"][indicatore]
-    pg["indicatori"][indicatore] = max(0, min(INDICATORE_MAX, pg["indicatori"][indicatore] + delta))
+    nuovo = pg["indicatori"][indicatore] + delta
+    if indicatore == "supply" and nuovo <= 0 and delta < 0:
+        imposta_impatto(pg, "unprepared")
+        if nuovo < 0:
+            pg["costo_provviste"] = pg.get("costo_provviste", 0) - nuovo
+    pg["indicatori"][indicatore] = max(0, min(INDICATORE_MAX, nuovo))
     return pg["indicatori"][indicatore]
 
 

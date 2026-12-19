@@ -28,6 +28,7 @@ AIUTO = (
     "/sceltamossa — riapri la scelta dopo il tiro\n"
     "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro di azione\n"
     "/mossa Soggiorna cuore [con-legame] [con-alleati] — recupera in una comunità\n"
+    "/mossa Intraprendi un Viaggio ingegno [con-legame] — +1 solo alla partenza da una comunità legata\n"
     "/mossa Accampati provviste [con-alleati] — recupera all’aperto\n"
     '/mossa Guarisci "su=Nome" — cura un alleato. Ometti il destinatario per curare te stesso\n'
     "/mossa Colpisci felino — manda il leone all’attacco se la sua seconda abilità è sbloccata\n"
@@ -192,12 +193,54 @@ def voto_in_attesa(traccia):
             and (esito.get("esito") or {}).get("esito") == mosse.dadi.FALLIMENTO)
 
 
+def puo_finire_lotta(stato, attore):
+    if stato.get("costo_pericolo_in_sospeso") or tiro_in_attesa(stato, attore):
+        return False
+    if stato.get("iniziativa", {}).get(attore) != "personaggio":
+        return False
+    for evento in reversed(stato["registro"]):
+        if evento.get("attore") == attore and evento.get("esito"):
+            return evento["esito"]["esito"] == mosse.dadi.COLPO_FORTE
+    return False
+
+
+def _condividi_provviste(stato, pg, prima, comando, output):
+    valore = pg["indicatori"]["supply"]
+    costo = pg.pop("costo_provviste", 0)
+    if pg.get("morto") or (prima == valore and not costo):
+        return output
+    pending = stato["costo_pericolo_in_sospeso"]
+    pgmod.condividi_provviste(stato["personaggi"].values(), valore)
+    if not valore:
+        output += "\nProvviste finite. Il gruppo segna Impreparato."
+        if costo:
+            output += f" Compensa {costo} punti scegliendo tra Salute, Spirito e Slancio."
+        elif pg["nome"] in pending:
+            pending[pg["nome"]]["riepilogo"] = output
+    if not costo:
+        return output
+    gruppo = uuid.uuid4().hex
+    for nome, alleato in stato["personaggi"].items():
+        if not alleato.get("morto"):
+            pending[nome] = {
+                "id": uuid.uuid4().hex, "comando": comando, "riepilogo": output,
+                "mossa": scelte.PROVVISTE_FINITE, "flusso": scelte.PROVVISTE_FINITE,
+                "fase": "provviste_finite", "punti": costo, "scelte": [],
+                "gruppo": gruppo, "ritorna": pending.get(nome),
+            }
+    return output
+
+
 def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Random] = None) -> str:
-    scelta_iniziale = scelta_mossa_in_attesa(stato, attore)
+    pgmod.condividi_provviste(stato["personaggi"].values())
+    scelta_iniziale = scelta_mossa_in_attesa(stato, attore) or tiro_in_attesa(stato, attore)
+    prima = stato["personaggi"].get(attore, {}).get("indicatori", {}).get("supply")
     output = _esegui_con_slancio(stato, attore, testo, rng)
     pg = stato["personaggi"].get(attore)
     if not pg:
         return output
+    comando = scelta_iniziale["comando"] if scelta_iniziale else testo
+    output = _condividi_provviste(stato, pg, prima, comando, output)
     costo = pg.pop("costo_battuta_arresto", 0)
     if not costo or pg.get("morto"):
         return output
@@ -205,11 +248,11 @@ def esegui_comando(stato: dict, attore: str, testo: str, rng: Optional[random.Ra
     precedente = pending.get(attore)
     riepilogo = f"{output}\nAffronta una Battuta d’Arresto. Compensa {costo} punti di Slancio."
     pending[attore] = {
-        "id": uuid.uuid4().hex, "comando": scelta_iniziale["comando"] if scelta_iniziale else testo,
+        "id": uuid.uuid4().hex, "comando": comando,
         "riepilogo": riepilogo,
         "mossa": scelte.BATTUTA_ARRESTO, "flusso": scelte.BATTUTA_ARRESTO, "fase": "battuta_arresto",
         "punti": costo, "scelte": [], "ritorna": precedente,
-        "gruppo": precedente.get("gruppo") if precedente else None,
+        "gruppo": (precedente or scelta_iniziale or {}).get("gruppo"),
     }
     return riepilogo
 
@@ -410,7 +453,8 @@ def _risolvi_scelta_mossa(stato, attore, pg, args, rng):
                           if altra.get("gruppo") == gruppo]
             for altra in per_alleati:
                 confermato = output.removeprefix(pending["riepilogo"]).strip()
-                altra["riepilogo"] += f"\nRecupero di {attore}: {confermato}"
+                tipo = "Recupero" if pending["mossa"] in (SOGGIORNA, scelte.ACCAMPATI) else "Scelta"
+                altra["riepilogo"] += f"\n{tipo} di {attore}: {confermato}"
     return output
 
 
@@ -518,8 +562,15 @@ def _esegui_comando(stato, attore, testo, rng):
                 raise ValueError("Per Sopporta lo Stress usa /stress <punti>, così il motore può aggiornare lo Spirito.")
             if con_alleati and mossa not in (SOGGIORNA, scelte.ACCAMPATI):
                 raise ValueError("L’opzione con-alleati si usa con Soggiorna o Accampati.")
-            if legame and mossa != SOGGIORNA:
-                raise ValueError("L’opzione con-legame si usa con Soggiorna.")
+            if legame and mossa not in (SOGGIORNA, scelte.VIAGGIO):
+                raise ValueError("Usa con-legame con Soggiorna o alla partenza di un viaggio.")
+            iniziativa = stato.get("iniziativa", {}).get(attore)
+            if mossa == "combat/strike" and iniziativa == "nemico":
+                raise ValueError("Il nemico ha l’iniziativa. Usa Scontrati.")
+            if mossa == "combat/clash" and iniziativa == "personaggio":
+                raise ValueError("Hai l’iniziativa. Usa Colpisci.")
+            if mossa in mosse.MOSSE_ATTACCO_CON_ARCO and iniziativa == "fuori":
+                raise ValueError("Prima di attaccare usa Entra nella Mischia.")
             if destinatari and (mossa != scelte.GUARISCI or len(destinatari) != 1):
                 raise ValueError('Usa "su=Nome del personaggio" solo con Guarisci.')
             destinatario = pg
@@ -674,6 +725,8 @@ def _esegui_comando(stato, attore, testo, rng):
             if not predefinita and len(args) == 1:
                 raise ValueError("Indica la mossa di progresso per questa traccia.")
 
+            if t["tipo"] == "combattimento" and not puo_finire_lotta(stato, attore):
+                raise ValueError("Per Finire la Lotta devi aver ottenuto un successo forte nella mossa precedente.")
             risultato = mosse.risolvi_progresso(
                 pg,
                 t,

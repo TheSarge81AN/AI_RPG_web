@@ -171,7 +171,7 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 | `/help pdf` | Genera o apre la guida comandi in PDF A4 (`manuale_comandi_dnd.pdf`) |
 | `/inventario` | Mostra equipaggiamento, armi, armatura e monete d'oro |
 | `/torcia [on\|off]` | Accende o ripone la torcia nello zaino |
-| `/livello` | Verifica e applica gli avanzamenti dovuti in base ai PE del personaggio selezionato, mostrando PF e prossima soglia, senza consumare un turno. Per una decisione esplicita del DM sotto soglia, il creatore può correggere livello e PF con la matita |
+| `/livello` | Applica al massimo un livello per personaggio per avventura. I PE in eccesso si conservano per le avventure successive. Il comando non consuma un turno. Per una decisione esplicita del DM sotto soglia, il creatore può correggere livello e PF con la matita |
 | `/magia [personaggio]` / `/grimorio [personaggio]` | Mostra slot, incantesimi preparati e incantesimi appresi compatibili con classe e cerchi accessibili |
 | `/catalogo [personaggio]` | Mostra i nomi del catalogo generale della classe, inclusi quelli non appresi o di cerchi ancora non accessibili |
 | `Nome: /memorizza <incantesimo>` | Prepara un incantesimo appreso in uno slot libero; se il cerchio è pieno e c'è un solo incantesimo preparato, lo sostituisce. Se ce ne sono più tipi usa `Nome: /memorizza <nuovo> \| <preparato>`; gli slot usati non vengono ripristinati |
@@ -281,7 +281,15 @@ I test di regressione sono stati adeguati ai namespace introdotti dal refactorin
 
 Le opzioni 5e e la tabella PE per grado di sfida riutilizzano materiale dello SRD 5.2.1 secondo CC BY 4.0. Le ricompense sono adattate a soglie e progressione BECMI e a un'attribuzione automatica da parte del motore. Attribuzione richiesta: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
+### Tabelle e avanzamento BECMI
+
+Le tabelle degli slot del Mago, dell’Elfo e del Chierico, le otto abilità del Ladro e la matrice di attacco seguono la *Rules Cyclopedia* (capitoli 2 e 8). Per la verifica dei valori numerici sono state confrontate le trascrizioni [rc-sheets](https://github.com/itaiag/rc-sheets/tree/75da766a55f7e3354e095c388088f8089cdbb24e/data) e [becmi](https://github.com/snafuprinzip/becmi/tree/29051ab68774813835ced0baead82ad529bdc43e/classes). Per gli slot discordanti del Mago è stata usata la prima. Druido e Paladino mantengono le progressioni personalizzate. Il limite di un livello per avventura viene registrato dal primo avanzamento effettuato con questa versione.
+
 ### Ironsworn
+
+Le Provviste sono condivise dai personaggi vivi del gruppo. Se i vecchi valori divergono, fa fede il primo personaggio vivo nell’ordine del gruppo. A zero si segna Impreparato. Con ulteriori perdite ogni giocatore sceglie come compensarle nel pannello, riapribile con `/sceltamossa`. In una comunità usa `/mossa Soggiorna cuore` e scegli Equipaggiarsi per rimuovere Impreparato.
+
+Alla partenza da una comunità con cui hai un legame puoi dichiararlo con `/mossa Intraprendi un Viaggio ingegno con-legame`. Il +1 vale per la prima tappa. Con l’iniziativa usa Colpisci, senza iniziativa usa Scontrati. Puoi finire la lotta da `/tracce` dopo un successo forte.
 
 Il motore Ironsworn è basato su [Ironsworn](https://shawn-tomkin.itch.io/ironsworn), creato da **Shawn Tomkin**. Il contenuto dello SRD, il testo delle carte asset e le tabelle degli oracoli sono disponibili secondo la [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Il testo integrale del manuale e dei materiali di gioco è pubblicato secondo la [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/). Queste licenze riguardano il testo. [Condizioni e attribuzione di Tomkin Press](https://tomkinpress.com/pages/licensing).
 

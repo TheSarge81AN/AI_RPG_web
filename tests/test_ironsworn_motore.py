@@ -312,6 +312,45 @@ class ScelteDopoTiroTests(unittest.TestCase):
             self.stato, attore, f"/{comando} {opzione} {attesa['id']}{argomento}", FakeRng(*dadi),
         )
 
+    def test_provviste_finite_e_costi_individuali(self):
+        alleata = pgmod.crea_personaggio("Mara", STAT, ASSET)
+        sessione.aggiungi_personaggio(self.stato, alleata)
+        self.pg["indicatori"]["supply"] = alleata["indicatori"]["supply"] = 1
+        self.tira("/mossa affronta un pericolo scatto", 4, 3, 9)
+        self.scegli("scorte")
+        for pg in (alleata, self.pg):
+            self.assertEqual(pg["indicatori"]["supply"], 0)
+            self.assertTrue(pg["impatti"]["unprepared"])
+            self.assertEqual((pgmod.slancio_max(pg), pgmod.slancio_reset(pg)), (9, 1))
+        with self.assertRaisesRegex(ValueError, "Equipaggiarsi"):
+            self.tira("/mossa Rifornisciti")
+        self.tira("/mossa affronta un pericolo scatto", 4, 3, 9)
+        self.scegli("scorte")
+        self.scegli("health")
+        self.scegli("momentum", attore="Mara")
+        self.assertEqual(self.pg["indicatori"]["health"], 4)
+        self.assertEqual(alleata["slancio"], 1)
+        self.tira("/mossa Soggiorna", 3, 1, 8)
+        self.scegli("equipaggiarsi")
+        self.scegli("conferma")
+        for pg in (alleata, self.pg):
+            self.assertFalse(pg["impatti"]["unprepared"])
+            self.assertEqual(pg["indicatori"]["supply"], 1)
+        self.tira("/mossa Rifornisciti", 6, 1, 2)
+        self.assertEqual(alleata["indicatori"]["supply"], 3)
+
+    def test_legame_solo_alla_partenza(self):
+        viaggio = tracce.nuova_traccia("viaggio", "Costa", "pericoloso")
+        self.stato["tracce"].append(viaggio)
+        for tappa in (1, 2):
+            risultato = self.tira("/mossa Intraprendi un Viaggio con-legame", 3, 1, 8)
+            self.assertIn("punteggio 5", risultato)
+            if tappa == 1:
+                self.scegli("traccia-" + viaggio["id"])
+            else:
+                with self.assertRaisesRegex(ValueError, "disponibile"):
+                    self.scegli("traccia-" + viaggio["id"])
+
     def test_rifornimento_debole_addebita_solo_le_provviste_mancanti(self):
         self.pg["indicatori"]["supply"] = 4
         self.tira("/mossa Rifornisciti", 3, 1, 8)
@@ -376,6 +415,15 @@ class ScelteDopoTiroTests(unittest.TestCase):
         scontro = tracce.nuova_traccia("combattimento", "Duello", "pericoloso")
         scontro["tacche"] = 20
         self.stato["tracce"].append(scontro)
+        self.tira("/mossa Colpisci arco", 4, 3, 9)
+        with self.assertRaisesRegex(ValueError, "successo forte"):
+            self.tira("/completa Duello")
+        with self.assertRaisesRegex(ValueError, "Scontrati"):
+            self.tira("/mossa Colpisci arco")
+        self.tira("/mossa Scontrati arco", 5, 1, 4)
+        self.scegli("danno")
+        with self.assertRaisesRegex(ValueError, "Colpisci"):
+            self.tira("/mossa Scontrati arco")
         self.tira("/completa Duello", 3, 8)
         self.assertFalse(scontro["completata"])
         self.scegli("danno", 4, 1, 6, testo="1")

@@ -115,6 +115,7 @@ const IRONSWORN_COMMANDS = [
   {label:'/zaino', value:'/zaino', description:'Mostra lo stesso inventario di /inventario.'},
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
+  {label:'/mossa Intraprendi un Viaggio con-legame', value:'/mossa Intraprendi un Viaggio ingegno con-legame', description:'Solo alla partenza da una comunità con cui hai un legame. Aggiungi +1 al primo tiro.'},
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
   {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
@@ -1584,7 +1585,7 @@ function renderActive(allowAutoScroll = true) {
     const safeName = escapeHtml(c.nome);
     const ownerClass = c.owned_by_current_user ? '' : ' other-player';
     const actions = c.owned_by_current_user ? partyCharacterActions(safeName, magicButton(c)) : '';
-    const levelButton = c.owned_by_current_user && c.livello_disponibile
+    const levelButton = c.owned_by_current_user && c.livello_disponibile && !adv.avanzamenti_becmi?.includes(c.nome)
       ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">&#8593;</button>` : '';
     return `<div class="hero${ownerClass}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
   }).join(''));
@@ -2049,6 +2050,8 @@ function characterSheetText(character) {
     `Forza ${stats.forza} · Intelligenza ${stats.intelligenza} · Saggezza ${stats.saggezza}`,
     `Destrezza ${stats.destrezza} · Costituzione ${stats.costituzione} · Carisma ${stats.carisma}`,
   ];
+  if (character.attacco) lines.push('', character.attacco);
+  if (character.classe === 'Ladro' && character.abilita_classe) lines.push('', character.abilita_classe);
   if (Object.keys(spells.slot).length) {
     lines.push('', 'Incantesimi', `Preparati: ${spells.preparati.join(', ') || 'nessuno'}`);
     for (const [circle, total] of Object.entries(spells.slot)) {
@@ -2628,6 +2631,9 @@ function showProgressTracks(tracks, actor, adventureId, title) {
     }
     if (track.can_mark) {
       appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
+    }
+    if (track.kind === 'combattimento' && !track.completed && !track.can_complete) {
+      details.textContent += ' · Per finire la lotta serve un successo forte nella mossa precedente.';
     }
     if (track.can_complete) {
       const label = {

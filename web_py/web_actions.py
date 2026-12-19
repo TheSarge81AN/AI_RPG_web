@@ -364,7 +364,7 @@ def execute_slash(adventure, party, action, actor_name=None):
                 "  /info <messaggio> Alias di /dm.\n"
                 "  /magia [personaggio] o /grimorio [personaggio]   Slot, preparati e incantesimi appresi.\n"
                 "  /catalogo [personaggio]   Catalogo generale della classe, anche non appreso.\n"
-                "  /livello   Verifica e applica eventuali avanzamenti dovuti per PE senza consumare un turno.\n"
+                "  /livello   Applica al massimo un avanzamento per avventura senza consumare un turno.\n"
                 "  Nome: /memorizza <incantesimo> [| <preparato>]   Prepara o sostituisce un incantesimo dello stesso cerchio."
             )
         return True, text
@@ -373,7 +373,7 @@ def execute_slash(adventure, party, action, actor_name=None):
         selected = next((hero for hero in eroi if hero["nome"].casefold() == (actor_name or "").casefold()), None)
         if selected is None:
             return True, "Personaggio non trovato nel party."
-        text, _ = capture_console(lambda: game.verifica_livello_comando(selected))
+        text, _ = capture_console(lambda: game.verifica_livello_comando(selected, adventure))
         return True, text
 
     command, *_ = lower.split(maxsplit=1) or [""]
@@ -923,12 +923,17 @@ def perform_action(
                     selected_character = fresh
                 slash, slash_output = execute_slash(adventure, party, action, actor_name=character_name)
                 if slash:
-                    heroes_to_save = [selected_character] if action.strip().casefold() in ("/livello", "/levelup") else party
-                    for hero in heroes_to_save:
-                        if not hero.get("deceduto") and hero["pf_attuali"] <= 0 and not death_saves_enabled:
-                            hero["avventura_morte"] = adventure["titolo"]
-                        DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
-                    DB.salva_metadati_avventura(adventure)
+                    if action.strip().casefold() in ("/livello", "/levelup"):
+                        # Il livello e il suo limite per avventura devono essere atomici.
+                        with DB.conn:
+                            DB.salva_personaggio(selected_character, commit=False)
+                            DB.salva_metadati_avventura(adventure, commit=False)
+                    else:
+                        for hero in party:
+                            if not hero.get("deceduto") and hero["pf_attuali"] <= 0 and not death_saves_enabled:
+                                hero["avventura_morte"] = adventure["titolo"]
+                            DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
+                        DB.salva_metadati_avventura(adventure)
         rule_result = ""
         if slash and not is_rule_resolution:
             clean_output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", slash_output)

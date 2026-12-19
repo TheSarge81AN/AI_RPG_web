@@ -363,6 +363,7 @@ def perform_ironsworn_action(
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
 
     party = ironsworn_party(adventure)
+    ironsworn_personaggio.condividi_provviste(party)
     names = [pg["nome"] for pg in party]
     owned = {pg["nome"] for pg in party if IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
     alive_owned = {name for name in owned if not next(pg for pg in party if pg["nome"] == name).get("morto")}
@@ -492,7 +493,7 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
 
     actor_pg = next(pg for pg in party if pg["nome"] == actor)
-    other_sheets = {pg["nome"]: deepcopy(pg) for pg in party if pg is not actor_pg} if command in (*choice_commands, "slancio") else {}
+    other_sheets = {pg["nome"]: deepcopy(pg) for pg in party if pg is not actor_pg}
     values = manual_roll["values"] if manual_roll is not None else []
     rng = ironsworn_dadi.DadiManuali(values) if is_manual else None
     roll_id = None
@@ -629,7 +630,9 @@ def perform_ironsworn_action(
                 "vow_choice": track.get("evento_completamento")
                 if vow_pending and track.get("proprietario") in ("", None, actor) else None,
                 "can_mark": can_edit and track["tacche"] < ironsworn_tracce.TACCHE_TRACCIA,
-                "can_complete": can_edit and track["tipo"] in ironsworn_tracce.MOSSE_CHIUSURA,
+                "can_complete": can_edit and track["tipo"] in ironsworn_tracce.MOSSE_CHIUSURA and (
+                    track["tipo"] != "combattimento" or ironsworn_sessione.puo_finire_lotta(session, actor)
+                ),
             })
         result["track_actor"] = actor
         result["track_title"] = {
@@ -658,6 +661,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
         if pg.get("morto"):
             return 403, {"error": "Un personaggio nel cimitero non può partecipare a una nuova avventura."}
         party.append(pg)
+    ironsworn_personaggio.condividi_provviste(party)
     key = api_key_active()
     if not key:
         return 400, {"error": "Chiave Gemini non configurata."}

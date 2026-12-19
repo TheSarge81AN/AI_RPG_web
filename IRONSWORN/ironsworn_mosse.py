@@ -99,6 +99,8 @@ def risolvi_azione(
         raise ValueError("Per Sopporta il Danno usa /danno <punti>, così il motore può aggiornare la Salute.")
     if mossa["roll_type"] != "action_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa con tiro di azione.")
+    if chiave == "adventure/resupply" and (pg["impatti"].get("unprepared") or not pg["indicatori"]["supply"]):
+        raise ValueError("Provviste finite. Usa Soggiorna e scegli Equipaggiarsi prima di Rifornirti.")
     if arco or arciere:
         if felino or chiave not in MOSSE_ATTACCO_CON_ARCO or scelta not in (None, "edge"):
             raise ValueError("Per tirare con l’arco usa Colpisci o Scontrati con Scatto.")
@@ -163,7 +165,7 @@ def risolvi_progresso(
     if mossa["roll_type"] != "progress_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa di progresso.")
     prevista = tracce.MOSSE_CHIUSURA.get(traccia["tipo"])
-    if (prevista and chiave != prevista) or (chiave == tracce.MOSSE_CHIUSURA["voto"] and traccia["tipo"] != "voto"):
+    if chiave != prevista and (prevista or chiave in tracce.MOSSE_CHIUSURA.values()):
         raise ValueError("Questa mossa di progresso non si applica al tipo di traccia selezionato.")
     esito = dadi.tiro_progresso(traccia["tacche"], rng)
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave), esito.per_registrazione())
