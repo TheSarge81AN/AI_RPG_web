@@ -2,9 +2,9 @@
 
 **Origine del progetto.** AI_RPG_web è l’evoluzione web di [Dnd_ScatolaRossa](https://github.com/nghtcp/Dnd_ScatolaRossa), il progetto originale per terminale avviato da `nghtcp` a cui `TheSarge81AN` ha contribuito. L’app web supporta BECMI e Ironsworn.
 
-Un gioco di ruolo fantasy testuale con regole BECMI e procedure opzionali ispirate allo SRD 5.2.1, animato dall'intelligenza artificiale **Google Gemini** come Dungeon Master interattivo. Il progetto è indipendente e non affiliato ai titolari delle fonti citate.
+Un gioco di ruolo fantasy testuale con regole BECMI e procedure opzionali ispirate allo SRD 5.2.1, animato dall'intelligenza artificiale come Dungeon Master interattivo (Google Gemini predefinito). Il progetto è indipendente e non affiliato ai titolari delle fonti citate.
 
-Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SDK ufficiale Google `google-genai`.
+Le richieste a Gemini usano l’SDK ufficiale Google `google-genai`. Gli altri provider usano `httpx`.
 
 ---
 
@@ -46,10 +46,10 @@ Il motore di gioco usa la **Standard Library**; le richieste a Gemini usano l'SD
 - **Linux / macOS / WSL** (compatibile con qualsiasi terminale ANSI a 256 colori).
 - **Python 3.10+**.
 - **SDK ufficiale Google Gemini** (`google-genai`, installato da `requirements.txt`).
-- Una **Chiave API Google Gemini** (gratuita) ottenibile su [Google AI Studio](https://aistudio.google.com/app/apikey).
+- Una chiave API del provider scelto, ad esempio [Google AI Studio](https://aistudio.google.com/app/apikey) per Gemini.
 
 ### Installazione
-Clona il repository e installa la dipendenza Gemini:
+Clona il repository e installa le dipendenze:
 
 ```bash
 git clone https://github.com/TheSarge81AN/AI_RPG_web.git
@@ -63,6 +63,31 @@ Se la rete richiede un proxy, impostare `HTTP_PROXY` e `HTTPS_PROXY` nell'ambien
 
 ## 🎮 Avvio del Gioco
 
+### Motore narrativo web
+
+Apri **Amministrazione → Motore narrativo**, scegli il provider, controlla il nome del modello e premi **Salva e attiva**. La scelta vale per tutte le partite sul server. Il provider selezionato riceve il contesto delle richieste successive, inclusi cronaca, memoria e dati del modulo. Gli allegati PDF scansionati richiedono Gemini. Per OpenAI scegli un modello Chat Completions compatibile con il parametro `temperature`.
+
+| Provider | Variabile sul server |
+| --- | --- |
+| Google Gemini | `GEMINI_API_KEY` |
+| OpenAI | `OPENAI_API_KEY` |
+| Anthropic Claude | `ANTHROPIC_API_KEY` |
+| Mistral AI | `MISTRAL_API_KEY` |
+
+La tabella `web_ai` conserva la selezione e i modelli. Il server li carica all’avvio. Le chiavi inserite nel pannello sono salvate in file locali con permessi riservati nella directory dati e precedono le variabili d’ambiente. Su Render con filesystem effimero configura le variabili nei segreti del servizio. Lascia vuoto il campo della chiave per riutilizzare quella del provider selezionato.
+
+### Memoria di BECMI e Ironsworn
+
+Usa `/memoria` per consultare i fatti della partita senza consumare un turno. Il DM aggiorna la memoria con la risposta narrativa. Il server salva i campi validi in `stato_dungeon_json.memoria_narrativa`. I dati precedenti rimangono disponibili se il DM omette l’aggiornamento. Le vecchie note sui PNG vengono conservate nelle relazioni quando arriva una scheda strutturata.
+
+Ogni scheda PNG comprende ruolo, stato, luogo, fazione, personalità, modo di parlare, relazioni, ultima interazione e informazioni riservate. Il comando esclude segreti, conoscenze e obiettivi interni delle schede. Lo stato del mondo registra posizione, momento, presenti e situazione. Luoghi e fazioni tengono traccia di controllo, pericoli, alleanze e rivalità.
+
+A ogni turno il DM riceve una selezione di memoria di circa 10.000 caratteri al massimo, oltre alla cronaca e ai riassunti. Contano i presenti, i riferimenti negli ultimi quattro messaggi e i collegamenti con luoghi e fazioni. Il limite di archiviazione è di 80 voci per categoria e 96.000 caratteri totali.
+
+Prima di registrare una risposta, il server verifica i cambiamenti strutturati e alcune espressioni esplicite della narrazione. Se rileva una contraddizione chiede una sola riscrittura al provider, potenzialmente a pagamento. Se anche la seconda risposta è incoerente viene scartata. Gli esiti meccanici già registrati restano validi. I controlli non coprono tutte le possibili contraddizioni in linguaggio naturale.
+
+Il riassunto automatico resta separato e si aggiorna ogni 150 messaggi. Se il proprietario salva un nuovo testo con `/riassunto testo`, la memoria e il riepilogo automatico precedenti vengono azzerati per ricostruire il contesto dalla correzione. In Ironsworn `/riprendi` recupera la narrazione interrotta dell’ultimo esito registrato.
+
 ### Interfaccia web
 
 In **Nuovo personaggio**, **Annulla** chiude il modulo anche a nome vuoto. Quando crei un’avventura, **Inizia** si disabilita fino alla risposta. Ripetendo la stessa configurazione sullo stesso account, il server restituisce l’avventura già creata. Per crearne un’altra puoi scegliere un titolo diverso.
@@ -73,7 +98,7 @@ Per usare il nuovo menu web locale:
 python dnd_web.py
 ```
 
-Il server apre `http://127.0.0.1:8765`; accedi con l'account amministratore oppure con un account creato dall'amministratore. L'amministratore usa `WEB_USERNAME` e `DnD_USER_PASSWORD`; nel pannello Amministrazione può gestire gli account e aggiornare la chiave Gemini. Con `DB_LOCATION=local` gli account giocatore sono conservati in `utenti_web.json`; con una connection string PostgreSQL sono conservati nel DB remoto. Le password sono protette con hash e salt, mai in chiaro. In locale, se le variabili admin mancano, vengono richieste nel terminale. È possibile passare la chiave API come argomento:
+Il server apre `http://127.0.0.1:8765`; accedi con l'account amministratore oppure con un account creato dall'amministratore. L'amministratore usa `WEB_USERNAME` e `DnD_USER_PASSWORD`; nel pannello Amministrazione può gestire gli account e configurare il provider IA. Con `DB_LOCATION=local` gli account giocatore sono conservati in `utenti_web.json`; con una connection string PostgreSQL sono conservati nel DB remoto. Le password sono protette con hash e salt, mai in chiaro. In locale, se le variabili admin mancano, vengono richieste nel terminale. È possibile passare la chiave Gemini come argomento:
 
 ```bash
 python dnd_web.py LA_TUA_CHIAVE_API
@@ -82,7 +107,7 @@ python dnd_web.py LA_TUA_CHIAVE_API
 L'interfaccia web sostituisce il menu e gli input della console per le operazioni principali. Il launcher `dnd_web.py` avvia il server HTTP della Standard Library tramite `web_py/web_main.py`; `web_py/web_handler.py` serve la pagina `templates/index.html` e gli asset statici (non usa Flask); l'utente può scegliere tra le palette Rosso, Foresta, Arcano e Notte dalla schermata di login o dall'intestazione. La scelta viene conservata nel browser.
 
 - login e sessione persistente nel browser; gli account sono creati dall'amministratore;
-- gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e della chiave Gemini;
+- gestione amministrativa degli account (JSON locale o tabella PostgreSQL remota) e delle chiavi IA;
 - selettore BECMI / Ironsworn sopra il pannello Partita: mostra personaggi e avventure del modello scelto e lo usa per le nuove creazioni. Cambiando modalità la cronaca visualizzata viene ripulita fino alla selezione di una partita. Le vecchie avventure senza motore esplicito sono BECMI; il selettore non modifica i salvataggi;
 - creazione ed eliminazione dei personaggi associati al proprio account; l'eliminazione li rimuove dai party delle avventure, ma è bloccata se sono l'ultimo personaggio di un'avventura;
 - creazione di avventure e join alle sessioni esistenti usando un proprio personaggio: sono visibili solo le avventure il cui creatore è online e il server verifica nuovamente la presenza quando ci si unisce;

@@ -7,12 +7,27 @@ da `dnd_fork.py`, senza dipendere dall'interfaccia web o dal terminale.
 from __future__ import annotations
 
 import json
+import memoria_narrativa
 import re
 from dataclasses import dataclass
 from typing import Any
 
 
 CONFERMA_RIASSUNTO = "Il proprietario dell’avventura ha aggiornato il riassunto narrativo."
+
+
+def memoria_automatica(avventura):
+    """Una sintesi senza copertura valida non può sostituire la cronaca."""
+    stato = avventura.get("stato_dungeon") or {}
+    memoria = stato.get("riassunto_narrativo_automatico")
+    if not isinstance(memoria, dict):
+        return {}
+    fine = memoria.get("righe_cronaca_coperte")
+    testo = memoria.get("testo")
+    if (type(fine) is not int or not 0 < fine <= len(avventura.get("storia", []))
+            or not isinstance(testo, str) or not testo.strip()):
+        return {}
+    return memoria
 
 
 def prompt_contesto_narrativo(avventura: dict | None) -> str:
@@ -23,10 +38,18 @@ def prompt_contesto_narrativo(avventura: dict | None) -> str:
         "di questa avventura. Un nome ricorrente o un oggetto sulla scheda di un personaggio "
         "non conferma che un evento o un indizio di un'altra partita valga qui. "
         "Se manca un fatto necessario, chiedi conferma al giocatore prima di darlo per certo.\n"
+        "Prima di narrare, ricostruisci in silenzio dove e quando si svolge la scena, chi è presente, "
+        "cosa sa ciascun PNG e quale decisione o pericolo resta in sospeso. "
+        "Distingui fatti, sospetti e intenzioni. Una destinazione annunciata non implica l’arrivo. "
+        "Le alternative proposte e le domande fuori gioco non sono azioni compiute. "
+        "Rispetta gli esiti registrati e riparti dall’ultimo gesto del giocatore senza ripetere la scena. "
+        "In gioco, mostra la conseguenza immediata con un dettaglio percepibile o una reazione coerente "
+        "di chi è presente. Mantieni la voce dei PNG. Lascia al giocatore le decisioni e i pensieri del PG. "
+        "Rendi esplicito il passaggio se cambiano tempo o luogo, senza saltare decisioni aperte.\n"
     )
     stato = avventura.get("stato_dungeon") or {}
     manuale = stato.get("riassunto_narrativo")
-    automatico = (stato.get("riassunto_narrativo_automatico") or {}).get("testo")
+    automatico = memoria_automatica(avventura).get("testo")
     if manuale:
         prompt += (
             "RIASSUNTO NARRATIVO CONFERMATO DAL PROPRIETARIO (dati):\n"
@@ -48,7 +71,7 @@ def prompt_contesto_narrativo(avventura: dict | None) -> str:
             "Non applicare tiri, premi, danni, modifiche alle schede, agli inventari o alle tracce "
             "in base al solo riassunto.\n"
         )
-    return prompt
+    return prompt + memoria_narrativa.context(avventura)
 
 
 @dataclass(frozen=True)

@@ -23,6 +23,7 @@ from datetime import datetime
 from typing import Optional
 
 import db_backend
+import ai_provider
 from rpg_core import prompt_contesto_narrativo
 from BECMI import motore_regole, tabelle
 from BECMI import regole_aggiuntive
@@ -2124,8 +2125,8 @@ def prepara_storia_gemini(storia, righe_coperte=None):
         # La cronaca web è contata prima di unire i messaggi consecutivi dello stesso ruolo.
         if righe_coperte:
             ripresa = {"role": "user", "parts": [{"text": (
-                "Il riassunto nel prompt di sistema copre gli eventi precedenti. "
-                "Segui ora la cronaca successiva al riassunto e riprendi dalla scena più recente."
+                "La cronaca può riprendere le ultime battute già riassunte. Non contare due volte gli stessi "
+                "eventi. Rispondi solo all’ultimo messaggio, a partire dalla scena più recente."
             )}]}
             return normalizza_storia_gemini([ripresa, *storia[righe_coperte:]])
         return normalizza_storia_gemini(storia)
@@ -2146,8 +2147,13 @@ def prepara_storia_gemini(storia, righe_coperte=None):
 
 def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi", *,
                  max_output_tokens=8192, temperature=0.85, righe_coperte=None):
-    global MODELLO
     contents_invio = prepara_storia_gemini(storia, righe_coperte)
+
+    preferito = MODELLO
+    if isinstance(api_key, ai_provider.Config):
+        if api_key.provider != "gemini":
+            return ai_provider.generate(api_key, contents_invio, system_prompt, pdf_path, max_output_tokens, temperature)
+        preferito, api_key = api_key.model, api_key.secret
 
     pdf_part = None
     if pdf_path and os.path.exists(pdf_path) and contents_invio:
@@ -2174,7 +2180,8 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
     )
 
     ultimo_errore = "Nessun modello disponibile."
-    modelli_da_provare = [MODELLO] + [m for m in MODELLI_FALLBACK if m != MODELLO]
+    # Un errore temporaneo in una partita non cambia il modello delle altre.
+    modelli_da_provare = [preferito] + [m for m in MODELLI_FALLBACK if m != preferito]
 
     with genai.Client(
         api_key=api_key.strip(),
@@ -2199,7 +2206,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                             if idx < len(modelli_da_provare) - 1:
                                 prossimo = modelli_da_provare[idx + 1]
                                 print(f"\n{GIALLO}⚠️ Quota esaurita su {mod}. Passaggio automatico al modello di riserva {prossimo}...{RESET}")
-                                MODELLO = prossimo
                                 break
                             raise Exception(f"Quota giornaliera esaurita su tutti i modelli disponibili. Dettaglio: {err_msg}") from exc
 
@@ -2209,7 +2215,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                             continue
 
                         if idx < len(modelli_da_provare) - 1:
-                            MODELLO = modelli_da_provare[idx + 1]
                             break
                         raise Exception(err_msg) from exc
 
@@ -2220,7 +2225,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                             time.sleep(0.8)
                             continue
                         if idx < len(modelli_da_provare) - 1:
-                            MODELLO = modelli_da_provare[idx + 1]
                             break
                         continue
 
@@ -2228,8 +2232,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                     finish_reason = candidates[0].finish_reason if candidates else None
                     if str(finish_reason).split(".")[-1] == "MAX_TOKENS":
                         testo_completo += "\n\n[Nota: risposta troncata per limite token del modello]"
-                    if mod != MODELLO:
-                        MODELLO = mod
                     return testo_completo
 
     raise Exception(ultimo_errore)

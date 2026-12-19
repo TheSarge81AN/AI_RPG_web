@@ -2,6 +2,7 @@ import getpass
 import hashlib
 import json
 import os
+import memoria_narrativa
 import re
 import shlex
 import shutil
@@ -20,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote as url_quote, urlsplit
 
 import db_backend
+import ai_provider
 import dnd_fork as game
 from rpg_core import normalizza_testo, normalizza_titolo
 from IRONSWORN import ironsworn_db
@@ -126,32 +128,22 @@ RAZZA_PER_CLASSE_BECMI = {"2": "Elfo", "3": "Nano", "7": "Halfling"}
 game.migra_json_in_sqlite(DB)
 
 
+AI = ai_provider.ProviderStore(DB.conn, game)
+
+
 def api_key_active():
-    key = getattr(game, "API_KEY_ATTIVA", "")
-    if key:
-        return key
-    return game.carica_api_key_salvata() or os.environ.get("GEMINI_API_KEY", "").strip()
+    return AI.current()
 
 
 def api_key_status():
-    saved_key = game.carica_api_key_salvata()
-    environment_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    active_key = api_key_active()
-    if active_key and active_key == saved_key:
-        source = "file"
-    elif active_key and active_key == environment_key:
-        source = "variabile d'ambiente"
-    elif active_key:
-        source = "argomento o pannello admin"
-    else:
-        source = "non configurata"
-    masked = f"{active_key[:4]}…{active_key[-4:]}" if len(active_key) > 8 else "****" if active_key else ""
-    return {"configured": bool(active_key), "source": source, "masked": masked}
+    return AI.status()
 
 
-def scanned_module_path(adventure):
+def scanned_module_path(adventure, key=None):
     path = adventure.get('modulo_pdf', '')
     if not adventure.get('modulo_testo') and path and os.path.isabs(path):
+        if isinstance(key, ai_provider.Config) and key.provider != "gemini":
+            raise ValueError("Questa avventura richiede Gemini per leggere il PDF scansionato.")
         if not os.path.isfile(path):
             raise FileNotFoundError("Il modulo PDF scansionato non è più disponibile sul server.")
         return path
@@ -296,8 +288,10 @@ def get_party(adventure, characters):
 def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_saved=False, initial=False, *,
                       esito_prompt=""):
     """Registra l'azione, narra l'esito e salva gli oggetti effettivamente assegnati."""
-    adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
-    if not user_saved:
+    attachment = scanned_module_path(adventure, key)
+    if text is not None:
+        adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
+    if text is not None and not user_saved:
         with LOCK:
             DB.aggiungi_messaggio(adventure["id"], "user", text)
 
@@ -320,11 +314,12 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
             )
 
     web_actions.aggiorna_riassunto_automatico(adventure, key)
-    response = game.chiama_gemini(
-        adventure["storia"], key, ironsworn_avventura.prompt_sistema(adventure, party)
+    response = memoria_narrativa.narrate(
+        game.chiama_gemini, adventure, key, ironsworn_avventura.prompt_sistema(adventure, party)
         + inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else "") + esito_prompt,
-        pdf_path=scanned_module_path(adventure), desc_attesa=desc,
-        righe_coperte=web_actions.righe_coperte_riassunto(adventure),
+        update=suggest,
+        pdf_path=attachment, desc_attesa=desc,
+        righe_coperte=web_actions.righe_da_omettere(adventure),
     )
     objects = {}
     if suggest:
@@ -337,6 +332,8 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
     response = web_actions.LOOT_MARKER.sub("", response).strip()
     response = re.sub(r"(?im)^[ \t]*(?:\*\*)?Traccia creata(?:\*\*)?:[^\n]*\n?", "", response).strip()
 
+    if not response:
+        raise ValueError("Il DM non ha restituito una narrazione.")
     with LOCK, DB.conn:
         for name, items in objects.items():
             current = IRONSWORN_DB.carica(name)
@@ -349,9 +346,21 @@ def ironsworn_narrate(adventure, party, key, text, desc, suggest=True, user_save
                     inventory.append(item)
                     existing.add(item.casefold())
             IRONSWORN_DB.salva(current, commit=False)
+        ironsworn_avventura.stato_avventura(adventure).pop("narrazione_in_sospeso", None)
         DB.aggiungi_messaggio(adventure["id"], "model", response, commit=False)
         DB.salva_metadati_avventura(adventure, commit=False)
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
+
+
+def narra_esito_registrato(adventure, party, key, message=None):
+    pending = ironsworn_avventura.stato_avventura(adventure)["narrazione_in_sospeso"]
+    try:
+        ironsworn_narrate(adventure, party, key, message, "sta narrando l'esito",
+                          user_saved=True, esito_prompt=pending["istruzioni"])
+    except Exception as exc:
+        web_actions.LOGGER.warning("Narrazione dell'esito interrotta (%s)", type(exc).__name__)
+        return False
+    return True
 
 
 def perform_ironsworn_action(
@@ -383,7 +392,7 @@ def perform_ironsworn_action(
             return 400, {"error": "Scrivi una domanda dopo /dm o /info."}
         key = api_key_active()
         if not key:
-            return 400, {"error": "Chiave Gemini non configurata."}
+            return 400, {"error": "Chiave del provider IA non configurata."}
         ironsworn_narrate(
             adventure, party, key,
             f"[Domanda fuori gioco - {user['username']}] {question}\n(Rispondi direttamente, senza far avanzare la scena.)",
@@ -416,7 +425,7 @@ def perform_ironsworn_action(
             return 403, cemetery_error if owned else not_yours_error
         key = api_key_active()
         if not key:
-            return 400, {"error": "Chiave Gemini non configurata."}
+            return 400, {"error": "Chiave del provider IA non configurata."}
         group_names = ", ".join(name for name in names if name in alive_owned)
         ironsworn_narrate(adventure, party, key, web_actions.group_action_message(action, group_names),
                          "sta valutando la scena")
@@ -435,6 +444,20 @@ def perform_ironsworn_action(
     choice_commands = ironsworn_sessione.COMANDI_SCELTA_MOSSA
     if manual_roll is not None and command not in ("mossa", "danno", "stress", "giuramento", "completa", "oracolo", "si", "slancio", "ritiroarciere", "esitogiuramento", *choice_commands):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
+    if command == "riprendi":
+        last = adventure["storia"][-1] if adventure["storia"] else None
+        text = last["parts"][0]["text"] if last and last["role"] == "user" else ""
+        pending = session.get("narrazione_in_sospeso") or {}
+        if (pending.get("attore") != actor or pending.get("riga") != len(adventure["storia"])
+                or action.strip().casefold() != "/riprendi" or not text.startswith(f"[{actor}] ")
+                or "\n[ESITO DEL MOTORE]\n" not in text):
+            return 409, {"error": "Nessun esito in attesa di narrazione per questo personaggio."}
+        key = api_key_active()
+        if not key:
+            return 400, {"error": "Chiave del provider IA non configurata."}
+        resumed = narra_esito_registrato(adventure, party, key)
+        return 200, {"ok": True, "adventure": adventure_view(adventure, user), "track_actor": actor,
+                     "narration_resumed": resumed, "narration_missing": not resumed}
     track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
     if track_confirmation and command == "segna":
         tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
@@ -486,7 +509,9 @@ def perform_ironsworn_action(
                 narrative = False
     key = api_key_active() if narrative else None
     if narrative and not key and original_command not in ("danno", "stress", "prezzo"):
-        return 400, {"error": "Chiave Gemini non configurata."}
+        return 400, {"error": "Chiave del provider IA non configurata."}
+    if key:
+        scanned_module_path(adventure, key)
     if command is None:
         AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
         ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", "sta valutando la scena")
@@ -573,7 +598,11 @@ def perform_ironsworn_action(
         esito_prompt = "\nNarra il soggiorno rispettando la scelta già fatta e gli effetti registrati sulla scheda."
     if command == "sceltamossa":
         esito_prompt = "\nNarra la scelta già confermata e gli effetti registrati. Non chiedere di scegliere di nuovo."
-    user_saved = narrative and (bool(values) or command in ("danno", "stress", "slancio", "ritiroarciere", "esitogiuramento", *choice_commands))
+    if narrative and key:
+        session["narrazione_in_sospeso"] = {
+            "attore": actor, "riga": len(adventure["storia"]) + 1, "istruzioni": esito_prompt,
+        }
+    user_saved = narrative and (bool(key) or bool(values) or command in ("danno", "stress", "slancio", "ritiroarciere", "esitogiuramento", *choice_commands))
     with LOCK, DB.conn:
         if values:
             adventure["stato_dungeon"]["ultimo_tiro_manuale"] = roll_id
@@ -586,18 +615,13 @@ def perform_ironsworn_action(
             DB.aggiungi_messaggio(adventure_id, "model", output, commit=False)
     if track_confirmation:
         adventure["storia"].append({"role": "model", "parts": [{"text": output}]})
-    if narrative and key:
-        try:
-            ironsworn_narrate(
-                adventure, party, key,
-                message, "sta narrando l'esito", user_saved=user_saved, esito_prompt=esito_prompt,
-            )
-        except Exception:
-            pass
+    narration_missing = narrative and key and not narra_esito_registrato(adventure, party, key, message)
     result = {
         "ok": True, "output": output, "slash": True, "show_output": original_command != "mossa",
         "adventure": adventure_view(adventure, user),
     }
+    if narration_missing:
+        result.update(narration_missing=True, track_actor=actor)
     if command in ("sceltamossa", "sceltacombattimento", "ritiroarciere") or (command == "slancio" and resumed_archer) or (
         command in (*choice_commands, "slancio") and resumed_choice and resumed_choice.get("flusso")
     ):
@@ -664,7 +688,7 @@ def create_ironsworn_adventure(user, data, adventure_id=None):
     ironsworn_personaggio.condividi_provviste(party)
     key = api_key_active()
     if not key:
-        return 400, {"error": "Chiave Gemini non configurata."}
+        return 400, {"error": "Chiave del provider IA non configurata."}
 
     module_name = str(data.get("modulo", "")).strip()
     from_oracle = module_name == ironsworn_avventura.INIZIO_ORACOLO
@@ -893,7 +917,7 @@ def build_api_state(user):
             engine: ironsworn_fork.elenca_moduli(engine) for engine in ironsworn_fork.MOTORI
         },
         "additional_rules": regole_aggiuntive.CatalogoRegoleAggiuntive.per_interfaccia(),
-        "key_set": bool(key),
+        "key_set": bool(key), "ai_provider": key.provider,
         "db": "PostgreSQL remoto" if DATABASE_IS_REMOTE else game.DB_FILE,
     }
 
@@ -908,8 +932,6 @@ def main():
     global PORT, WEB_USERNAME, WEB_PASSWORD
     if len(sys.argv) > 1 and not sys.argv[1].startswith("--"):
         game.API_KEY_ATTIVA = sys.argv[1].strip()
-    else:
-        game.API_KEY_ATTIVA = api_key_active()
 
     if bool(WEB_USERNAME) != bool(WEB_PASSWORD):
         raise RuntimeError("WEB_USERNAME e DnD_USER_PASSWORD devono essere impostate entrambe.")

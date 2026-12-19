@@ -25,6 +25,7 @@ AIUTO = (
     "/danno <n> [salute|slancio] [ferito|mutilato|tabella] — Sopporta il Danno\n"
     "/stress <n> — Sopporta lo Stress\n"
     "/prezzo — scegli come risolvere Paga il Prezzo\n"
+    "/riprendi — riprova la narrazione web dell’ultimo esito, senza ritirare\n"
     "/sceltamossa — riapri la scelta dopo il tiro\n"
     "/mossa <nome> [statistica] [+bonus] — tira una mossa con tiro di azione\n"
     "/mossa Soggiorna cuore [con-legame] [con-alleati] — recupera in una comunità\n"
