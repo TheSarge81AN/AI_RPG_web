@@ -108,6 +108,27 @@ class ProviderStore:
             return self.status()
 
 
+def _messaggi_anthropic(messages):
+    """Anthropic richiede il primo messaggio user e non accetta prefilling assistant."""
+    puliti = []
+    for messaggio in messages:
+        testo = (messaggio.get("content") or "").strip()
+        if not testo:
+            continue
+        if puliti and puliti[-1]["role"] == messaggio["role"]:
+            puliti[-1]["content"] += "\n\n" + testo
+        else:
+            puliti.append({"role": messaggio["role"], "content": testo})
+
+    if not puliti or puliti[0]["role"] != "user":
+        puliti.insert(0, {"role": "user", "content": "Inizia la narrazione."})
+
+    if puliti[-1]["role"] != "user":
+        puliti.append({"role": "user", "content": "Continua la narrazione."})
+
+    return puliti
+
+
 def generate(config, history, system, pdf_path, limit, temperature):
     if pdf_path:
         raise ValueError("Per i PDF scansionati scegli Gemini o usa un modulo con testo estraibile.")
@@ -116,6 +137,8 @@ def generate(config, history, system, pdf_path, limit, temperature):
     payload = dict(model=config.model, messages=messages, temperature=temperature)
     anthropic = config.provider == "anthropic"
     if anthropic:
+        messages = _messaggi_anthropic(messages)
+        payload["messages"] = messages
         headers = {"x-api-key": config.secret, "anthropic-version": "2023-06-01"}
         payload.update(system=system, max_tokens=limit)
     else:
@@ -134,7 +157,10 @@ def generate(config, history, system, pdf_path, limit, temperature):
             text = choice["message"]["content"]
             complete = choice["finish_reason"] == "stop"
     except httpx.HTTPStatusError as exc:
-        raise ValueError(f"Errore {config.provider} HTTP {exc.response.status_code}. Verifica modello, chiave e quota.") from None
+        dettaglio = exc.response.text[:500]
+        raise ValueError(
+            f"Errore {config.provider} HTTP {exc.response.status_code}: {dettaglio}"
+        ) from None
     except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
         raise ValueError("Servizio IA non raggiungibile o risposta non valida.") from None
     if not complete or not isinstance(text, str) or not text.strip():
