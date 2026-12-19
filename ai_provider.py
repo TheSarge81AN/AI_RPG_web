@@ -45,6 +45,11 @@ class ProviderStore:
         base = Path(self.game.KEY_FILE)
         return base if provider == "gemini" else base.with_name(f".{provider}_api_key")
 
+    def _env_names(self, provider):
+        if provider == "anthropic":
+            return ("CLAUDE_API_KEY", "ANTHROPIC_API_KEY")
+        return (provider.upper() + "_API_KEY",)
+
     def credential(self, provider):
         path = self.path(provider)
         saved = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
@@ -53,8 +58,11 @@ class ProviderStore:
             return override, "argomento"
         if saved:
             return saved, "file"
-        value = os.getenv(provider.upper() + "_API_KEY", "").strip()
-        return value, "variabile d'ambiente" if value else "non configurata"
+        for env_name in self._env_names(provider):
+            value = os.getenv(env_name, "").strip()
+            if value:
+                return value, f"variabile d'ambiente {env_name}"
+        return "", "non configurata"
 
     def current(self):
         with self.lock:
