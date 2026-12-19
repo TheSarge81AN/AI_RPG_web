@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import re
 import shlex
 import uuid
@@ -21,12 +22,20 @@ ALIAS_RANGHI = {
     **{nome.casefold(): chiave for chiave, (nome, _) in RANGHI.items()},
     "problematico": "troublesome", "formidabile": "formidable",
 }
+# d100 → rango del viaggio (soglia massima inclusa). Regola di progetto: il rango si tira una volta per viaggio.
+RANGO_VIAGGIO = ((30, "troublesome"), (65, "dangerous"), (90, "formidable"), (98, "extreme"), (100, "epic"))
 TIPI = ("voto", "viaggio", "combattimento", "legame", "altro")
 MOSSE_CHIUSURA = {
     "voto": "quest/fulfill_your_vow",
     "viaggio": "adventure/reach_your_destination",
     "combattimento": "combat/end_the_fight",
 }
+
+
+def tira_rango_viaggio(rng=None) -> tuple[int, str]:
+    """Tira il d100 del rango; con i dadi manuali chiede il valore al giocatore."""
+    tiro = (rng or random).randint(1, 100)
+    return tiro, next(rango for soglia, rango in RANGO_VIAGGIO if tiro <= soglia)
 
 
 def normalizza_tipo(tipo: str) -> str:

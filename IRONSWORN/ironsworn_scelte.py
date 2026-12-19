@@ -231,12 +231,23 @@ def opzioni(stato, pg, scelta):
             Opzione("veloce", "Segna progresso, +1 Slancio e −1 Provviste"),
         )
     if fase == "tappa":
-        viaggi = tuple(
-            Opzione(f"traccia-{t['id']}", f"Segna la tappa su «{t['nome']}»")
-            for t in stato["tracce"] if t["tipo"] == "viaggio" and not t["completata"]
+        previsto = stato.get("viaggio_previsto") or {}
+        aperti = [
+            t for t in stato["tracce"] if t["tipo"] == "viaggio" and not t["completata"]
             and (not scelta.get("legame") or not t["tacche"])
+        ]
+        consigliato = previsto.get("nuovo") is False and len(aperti) == 1
+        viaggi = tuple(
+            Opzione(f"traccia-{t['id']}", f"Segna la tappa su «{t['nome']}»" + (" (consigliato)" if consigliato else ""))
+            for t in aperti
         )
-        return viaggi + (Opzione("nuovo", "Crea una traccia di viaggio e segna la tappa", campo="Grado e nome del viaggio"),)
+        destinazione = previsto.get("destinazione", "") if previsto.get("nuovo") else ""
+        etichetta = ("Nuovo viaggio" + (f" verso «{destinazione}»" if destinazione else "")
+                     + ": tira il rango e segna la prima tappa")
+        campo = f"Nome del viaggio (vuoto: «{destinazione}»)" if destinazione else "Nome del viaggio"
+        return viaggi + (Opzione("nuovo", etichetta, campo=campo),)
+    if fase == "rango_viaggio":
+        return (Opzione("conferma", "Crea il viaggio e segna la prima tappa"),)
     if fase == "cura":
         return (Opzione("cura", "Applica la cura"),) if scelta["esito"] == FORTE else (
             Opzione("slancio", "Applica la cura (−1 Slancio)", ((SLANCIO, -1),)),
@@ -305,6 +316,15 @@ def _nuova_traccia(pg, tipo, testo, *, fardello=False):
     if fardello and rango not in ("formidable", "extreme"):
         raise ValueError("Scegli un giuramento Spaventoso o Estremo.")
     return tracce.nuova_traccia(tipo, nome, rango, pg["nome"])
+
+
+def _segna_tappa(pg, scelta, t, righe):
+    tracce.segna_progresso(t)
+    righe.append("Progresso registrato: " + tracce.descrivi(t, mostra_id=False))
+    if scelta.get("veloce"):
+        righe.append(mosse.applica_effetto(pg, SLANCIO, 1))
+    if scelta.get("veloce") or scelta["esito"] == DEBOLE:
+        righe.append(mosse.applica_effetto(pg, "supply", -1))
 
 
 def _prossima(scelta, fase, testo):
@@ -436,16 +456,31 @@ def risolvi(stato, pg, scelta, voce, testo, rng):
         return _prossima(scelta, "tappa", f"Scelta: {voce.etichetta}. Seleziona la traccia del viaggio.")
     elif fase == "tappa":
         if chiave == "nuovo":
-            t = _nuova_traccia(pg, "viaggio", testo)
+            previsto = stato.get("viaggio_previsto") or {}
+            nome = tracce.normalizza_nome(testo) or (previsto.get("destinazione", "") if previsto.get("nuovo") else "")
+            if not nome or len(nome) > 120:
+                raise ValueError("Indica il nome del viaggio, di massimo 120 caratteri.")
+            # Il tiro precede ogni modifica: con i dadi manuali un tiro mancante non lascia tracce a metà.
+            tiro, rango = tracce.tira_rango_viaggio(rng)
+            stato.pop("viaggio_previsto", None)
+            scelta["viaggio_nuovo"] = {"nome": nome, "rango": rango, "tiro": tiro}
+            return _prossima(
+                scelta, "rango_viaggio",
+                f"Rango proposto per «{nome}»: {tracce.RANGHI[rango][0]} (d100 {tiro}).",
+            )
+        t = tracce.trova_traccia(stato["tracce"], chiave.removeprefix("traccia-"))
+        stato.pop("viaggio_previsto", None)
+        _segna_tappa(pg, scelta, t, righe)
+    elif fase == "rango_viaggio":
+        nuovo = scelta["viaggio_nuovo"]
+        t = next((x for x in stato["tracce"] if x["tipo"] == "viaggio" and not x["completata"]
+                  and x["nome"].casefold() == nuovo["nome"].casefold()), None)
+        if t is None:
+            t = tracce.nuova_traccia("viaggio", nuovo["nome"], nuovo["rango"], pg["nome"])
             stato["tracce"].append(t)
         else:
-            t = tracce.trova_traccia(stato["tracce"], chiave.removeprefix("traccia-"))
-        tracce.segna_progresso(t)
-        righe.append("Progresso registrato: " + tracce.descrivi(t, mostra_id=False))
-        if scelta.get("veloce"):
-            righe.append(mosse.applica_effetto(pg, SLANCIO, 1))
-        if scelta.get("veloce") or scelta["esito"] == DEBOLE:
-            righe.append(mosse.applica_effetto(pg, "supply", -1))
+            righe.append(f"Il viaggio «{t['nome']}» è già aperto: la tappa va su quella traccia.")
+        _segna_tappa(pg, scelta, t, righe)
     else:
         return _risolvi_opzione_fissa(stato, pg, scelta, voce, testo, rng, righe)
     for risorsa, delta in voce.effetti if fase == "sopporta" else ():

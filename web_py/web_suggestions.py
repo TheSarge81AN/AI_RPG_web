@@ -51,7 +51,9 @@ IRONSWORN_PROMPT = (
     "Adatta grado e titolo al giuramento effettivo e chiedi conferma. Non inventare giuramenti. "
     "Solo il motore registra le tracce. Non scrivere «Traccia creata» nella narrazione. "
     "Nella narrazione cita le tracce per nome. Usa gli identificativi soltanto nelle righe di proposta. "
-    "Proponi /traccia anche per obiettivi distinti da seguire, come un viaggio o un combattimento. "
+    "Proponi /traccia anche per obiettivi distinti da seguire, come un combattimento. "
+    "Non proporre /traccia né /segna per i viaggi: dopo la mossa Intraprendi un Viaggio il motore tira il rango, "
+    "crea la traccia e segna le tappe. "
     "Se un traguardo significativo fa avanzare una traccia aperta, proponi "
     "[AZIONE PROPOSTA: /segna ID] con l'ID esatto dalle TRACCE e spiega quale risultato hai riconosciuto. "
     "Un indizio decisivo può far avanzare il giuramento esistente: non creare una traccia per l'indizio. "
@@ -138,11 +140,11 @@ def _track_suggestion(action, tracks):
         return None
     if len(parts) == 2 and parts[0] == "/segna":
         track = next((item for item in tracks if item["id"] == parts[1] and not item["completata"]), None)
-        if track:
+        if track and track["tipo"] != "viaggio":
             return {"action": f'/segna {track["id"]}', "label": f'Segna progresso su «{track["nome"]}»'}
     if len(parts) >= 4 and parts[0] == "/traccia":
         kind = ironsworn_tracce.normalizza_tipo(parts[1])
-        if kind not in ironsworn_tracce.TIPI:
+        if kind not in ironsworn_tracce.TIPI or kind == "viaggio":
             return None
         name = " ".join(parts[3:]).strip()
         if not 1 <= len(name) <= 120 or any(char in name for char in "[]<>"):

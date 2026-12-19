@@ -28,6 +28,10 @@ Restituisci SOLO un oggetto JSON completo con questa struttura:
 "segreti":["verità nascoste del mondo"],"sviluppi":[{"se":"scelta possibile","allora":"conseguenza futura"}],
 "scena":{"tensione":"pressione percepibile ora","spunto":"opportunità facoltativa coerente con la scena",
 "indizi":[{"condizione":"requisito osservabile per la scoperta","segnale":"dettaglio percepibile"}]}}
+Solo per Ironsworn, se l'ultima azione fa partire il gruppo verso una destinazione o continua un viaggio
+indicato in viaggi_aperti, aggiungi "viaggio":{"nuovo":true|false,"destinazione":"nome breve"}. "nuovo" è vero solo
+se la partenza è effettiva e la destinazione non è già tracciata; falso per un viaggio in corso. Omettilo per
+intenzioni future, destinazioni solo citate e scene senza spostamenti. Non assegnare gradi e non tirare dadi.
 Prevedi 2-4 sviluppi alternativi, oppure nessuno a vicenda conclusa. Massimo 5 segreti e
 3 indizi, anche liste vuote. Solo scena viene trasmessa al Narratore. Escludi da scena
 segreti, soluzioni e sviluppi futuri. Scrivi testi brevi, senza marcatori o comandi.
@@ -48,6 +52,18 @@ def _lista(valori, limite, campi=()):
     return [{campo: _testo(v[campo]) for campo in campi} for v in valori]
 
 
+def _viaggio(dati):
+    """Suggerimento facoltativo: se malformato si ignora senza scartare l'intero piano."""
+    valore = dati.get("viaggio")
+    if not isinstance(valore, dict) or not isinstance(valore.get("nuovo"), bool):
+        return None
+    try:
+        destinazione = _testo(valore["destinazione"]) if valore.get("destinazione") else ""
+    except ValueError:
+        return None
+    return {"nuovo": valore["nuovo"], "destinazione": destinazione} if len(destinazione) <= 120 else None
+
+
 def leggi_piano(testo):
     if not isinstance(testo, str) or len(testo) > 12000:
         raise ValueError("Formato del piano non valido")
@@ -65,6 +81,8 @@ def leggi_piano(testo):
             "indizi": _lista(scena["indizi"], 3, ("condizione", "segnale")),
         },
     }
+    if viaggio := _viaggio(dati):
+        piano["viaggio"] = viaggio
     if len(piano["sviluppi"]) == 1:
         raise ValueError("Mancano sviluppi alternativi")
     indicazioni = json.dumps(piano["scena"], ensure_ascii=False).casefold()
@@ -79,6 +97,22 @@ def _giuramenti(stato):
             for t in stato.get("ironsworn", {}).get("tracce", []) if t.get("tipo") == "voto"]
 
 
+def _viaggi(stato):
+    return [{"id": t["id"], "nome": t["nome"]}
+            for t in stato.get("ironsworn", {}).get("tracce", [])
+            if t.get("tipo") == "viaggio" and not t.get("completata")]
+
+
+def _suggerisci_viaggio(stato, viaggio):
+    """Passa al motore Ironsworn il suggerimento del piano; il rango lo tira solo il motore."""
+    sessione = stato.get("ironsworn")
+    if isinstance(sessione, dict):
+        if viaggio:
+            sessione["viaggio_previsto"] = viaggio
+        else:
+            sessione.pop("viaggio_previsto", None)
+
+
 def _segnale(avventura):
     stato = avventura["stato_dungeon"]
     memoria = stato.get(memoria_narrativa.KEY, {})
@@ -86,6 +120,7 @@ def _segnale(avventura):
     # Una nuova destinazione dichiarata non equivale a uno spostamento confermato.
     dati["luogo"] = memoria.get("mondo", {}).get("luogo", "").strip().casefold()
     dati["giuramenti"] = _giuramenti(stato)
+    dati["viaggi"] = _viaggi(stato)
     dati["copertura"] = memoria_automatica(avventura).get("righe_cronaca_coperte", 0)
     return hashlib.sha256(json.dumps(dati, sort_keys=True).encode()).hexdigest()
 
@@ -102,6 +137,7 @@ def _richiesta(avventura, precedente):
         "riepilogo_automatico": memoria_automatica(avventura).get("testo"),
         "memoria": memoria_narrativa.selected(stato.get(memoria_narrativa.KEY, {}), cronaca),
         "giuramenti": _giuramenti(stato),
+        "viaggi_aperti": _viaggi(stato),
         "cronaca": [{"ruolo": r["role"], "testo": r["parts"][0]["text"][-3000:]} for r in cronaca],
         "piano_precedente": precedente,
     }
@@ -130,4 +166,5 @@ class Regista:
             stato[KEY] = {**regia, "riprova_da": riga + 10}
             return None
         stato[KEY] = {"piano": piano, "segnale": segnale, "revisione": regia.get("revisione", 0) + 1}
+        _suggerisci_viaggio(stato, piano.get("viaggio"))
         return piano["scena"]
