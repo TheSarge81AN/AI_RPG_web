@@ -9,6 +9,7 @@ from typing import Optional
 from IRONSWORN import ironsworn_dadi as dadi
 from IRONSWORN import ironsworn_dati as dati
 from IRONSWORN import ironsworn_personaggio as pgmod
+from IRONSWORN import ironsworn_oracoli as oracoli
 from IRONSWORN import ironsworn_tracce as tracce
 from IRONSWORN.ironsworn_mosse_it import ESITI_MOSSE
 
@@ -91,7 +92,7 @@ def applica_effetto(pg: dict, bersaglio: str, delta: int) -> str:
 def risolvi_azione(
     pg: dict, chiave_mossa: str, scelta: Optional[str] = None, bonus: int = 0,
     brucia: bool = False, rng: Optional[random.Random] = None, *, felino: bool = False,
-    arciere: bool = False, arco: bool = False,
+    arciere: bool = False, arco: bool = False, caccia: bool = False,
 ) -> RisultatoMossa:
     """Tira una mossa con tiro di azione e applica gli effetti automatici."""
     chiave, mossa = dati.trova_mossa(chiave_mossa)
@@ -99,8 +100,12 @@ def risolvi_azione(
         raise ValueError("Per Sopporta il Danno usa /danno <punti>, così il motore può aggiornare la Salute.")
     if mossa["roll_type"] != "action_roll":
         raise ValueError(f"{dati.nome_mossa(chiave)} non è una mossa con tiro di azione.")
-    if chiave == "adventure/resupply" and (pg["impatti"].get("unprepared") or not pg["indicatori"]["supply"]):
-        raise ValueError("Provviste finite. Usa Soggiorna e scegli Equipaggiarsi prima di Rifornirti.")
+    if chiave == "adventure/resupply" and pgmod.rifornimento_bloccato(pg):
+        raise ValueError(pgmod.BLOCCO_RIFORNIMENTO)
+    if caccia:
+        if chiave != "adventure/resupply" or not pgmod.abilita_attiva(pg, "combat_talent/archer", 2):
+            raise ValueError("Per Rifornirti cacciando serve la terza abilità di Arciere.")
+        bonus += 1
     if arco or arciere:
         if felino or chiave not in MOSSE_ATTACCO_CON_ARCO or scelta not in (None, "edge"):
             raise ValueError("Per tirare con l’arco usa Colpisci o Scontrati con Scatto.")
@@ -124,6 +129,8 @@ def risolvi_azione(
     risultato = RisultatoMossa(chiave, dati.nome_mossa(chiave))
     nome_stat = pgmod.NOMI_STAT.get(usato) or pgmod.NOMI_INDICATORI[usato]
     risultato.note.append(f"+{nome_stat} ({valore})" + (f" {bonus:+d}" if bonus else ""))
+    if caccia:
+        risultato.note.append("Rifornimento con la caccia di Arciere.")
     if felino:
         risultato.note.append("Il felino attacca.")
     elif arciere:
@@ -147,6 +154,8 @@ def risolvi_azione(
     
     for bersaglio, delta in EFFETTI_AUTOMATICI.get(chiave, {}).get(esito.esito, []):
         risultato.effetti.append(applica_effetto(pg, bersaglio, delta))
+    if caccia and esito.esito != dadi.FALLIMENTO:
+        risultato.effetti.append("Arciere: " + applica_effetto(pg, SLANCIO, 1))
     if felino and esito.esito != dadi.FALLIMENTO:
         risultato.effetti.append("Leone delle caverne: " + applica_effetto(pg, SLANCIO, 2))
     if arciere:
@@ -179,6 +188,53 @@ def risolvi_progresso(
             pgmod.guadagna_xp(pg, xp)
             risultato.effetti.append(f"XP +{xp}")
     return risultato
+
+
+def menu_mosse(pg: dict, iniziativa: str | None) -> list[dict]:
+    """Usa i comandi del motore anche per le mosse che non passano da /mossa."""
+    speciali = {
+        SOPPORTA_DANNO: {"command": "/danno", "input": "Punti di danno"},
+        SOPPORTA_STRESS: {"command": "/stress", "input": "Punti di stress"},
+        "quest/swear_an_iron_vow": {"command": "/giuramento", "input": "Testo del giuramento",
+                                   "choices": [nome for nome, _ in tracce.RANGHI.values()], "field": "Grado"},
+        "fate/pay_the_price": {"command": "/prezzo"},
+        "fate/ask_the_oracle": {"command": "/si", "field": "Probabilità", "choices": list(oracoli.PROBABILITA)},
+        "quest/advance": {"button": "Avanza", "advance": True},
+        "suffer/out_of_supply": {"note": "Si attiva quando le Provviste scendono a zero."},
+        "suffer/face_a_setback": {"note": "Si attiva quando perdi Slancio sotto il minimo."},
+        "relationship/aid_your_ally": {"note": "Il trasferimento del vantaggio a un alleato richiede gestione manuale."},
+        "quest/forsake_your_vow": {"command": "/tracce", "button": "Tracce",
+                                   "note": "Puoi rinunciare dopo un tiro di completamento fallito."},
+    }
+    for chiave in (*tracce.MOSSE_CHIUSURA.values(), "quest/reach_a_milestone"):
+        speciali[chiave] = {"command": "/tracce", "button": "Tracce"}
+    if pgmod.rifornimento_bloccato(pg):
+        speciali["adventure/resupply"] = {"note": pgmod.BLOCCO_RIFORNIMENTO}
+    if iniziativa == "fuori":
+        for chiave in MOSSE_ATTACCO_CON_ARCO:
+            speciali[chiave] = {"note": "Prima usa Entra nella Mischia."}
+    elif iniziativa == "personaggio":
+        speciali["combat/clash"] = {"note": "Hai l’iniziativa. Usa Colpisci."}
+    elif iniziativa == "nemico":
+        speciali["combat/strike"] = {"note": "Il nemico ha l’iniziativa. Usa Scontrati."}
+
+    righe = []
+    for chiave, mossa in dati.elenca_mosse().items():
+        nome = dati.nome_mossa(chiave)
+        voce = {"name": nome, "type": _TIPI_TIRO.get(mossa["roll_type"], "senza tiro")}
+        if chiave in speciali:
+            voce.update(speciali[chiave])
+        elif mossa["roll_type"] == "action_roll":
+            voce["command"] = "/mossa " + nome
+            stats = [pgmod.NOMI_STAT[o["stat"]] for o in dati.opzioni_tiro(mossa) if o["using"] == "stat"]
+            if chiave == "adventure/heal":
+                voce["note"] = "Cura te stesso."
+            elif len(stats) > 1:
+                voce.update(field="Statistica", choices=stats)
+        else:
+            voce["note"] = "Nessun comando dedicato."
+        righe.append(voce)
+    return righe
 
 
 def elenca_mosse_testo() -> str:

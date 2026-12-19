@@ -127,6 +127,41 @@ class PersonaggioTests(unittest.TestCase):
 
 
 class MosseTests(unittest.TestCase):
+    def test_caccia_arciere_ordine_libero_e_bonus(self):
+        pg = eroe()
+        stato = sessione.nuovo_stato()
+        sessione.aggiungi_personaggio(stato, pg)
+        arco = pg["asset"][1]
+        comando = "/mossa rifornisciti cacciando"
+        self.assertFalse(pgmod.azione_vantaggio(pg, arco))
+        with self.assertRaisesRegex(ValueError, "terza abilità"):
+            sessione.esegui_comando(stato, "Aela", comando, FakeRng())
+        pgmod.guadagna_xp(pg, 4)
+        pgmod.abilita_abilita(pg, arco["id"], 2)
+        self.assertEqual(pgmod.nomi_vantaggi(pg)[1], "Arciere +")
+        self.assertEqual(pgmod.azione_vantaggio(pg, arco)["command"], comando)
+        pgmod.abilita_abilita(pg, arco["id"], 1)
+        self.assertEqual(pgmod.nomi_vantaggi(pg)[1], "Arciere ++")
+        pgmod.condividi_provviste([pg], 1)
+        output = sessione.esegui_comando(stato, "Aela", comando, FakeRng(3, 4, 4))
+        self.assertIn("punteggio 5", output)
+        self.assertEqual((pg["indicatori"]["supply"], pg["slancio"]), (3, 3))
+        pgmod.condividi_provviste([pg], 0)
+        self.assertIn("Equipaggiarsi", pgmod.azione_vantaggio(pg, arco)["blocco"])
+        with self.assertRaisesRegex(ValueError, "Equipaggiarsi"):
+            sessione.esegui_comando(stato, "Aela", comando, FakeRng())
+
+    def test_caccia_slancio_solo_su_successo(self):
+        pg = eroe()
+        pgmod.guadagna_xp(pg, 2)
+        pgmod.abilita_abilita(pg, "combat_talent/archer", 2)
+        pgmod.condividi_provviste([pg], 1)
+        with self.assertRaises(ValueError):
+            mosse.risolvi_azione(pg, "Colpisci", caccia=True, rng=FakeRng())
+        for caccia, dadi_tiro, atteso in [(False, (3, 1, 2), 2), (True, (3, 8, 9), 2), (True, (3, 4, 9), 3)]:
+            mosse.risolvi_azione(pg, "Rifornisciti", caccia=caccia, rng=FakeRng(*dadi_tiro))
+            self.assertEqual(pg["slancio"], atteso)
+
     def test_battuta_arresto_compensa_solo_il_residuo_e_riprende_la_mossa(self):
         pg = eroe()
         pg["slancio"] = -5

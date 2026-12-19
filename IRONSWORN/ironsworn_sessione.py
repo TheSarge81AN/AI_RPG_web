@@ -35,6 +35,7 @@ AIUTO = (
     "/mossa Colpisci felino — manda il leone all’attacco se la sua seconda abilità è sbloccata\n"
     "/mossa Colpisci arco o /mossa Scontrati arco — attacca con l’arco usando Scatto\n"
     "/mossa Colpisci arciere — usa la raffica di Arciere (1 Provvista, una volta per scontro)\n"
+    "/mossa Rifornisciti cacciando — terza abilità di Arciere, +1 al tiro e +1 Slancio con un successo\n"
     "/slancio [brucia|mantieni] — riprendi o risolvi un tiro in sospeso\n"
     "/costopericolo — riapri la scelta del costo di «Affronta un Pericolo»\n"
     "/sceltacombattimento — riapri la scelta di combattimento in sospeso\n"
@@ -540,6 +541,7 @@ def _esegui_comando(stato, attore, testo, rng):
             return _formatta(risultato)
         if cmd == "mossa":
             felino = any(arg.casefold() == "felino" for arg in args)
+            caccia = any(arg.casefold() == "cacciando" for arg in args)
             arciere = any(arg.casefold() == "arciere" for arg in args)
             arco = any(arg.casefold() == "arco" for arg in args)
             fabbrica_frecce = any(arg.casefold() == "fabbrica-frecce" for arg in args)
@@ -547,7 +549,7 @@ def _esegui_comando(stato, attore, testo, rng):
             con_alleati = "con-alleati" in args
             destinatari = [arg[3:] for arg in args if arg.startswith("su=")]
             nome, scelta, bonus, brucia = _parse_mossa([
-                arg for arg in args if arg.casefold() not in ("felino", "arciere", "arco", "fabbrica-frecce")
+                arg for arg in args if arg.casefold() not in ("felino", "arciere", "arco", "cacciando", "fabbrica-frecce")
                 and arg not in ("con-legame", "con-alleati")
                 and not arg.startswith("su=")
             ])
@@ -585,7 +587,7 @@ def _esegui_comando(stato, attore, testo, rng):
             raffiche = stato.setdefault("raffiche_arciere", {})
             if arciere and raffiche.get(attore):
                 raise ValueError("Hai già usato la raffica di Arciere in questo scontro.")
-            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino, arciere=arciere, arco=arco)
+            risultato = mosse.risolvi_azione(pg, mossa, scelta, bonus, rng=rng, felino=felino, arciere=arciere, arco=arco, caccia=caccia)
             _aggiorna_iniziativa(stato, attore, risultato)
             if fabbrica_frecce:
                 risultato.note.append("Fabbrichi frecce di qualità.")

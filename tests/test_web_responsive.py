@@ -27,7 +27,11 @@ for suffix in ('wide', 'mobile'):
     hero = pgmod.crea_personaggio(name, {'edge':3, 'heart':2, 'iron':2, 'shadow':1, 'wits':1},
                                   ['path/alchemist', 'combat_talent/archer', 'companion/hound'])
     hero['slancio'] = 9
-    hero['xp_guadagnata'] = 2
+    hero['xp_guadagnata'] = 6
+    pgmod.abilita_abilita(hero, 'combat_talent/archer', 2)
+    pgmod.abilita_abilita(hero, 'combat_talent/archer', 1)
+    if suffix == 'mobile':
+        pgmod.condividi_provviste([hero], 1)  # L’ultima Provvista verrà spesa con Affronta un Pericolo.
     hero['indicatori']['spirit'] = 1
     web.IRONSWORN_DB.crea(hero, owner['id'])
     adventure_id = 'momentum-' + suffix
@@ -132,6 +136,8 @@ script = """
 	asset.value = 'path/alchemist';
 	asset.onchange();
 	const ability = byId('ironswornUpgradeAbility');
+	check([...ability.options].map(o => o.value).join() === ',1,2', 'libera scelta delle abilità 2 e 3');
+	check(![...asset.options].some(o => o.value === 'combat_talent/archer'), 'Arciere completo escluso dal menu');
 	ability.value = '1';
 	ability.onchange();
 	const button = byId('ironswornUpgradeSubmit');
@@ -142,10 +148,10 @@ script = """
 	  byId('ironswornAdvanceMessage').textContent === 'Abilità sbloccata.', 'spesa confermata nel popup');
 	byId('ironswornAdvanceClose').click();
 	check(!doc.querySelector('#party .level-up-button'), 'freccia rimossa quando il saldo è esaurito');
-	check(ownCard().textContent.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato in I miei personaggi');
+	check(ownCard().textContent.includes('Alchimista +, Arciere ++, Segugio'), 'vantaggio sviluppato in I miei personaggi');
 	doc.querySelector('#party .character-sheet').click();
 	const sheet = byId('inventoryContent').textContent;
-	check(sheet.includes('Alchimista +, Arciere, Segugio'), 'vantaggio sviluppato nella scheda');
+	check(sheet.includes('Alchimista +, Arciere ++, Segugio'), 'vantaggio sviluppato nella scheda');
 	check(sheet.includes('Vantaggi e abilità') && sheet.includes('due effetti per una singola dose'),
 	  'testo dell’abilità sbloccata nella scheda');
 	const alchemist = [...byId('inventoryContent').querySelectorAll('details')].find(
@@ -167,6 +173,18 @@ script = """
 	check(byId('action').value === bow[0].title && doc.activeElement === byId('action'),
 	  'comando di attacco normale inserito nella casella');
 	byId('action').value = '';
+	doc.querySelector('#party .character-sheet').click();
+	const hunt = byId('inventoryContent').querySelector('button[title="/mossa rifornisciti cacciando"]');
+	check(hunt && hunt.textContent === 'Rifornisciti cacciando', 'azione di caccia nella scheda');
+	hunt.closest('details').open = true;
+	hunt.click();
+	if (adventureId.endsWith('mobile')) {
+	  check(hunt.disabled && !byId('action').value && byId('inventoryContent').textContent.includes('Equipaggiarsi'),
+	    'Impreparato blocca la caccia e mostra il rimedio');
+	} else {
+	  check(byId('action').value === hunt.title, 'comando di caccia pronto per l’invio');
+	  byId('action').value = '';
+	}
   }
   async function checkMomentum(doc, adventureId) {
 	const page = doc.defaultView;
@@ -245,8 +263,18 @@ script = """
 	  doc.getElementById('messages').textContent.includes('Scelta di combattimento: Infliggi +1 danno.') &&
 	  doc.getElementById('messages').textContent.includes('Esito definitivo narrato.'), 'bonus confermato e narrato');
 
-	action.value = '/mossa face_danger iron';
-	const danger = page.sendAction();
+	action.value = '/mosse';
+	await page.sendAction();
+	const menu = doc.querySelector('.ironsworn-moves');
+	check(menu && !menu.textContent.includes('adventure/') && !menu.textContent.includes('/mossa'), 'catalogo senza codici');
+	check(menu.scrollWidth <= menu.clientWidth + 1, 'catalogo nel viewport');
+	const dangerButton = menu.querySelector('[aria-label="Invia · Affronta un Pericolo"]');
+	check(dangerButton.disabled, 'richiede la statistica prima di tirare');
+	const stat = menu.querySelector('[aria-label="Statistica · Affronta un Pericolo"]');
+	stat.value = 'Ferro';
+	stat.onchange();
+	check(!dangerButton.disabled, 'mossa disponibile con Ferro');
+	const danger = dangerButton.onclick();
 	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
 	  await new Promise(resolve => setTimeout(resolve, 20));
 	}
@@ -275,8 +303,9 @@ script = """
 	await costs[3].onclick();
 	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
 	  doc.getElementById('messages').textContent.includes('Costo scelto: Sacrifica risorse'), 'costo registrato e drawer chiuso');
-	action.value = '/mossa Soggiorna cuore';
-	const soggiorno = page.sendAction();
+	doc.getElementById('commandsBtn').click();
+	await [...doc.querySelectorAll('.command-shortcut')].find(b => b.textContent === '/mosse').onclick();
+	const soggiorno = doc.querySelector('[aria-label="Invia · Soggiorna"]').onclick();
 	for (let attempt = 0; attempt < 100 && !dice.open; attempt++) {
 	  await new Promise(resolve => setTimeout(resolve, 20));
 	}

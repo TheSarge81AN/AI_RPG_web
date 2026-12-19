@@ -173,13 +173,32 @@ def _avanzamenti_vantaggi(pg: dict) -> Iterator[tuple[str, list[int]]]:
 
 
 def nomi_vantaggi(pg: dict) -> list[str]:
-    """Aggiunge «+» ai vantaggi con almeno un'abilità sbloccata."""
-    return [dati.nome_asset(chiave) + (" +" if sbloccate else "")
+    """Aggiunge un «+» per ogni abilità sbloccata con esperienza."""
+    return [dati.nome_asset(chiave) + (" " + "+" * len(sbloccate) if sbloccate else "")
             for chiave, sbloccate in _avanzamenti_vantaggi(pg)]
 
 
 def abilita_attiva(pg: dict, asset_id: str, indice: int) -> bool:
     return any(asset["id"] == asset_id and asset["abilita"][indice] for asset in pg["asset"])
+
+
+def azione_vantaggio(pg: dict, vantaggio: dict) -> dict:
+    if vantaggio["id"] == "combat_talent/fletcher" and vantaggio["abilita"][0]:
+        return {"label": "Fabbrica frecce di qualità",
+                "command": "/mossa procurati un vantaggio fabbrica-frecce ingegno"}
+    if vantaggio["id"] == "combat_talent/archer" and vantaggio["abilita"][2]:
+        azione = {"label": "Rifornisciti cacciando", "command": "/mossa rifornisciti cacciando"}
+        if rifornimento_bloccato(pg):
+            azione["blocco"] = BLOCCO_RIFORNIMENTO
+        return azione
+    return {}
+
+
+BLOCCO_RIFORNIMENTO = "Provviste finite. Usa Soggiorna e scegli Equipaggiarsi prima di Rifornirti."
+
+
+def rifornimento_bloccato(pg: dict) -> bool:
+    return bool(pg["impatti"].get("unprepared") or not pg["indicatori"]["supply"])
 
 
 def _mosse_con_arco(opzione: str) -> list[dict]:

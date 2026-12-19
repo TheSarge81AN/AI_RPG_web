@@ -31,6 +31,7 @@ from IRONSWORN import ironsworn_dati
 from IRONSWORN import ironsworn_dadi
 from IRONSWORN import ironsworn_fork
 from IRONSWORN import ironsworn_personaggio
+from IRONSWORN import ironsworn_mosse
 from IRONSWORN import ironsworn_sessione
 from IRONSWORN import ironsworn_scelte
 from IRONSWORN import ironsworn_tracce
@@ -439,6 +440,10 @@ def perform_ironsworn_action(
     choice_commands = ironsworn_sessione.COMANDI_SCELTA_MOSSA
     if manual_roll is not None and command not in ("mossa", "danno", "stress", "giuramento", "completa", "oracolo", "si", "slancio", "ritiroarciere", "esitogiuramento", *choice_commands):
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
+    if command == "mosse":
+        pg = next(pg for pg in party if pg["nome"] == actor)
+        return 200, {"ok": True, "slash": True, "track_actor": actor,
+                     "moves": ironsworn_mosse.menu_mosse(pg, session.get("iniziativa", {}).get(actor))}
     if command == "riprendi":
         last = adventure["storia"][-1] if adventure["storia"] else None
         text = last["parts"][0]["text"] if last and last["role"] == "user" else ""

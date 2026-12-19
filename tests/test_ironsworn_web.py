@@ -322,6 +322,13 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 				payload['manual_roll'] = {'id': roll['id'], 'values': values}
 			return request('/api/action', a, payload)[:2]
 		calls = len(prompts)
+		status, menu = manual('/mosse')
+		assert status == 200 and menu['track_actor'] == 'Aela'
+		moves = {row['name']: row for row in menu['moves']}
+		assert moves['Sopporta il Danno']['command'] == '/danno'
+		assert moves['Adempi al Tuo Giuramento']['command'] == '/tracce'
+		assert moves['Fai un Giuramento di Ferro']['command'] == '/giuramento'
+		assert 'Scatto' in moves['Affronta un Pericolo']['choices']
 		action = 'Aela: /mossa face_danger edge'
 		status, data = manual(action)
 		roll = data['roll_required']

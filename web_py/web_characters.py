@@ -162,9 +162,7 @@ def _ironsworn_assets(pg):
                 {"testo": ironsworn_dati.testo_abilita_asset(owned["id"], indice), "attiva": enabled}
                 for indice, enabled in enumerate(owned["abilita"])
             ],
-            **({"azione": {"label": "Fabbrica frecce di qualità",
-                           "command": "/mossa procurati un vantaggio fabbrica-frecce ingegno"}}
-               if owned["id"] == "combat_talent/fletcher" and owned["abilita"][0] else {}),
+            **({"azione": azione} if (azione := pgmod.azione_vantaggio(pg, owned)) else {}),
         }
         for owned in pg["asset"]
     ]
