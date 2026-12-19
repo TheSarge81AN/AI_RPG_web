@@ -28,6 +28,8 @@ def character_view(character, game):
 def character_sheet_details(character, game):
     attributes = ("forza", "intelligenza", "saggezza", "destrezza", "costituzione", "carisma")
     return {
+        "attacco": character.get("attacco", ""),
+        "abilita_classe": character.get("abilita_classe", ""),
         "caratteristiche": {field: character.get(field, "—") for field in attributes},
         "incantesimi": {
             "preparati": character.get("incantesimi_memorizzati") or [],
@@ -123,7 +125,7 @@ EDITABLE_CHARACTER_FIELDS = (
 )
 
 
-def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None):
+def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None, raffica_usata=False):
     xp = ironsworn_personaggio.xp_disponibile(pg)
     return {
         "nome": pg["nome"],
@@ -143,7 +145,9 @@ def ironsworn_character_view(pg, ironsworn_personaggio, *, iniziativa=None):
         "riepilogo": ironsworn_personaggio.riepilogo(pg),
         "abilita_sbloccate": ironsworn_personaggio.testo_abilita_sbloccate(pg),
         "iniziativa": iniziativa,
-        "comandi_combattimento": ironsworn_personaggio.comandi_combattimento(pg, iniziativa),
+        "comandi_combattimento": ironsworn_personaggio.comandi_combattimento(
+            pg, iniziativa, raffica_usata=raffica_usata,
+        ),
         "vantaggi": _ironsworn_assets(pg),
     }
 
@@ -260,12 +264,18 @@ def adventure_view(
         "comando" in tiro for tiro in sessione_ironsworn.get("tiro_in_sospeso", {}).values()
     )
     schede = []
+    # Le stesse schede in cache possono apparire in avventure diverse.
+    party_ironsworn = deepcopy(party_ironsworn)
+    pgmod.condividi_provviste(party_ironsworn)
     for pg in party_ironsworn:
         owner = (IRONSWORN_DB.proprietario(pg["nome"]) if proprietari_ironsworn is None
                  else proprietari_ironsworn.get(pg["nome"]))
         iniziativa = "scelta" if scelta_in_sospeso else sessione_ironsworn.get("iniziativa", {}).get(pg["nome"])
-        schede.append({**ironsworn_character_view(pg, ironsworn_personaggio, iniziativa=iniziativa),
-                       "owned_by_current_user": owner == user["id"]})
+        scheda = ironsworn_character_view(
+            pg, ironsworn_personaggio, iniziativa=iniziativa,
+            raffica_usata=sessione_ironsworn.get("raffiche_arciere", {}).get(pg["nome"], False),
+        )
+        schede.append({**scheda, "owned_by_current_user": owner == user["id"]})
     tracks = sessione_ironsworn.get("tracce", []) if is_ironsworn else []
     story = []
     for message in storia[-200:]:
@@ -289,6 +299,7 @@ def adventure_view(
         "motore": adventure_engine(adventure),
         "motore_info": ironsworn_fork.INFO_MOTORI[adventure_engine(adventure)],
         "schede_ironsworn": schede,
+        "avanzamenti_becmi": adventure.get("stato_dungeon", {}).get("avanzamenti_becmi", []),
         "regole_aggiuntive": adventure.get("stato_dungeon", {}).get("regole_aggiuntive", []),
         "storia": story,
         **({"becmi_choices": choices} if choices else {}),

@@ -94,13 +94,30 @@ def brucia_slancio(pg: dict) -> int:
     return bruciato
 
 
+def condividi_provviste(party, valore=None):
+    """Il primo membro vivo fa da riferimento quando le vecchie schede non concordano."""
+    for pg in party:
+        if pg.get("morto"):
+            continue
+        if valore is None:
+            valore = pg["indicatori"]["supply"]
+        pg["indicatori"]["supply"] = valore
+        if pg["impatti"].get("unprepared") != (valore == 0):
+            imposta_impatto(pg, "unprepared", valore == 0)
+
+
 def cambia_indicatore(pg: dict, indicatore: str, delta: int) -> int:
     """Modifica un indicatore; il recupero è bloccato dall'impatto associato. Ritorna il valore."""
     if indicatore not in INDICATORI:
         raise ValueError(f"Indicatore sconosciuto: {indicatore}")
     if delta > 0 and pg["impatti"].get(INDICATORE_BLOCCATO_DA[indicatore]):
         return pg["indicatori"][indicatore]
-    pg["indicatori"][indicatore] = max(0, min(INDICATORE_MAX, pg["indicatori"][indicatore] + delta))
+    nuovo = pg["indicatori"][indicatore] + delta
+    if indicatore == "supply" and nuovo <= 0 and delta < 0:
+        imposta_impatto(pg, "unprepared")
+        if nuovo < 0:
+            pg["costo_provviste"] = pg.get("costo_provviste", 0) - nuovo
+    pg["indicatori"][indicatore] = max(0, min(INDICATORE_MAX, nuovo))
     return pg["indicatori"][indicatore]
 
 
@@ -172,14 +189,16 @@ def _mosse_con_arco(opzione: str) -> list[dict]:
     ]
 
 
-def comandi_combattimento(pg: dict, iniziativa: Optional[str] = None) -> list[dict]:
+def comandi_combattimento(
+    pg: dict, iniziativa: Optional[str] = None, *, raffica_usata: bool = False,
+) -> list[dict]:
     gruppi = []
     if abilita_attiva(pg, "combat_talent/archer", 0) or any(
         nome.strip().casefold().partition(" ")[0] in {"arco", "bow", "longbow", "shortbow"}
         for nome in pg.get("inventario", [])
     ):
         gruppi.append({"label": "Attacco normale con l’arco", "options": _mosse_con_arco("arco")})
-    if abilita_attiva(pg, "combat_talent/archer", 1):
+    if not raffica_usata and pg["indicatori"]["supply"] >= 1 and abilita_attiva(pg, "combat_talent/archer", 1):
         gruppi.append({"label": "Raffica di Arciere (1 Provvista)", "options": _mosse_con_arco("arciere")})
     if abilita_attiva(pg, "companion/cave_lion", 1):
         gruppi.append({

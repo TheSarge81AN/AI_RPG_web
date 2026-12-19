@@ -72,8 +72,12 @@ with patch.object(web.game, 'chiama_gemini', fake_dm), web.ThreadingHTTPServer((
 			assert 'PASSAGGIO DI LIVELLO' in result['output'], result
 			saved = web.DB.carica_tutti_personaggi()['Thorin']
 			assert saved['livello'] == 2 and saved['pf_max'] == hero['pf_max'] + 4, saved
+			assert state()['avanzamenti_becmi'] == ['Thorin']
+			web.DB.salva_personaggio(dict(saved, pe=8000))
 			result = act('Thorin: /levelup')
 			assert 'PASSAGGIO DI LIVELLO' not in result['output'], result
+			assert web.DB.carica_tutti_personaggi()['Thorin']['livello'] == 2
+			web.DB.salva_personaggio(saved)
 			assert web.DB.carica_tutti_personaggi()['Thorin']['pf_max'] == saved['pf_max']
 		request = Request(f'http://127.0.0.1:{server.server_port}/api/state', headers={'Cookie': cookie})
 		with urlopen(request, timeout=5) as response:

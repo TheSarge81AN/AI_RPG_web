@@ -35,3 +35,7 @@ schede/*
 *.user
 *.userosscache
 *.sln.docstates
+
+.openai_api_key
+.anthropic_api_key
+.mistral_api_key

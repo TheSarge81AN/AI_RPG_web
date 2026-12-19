@@ -314,11 +314,22 @@
       </form>
     </section>
     <section class="panel">
-      <h2>Chiave API Gemini</h2>
-      <p class="muted">La chiave salvata qui ha priorità su <code>GEMINI_API_KEY</code> e viene scritta nel file locale protetto.</p>
+      <h2>Motore narrativo</h2>
+      <p id="adminActiveProvider" role="status"></p>
+      <label for="adminProvider">Provider IA</label>
+      <select id="adminProvider">
+        <option value="gemini">Google Gemini</option>
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Anthropic Claude</option>
+        <option value="mistral">Mistral AI</option>
+      </select>
+      <label for="adminModel">Modello</label>
+      <input id="adminModel" maxlength="120" autocomplete="off">
+      <p class="muted">Dalla prossima richiesta, tutte le partite invieranno il contesto e la memoria al provider attivo. I PDF scansionati richiedono Gemini.</p>
+      <p class="muted">Lascia vuota la chiave per mantenere quella configurata. Il file locale protetto ha priorità su <code id="adminKeyEnv"></code>.</p>
       <label for="adminApiKey">Nuova chiave API</label>
       <input id="adminApiKey" type="password" autocomplete="new-password" placeholder="Incolla la chiave per sostituirla">
-      <div style="display:flex;gap:8px;margin-top:12px"><button id="saveApiKey" type="button">Salva chiave</button><button id="clearApiKey" class="secondary" type="button">Rimuovi chiave salvata</button></div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button id="saveApiKey" type="button">Salva e attiva</button><button id="clearApiKey" class="secondary" type="button">Rimuovi chiave salvata</button></div>
       <p id="adminApiKeyStatus" class="admin-key-status" role="status"></p>
       <p id="adminApiKeyMessage" class="admin-key-status" role="alert"></p>
     </section>
@@ -394,7 +405,7 @@
         <article class="panel rules-card">
           <h2>Amministrazione</h2>
           <ul>
-            <li>La pagina Amministrazione è riservata all'amministratore: consente di gestire account e password e configurare la chiave API Gemini.</li>
+            <li>La pagina Amministrazione è riservata all'amministratore: consente di gestire account e password e configurare il provider IA e la chiave API.</li>
             <li>La manutenzione mostra tutte le avventure, anche quelle non visibili ai giocatori, e la data dell'ultimo messaggio; permette di eliminarle singolarmente o tutte insieme previa conferma.</li>
           </ul>
         </article>
@@ -482,7 +493,7 @@
     </ul>
     <h3>Altro</h3>
     <ul>
-      <li>Il Dungeon Master AI usa i modelli Google Gemini; le sue risposte sono generate e vanno verificate.</li>
+      <li>Il Dungeon Master AI usa il provider scelto dall’amministratore; le sue risposte sono generate e vanno verificate.</li>
       <li>Le modifiche sono adattamenti e non trascrizioni dei testi originali.</li>
     </ul>
   </div>

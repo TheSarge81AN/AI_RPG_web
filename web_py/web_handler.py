@@ -1,5 +1,6 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
 import logging
+import memoria_narrativa
 from urllib.parse import parse_qs
 
 from db_backend import DatabaseUnavailable
@@ -247,21 +248,9 @@ class WebHandler(BaseHTTPRequestHandler):
             json_response(self, 200, {"ok": True, "deleted": len(adventure_ids)})
             return
         if path == "/api/admin/api-key":
-            api_key = str(data.get("api_key", "")).strip()
-            if len(api_key) > 2048:
-                json_response(self, 400, {"error": "La chiave API supera la lunghezza consentita."})
-                return
-            if api_key:
-                if not game.salva_api_key(api_key):
-                    json_response(self, 500, {"error": "Impossibile salvare la chiave API sul server."})
-                    return
-                game.API_KEY_ATTIVA = api_key
-            else:
-                if os.path.exists(game.KEY_FILE) and not game.elimina_api_key_salvata():
-                    json_response(self, 500, {"error": "Impossibile rimuovere la chiave API salvata."})
-                    return
-                game.API_KEY_ATTIVA = os.environ.get("GEMINI_API_KEY", "").strip()
-            json_response(self, 200, {"ok": True, "api_key": api_key_status()})
+            with LOCK:
+                settings = core.AI.save(data)
+            json_response(self, 200, {"ok": True, "api_key": settings})
             return
         json_response(self, 404, {"error": "Endpoint amministrazione non trovato."})
 
@@ -478,7 +467,17 @@ class WebHandler(BaseHTTPRequestHandler):
                                 raise ValueError("Seleziona almeno un campo modificabile valido.")
                             if is_ironsworn:
                                 updated = web_characters.validate_ironsworn_edit(hero, changes)
-                                IRONSWORN_DB.salva(updated)
+                                if "supply" in changes and not updated.get("morto"):
+                                    gruppo = [updated] + [
+                                        pg for pg in web_characters.ironsworn_party(adventure, IRONSWORN_DB)
+                                        if pg["nome"] != canonical and not pg.get("morto")
+                                    ]
+                                    ironsworn_personaggio.condividi_provviste(gruppo)
+                                    with DB.conn:
+                                        for pg in gruppo:
+                                            IRONSWORN_DB.salva(pg, commit=False)
+                                else:
+                                    IRONSWORN_DB.salva(updated)
                             else:
                                 updated = validate_character_edit(hero, changes, adventure)
                                 DB.salva_personaggio(updated, permette_zero_pf="morte_5e" in regole_sessione.regole_attive(adventure))
@@ -952,7 +951,7 @@ class WebHandler(BaseHTTPRequestHandler):
 
         key = api_key_active()
         if not key:
-            json_response(self, 400, {"error": "Chiave Gemini non configurata."})
+            json_response(self, 400, {"error": "Chiave del provider IA non configurata."})
             return
 
         module_name = str(data.get("modulo", "")).strip()
@@ -1026,8 +1025,8 @@ class WebHandler(BaseHTTPRequestHandler):
                 batch["testo"] for batch in game.genera_batteria_party(party, adventure)
             )
         adventure["storia"] = [{"role": "user", "parts": [{"text": prompt}]}]
-        response = game.chiama_gemini(
-            adventure["storia"], key,
+        response = memoria_narrativa.narrate(
+            game.chiama_gemini, adventure, key,
             game.costruisci_system_prompt(party, adventure) + LOOT_PROMPT + AMBIENTE_PROMPT
             + ricompense_web.istruzioni([]) + web_suggestions.BECMI_PROMPT,
             pdf_path=scanned_module_path(adventure),

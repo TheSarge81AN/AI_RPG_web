@@ -23,8 +23,9 @@ from datetime import datetime
 from typing import Optional
 
 import db_backend
+import ai_provider
 from rpg_core import prompt_contesto_narrativo
-from BECMI import motore_regole
+from BECMI import motore_regole, tabelle
 from BECMI import regole_aggiuntive
 from BECMI import regole_sessione
 from BECMI import ricompense
@@ -422,7 +423,7 @@ class DnDDatabase:
                 END
             """)
 
-    def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False):
+    def salva_personaggio(self, eroe: dict, permette_zero_pf: bool = False, *, commit=True):
         sincronizza_statistiche_becmi(eroe)
         eroe["deceduto"] = bool(
             eroe.get("deceduto", False) or (int(eroe["pf_attuali"]) <= 0 and not permette_zero_pf)
@@ -431,7 +432,7 @@ class DnDDatabase:
             "memorizzati": eroe.get("incantesimi_memorizzati", []),
             "usati": eroe.get("slot_usati", {})
         }, ensure_ascii=False)
-        with self.conn:
+        with self.conn if commit else nullcontext():
             cur = self.conn.execute("SELECT id FROM personaggi WHERE nome = ?", (eroe["nome"],))
             row = cur.fetchone()
             if row:
@@ -786,25 +787,23 @@ def trova_dati_classe(nome_classe):
 
 def calcola_thac0_e_attacco(classe, livello, immortale=False):
     if immortale:
-        thac0 = max(2, 10 - (livello // 4))
+        base = max(2, 10 - (livello // 4))
     else:
         c = classe.lower()
-        if c in ["guerriero", "paladino", "nano", "elfo", "halfling"]:
-            step = (livello - 1) // 3
-            thac0 = max(2, 19 - step * 2)
-        elif c in ["chierico", "druido", "ladro"]:
-            step = (livello - 1) // 4
-            thac0 = max(4, 19 - step * 2)
-        else:
-            step = (livello - 1) // 5
-            thac0 = max(7, 19 - step * 2)
+        passo = 3 if c in ("guerriero", "paladino", "nano", "elfo", "halfling") else (
+            4 if c in ("chierico", "druido", "ladro") else 5
+        )
+        base = 19 - 2 * ((livello - 1) // passo)
+        if passo == 4 and livello == 36:
+            base = 1
 
-    s_ca9 = max(2, thac0 - 9)
-    s_ca5 = max(2, thac0 - 5)
-    s_ca2 = max(2, thac0 - 2)
-    s_ca0 = max(2, thac0)
-    s_cam5 = max(2, thac0 + 5)
-    return thac0, f"THAC0 {thac0} (CA 9: {s_ca9}+ | CA 5: {s_ca5}+ | CA 2: {s_ca2}+ | CA 0: {s_ca0}+ | CA -5: {s_cam5}+)"
+    thac0 = tabelle.soglia_attacco(base, 0)[0]
+    righe = []
+    for ca in (9, 5, 2, 0, -5):
+        soglia, extra = tabelle.soglia_attacco(base, ca)
+        danni = f" (+{extra} danni)" if extra else ""
+        righe.append(f"CA {ca}: {soglia}+{danni}")
+    return thac0, f"THAC0 {thac0} ({' | '.join(righe)})"
 
 
 def calcola_tiri_salvezza(classe, livello, immortale=False):
@@ -940,17 +939,16 @@ def slot_incantesimi_per_cerchio(classe: str, livello: int, immortale: bool = Fa
         return {}
     c = classe.lower()
     res = {}
-    if c in ["mago", "elfo"]:
-        max_cerchio = 5 if c == "elfo" else 9
-        for cerchio in range(1, max_cerchio + 1):
-            liv_sblocco = (cerchio - 1) * 2 + 1
-            if livello >= liv_sblocco:
-                res[cerchio] = min(6, 1 + (livello - liv_sblocco) // 2)
-    elif c in ["chierico", "druido"]:
+    if c in ("mago", "elfo", "chierico") and livello > 0:
+        tabella = tabelle.ARCANI if c in ("mago", "elfo") else tabelle.DIVINI
+        indice = min(livello, 10 if c == "elfo" else len(tabella)) - 1
+        return dict(enumerate(tabella[indice], 1))
+    elif c == "druido":
+        # Druido e Paladino mantengono le progressioni opzionali del progetto.
         for cerchio in range(1, 8):
-            liv_sblocco = 2 if (cerchio == 1 and c == "chierico") else (1 if cerchio == 1 else cerchio * 2)
-            if livello >= liv_sblocco:
-                res[cerchio] = min(6, 1 + (livello - liv_sblocco) // 2)
+            sblocco = 1 if cerchio == 1 else cerchio * 2
+            if livello >= sblocco:
+                res[cerchio] = min(6, 1 + (livello - sblocco) // 2)
     elif c == "paladino" and livello >= 9:
         for cerchio in range(1, 5):
             if livello >= 7 + cerchio * 2:
@@ -979,15 +977,10 @@ def calcola_slot_o_abilita(classe, livello, immortale=False):
         return "Nessuno slot"
 
     if c == "ladro":
-        scasso = min(99, 15 + (livello - 1) * 4)
-        trappole = min(99, 10 + (livello - 1) * 4)
-        borseggio = min(99, 20 + (livello - 1) * 4)
-        silenzio = min(99, 20 + (livello - 1) * 4)
-        nascondersi = min(99, 10 + (livello - 1) * 4)
-        scalare = min(99, 87 + (livello - 1) // 2)
-        ascoltare = min(95, 30 + (livello - 1) * 3)
-        return (f"Abilita Ladro: Scassinare {scasso}% | Trappole {trappole}% | Borseggio {borseggio}% | "
-                f"Muoversi Silenz. {silenzio}% | Nascondersi {nascondersi}% | Scalare {scalare}% | Ascoltare {ascoltare}%")
+        nomi = ("Scassinare", "Trovare trappole", "Rimuovere trappole", "Scalare",
+                "Muoversi in silenzio", "Nascondersi", "Borseggio", "Ascoltare")
+        valori = tabelle.LADRO[max(1, min(livello, 36)) - 1]
+        return "Abilità Ladro: " + " | ".join(f"{nome} {v}%" for nome, v in zip(nomi, valori))
 
     if livello >= 9 and c in ["guerriero", "nano", "halfling"]:
         return "Privilegio Dominio/Roccaforte attivo (Companion): puo fondare una roccaforte e attrarre seguaci."
@@ -1050,53 +1043,50 @@ def livello_disponibile(eroe):
     return soglia is not None and eroe["pe"] >= soglia
 
 
-def verifica_passaggio_livello(eroe):
-    if eroe.get("immortale", False):
+def gia_avanzato(eroe, avventura):
+    return eroe["nome"] in (avventura or {}).get("stato_dungeon", {}).get("avanzamenti_becmi", [])
+
+
+def verifica_passaggio_livello(eroe, avventura=None):
+    if gia_avanzato(eroe, avventura) or not livello_disponibile(eroe):
         return []
     dati = trova_dati_classe(eroe["classe"])
-    xp_tab = dati["xp"]
-    max_liv = dati["max_liv"]
     dv = dati["dado_vita"]
     pf_dopo_9 = dati["pf_dopo_9"]
     mod_cos = mod_caratteristica(eroe["costituzione"])
 
-    avanzamenti = []
-    while eroe["livello"] < max_liv:
-        soglia = xp_tab[eroe["livello"]]
-        if eroe["pe"] >= soglia:
-            eroe["livello"] += 1
-            nuovo_liv = eroe["livello"]
-            if nuovo_liv <= 9:
-                tiro = random.randint(1, dv)
-                guadagno = max(1, tiro + mod_cos)
-                dettaglio = f"1d{dv} ({tiro}) {mod_cos:+d} COS = +{guadagno} PF"
-            else:
-                guadagno = pf_dopo_9
-                dettaglio = f"fisso post-9° liv. = +{guadagno} PF"
-            eroe["pf_max"] += guadagno
-            eroe["pf_attuali"] += guadagno
-            avanzamenti.append((nuovo_liv, guadagno, dettaglio))
-        else:
-            break
-
-    if avanzamenti:
-        sincronizza_statistiche_becmi(eroe)
-        suona("levelup")
-        print(f"\n{VERDE}{GRASSETTO}*** PASSAGGIO DI LIVELLO BECMI! ***{RESET}")
-        for liv, _, dett in avanzamenti:
-            print(f"{GIALLO}  -> {eroe['nome']} sale al Livello {liv} ({fascia_regole_becmi(liv)})! [{dett}]{RESET}")
-        print(f"{CIANO}  -> Nuovi PF Max: {eroe['pf_max']} | {eroe['attacco']}{RESET}\n")
-    return avanzamenti
+    eroe["livello"] += 1
+    nuovo_liv = eroe["livello"]
+    if nuovo_liv <= 9:
+        tiro = random.randint(1, dv)
+        guadagno = max(1, tiro + mod_cos)
+        dettaglio = f"1d{dv} ({tiro}) {mod_cos:+d} COS = +{guadagno} PF"
+    else:
+        guadagno = pf_dopo_9
+        dettaglio = f"fisso post-9° liv. = +{guadagno} PF"
+    eroe["pf_max"] += guadagno
+    eroe["pf_attuali"] += guadagno
+    if avventura is not None:
+        stato = avventura.setdefault("stato_dungeon", {})
+        stato.setdefault("avanzamenti_becmi", []).append(eroe["nome"])
+    sincronizza_statistiche_becmi(eroe)
+    suona("levelup")
+    print(f"\n{VERDE}{GRASSETTO}*** PASSAGGIO DI LIVELLO BECMI! ***{RESET}")
+    print(f"{GIALLO}  -> {eroe['nome']} sale al Livello {nuovo_liv} ({fascia_regole_becmi(nuovo_liv)})! [{dettaglio}]{RESET}")
+    print(f"{CIANO}  -> Nuovi PF Max: {eroe['pf_max']} | {eroe['attacco']}{RESET}\n")
+    return [(nuovo_liv, guadagno, dettaglio)]
 
 
-def verifica_livello_comando(eroe):
+def verifica_livello_comando(eroe, avventura=None):
     if eroe.get("deceduto") or eroe.get("pf_attuali", 0) <= 0:
         print(f"{eroe['nome']} non è cosciente e non può avanzare di livello.")
         return []
-    avanzamenti = verifica_passaggio_livello(eroe)
+    avanzamenti = verifica_passaggio_livello(eroe, avventura)
     soglia = prossima_soglia_pe(eroe["classe"], eroe["livello"], eroe.get("immortale", False))
     if eroe.get("immortale"):
         prossimo = "La progressione immortale non è automatica."
+    elif gia_avanzato(eroe, avventura):
+        prossimo = "Livello già aumentato in questa avventura. I PE restano disponibili per la prossima."
     elif soglia is None:
         prossimo = "Livello massimo raggiunto."
     else:
@@ -1907,7 +1897,7 @@ def aggiorna_party_da_riquadro(eroi_party: list, testo_dm: str, avventura=None, 
             elif eroe["mo"] > vecchie_mo:
                 suona("tesoro")
             if avanzamento_automatico:
-                verifica_passaggio_livello(eroe)
+                verifica_passaggio_livello(eroe, avventura)
 
     if "20 ->" in testo_dm or "20 naturale" in testo_dm.lower() or "critico" in testo_dm.lower():
         suona("critico")
@@ -2135,8 +2125,8 @@ def prepara_storia_gemini(storia, righe_coperte=None):
         # La cronaca web è contata prima di unire i messaggi consecutivi dello stesso ruolo.
         if righe_coperte:
             ripresa = {"role": "user", "parts": [{"text": (
-                "Il riassunto nel prompt di sistema copre gli eventi precedenti. "
-                "Segui ora la cronaca successiva al riassunto e riprendi dalla scena più recente."
+                "La cronaca può riprendere le ultime battute già riassunte. Non contare due volte gli stessi "
+                "eventi. Rispondi solo all’ultimo messaggio, a partire dalla scena più recente."
             )}]}
             return normalizza_storia_gemini([ripresa, *storia[righe_coperte:]])
         return normalizza_storia_gemini(storia)
@@ -2157,8 +2147,13 @@ def prepara_storia_gemini(storia, righe_coperte=None):
 
 def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="sta valutando la scena e tirando i dadi", *,
                  max_output_tokens=8192, temperature=0.85, righe_coperte=None):
-    global MODELLO
     contents_invio = prepara_storia_gemini(storia, righe_coperte)
+
+    preferito = MODELLO
+    if isinstance(api_key, ai_provider.Config):
+        if api_key.provider != "gemini":
+            return ai_provider.generate(api_key, contents_invio, system_prompt, pdf_path, max_output_tokens, temperature)
+        preferito, api_key = api_key.model, api_key.secret
 
     pdf_part = None
     if pdf_path and os.path.exists(pdf_path) and contents_invio:
@@ -2185,7 +2180,8 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
     )
 
     ultimo_errore = "Nessun modello disponibile."
-    modelli_da_provare = [MODELLO] + [m for m in MODELLI_FALLBACK if m != MODELLO]
+    # Un errore temporaneo in una partita non cambia il modello delle altre.
+    modelli_da_provare = [preferito] + [m for m in MODELLI_FALLBACK if m != preferito]
 
     with genai.Client(
         api_key=api_key.strip(),
@@ -2210,7 +2206,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                             if idx < len(modelli_da_provare) - 1:
                                 prossimo = modelli_da_provare[idx + 1]
                                 print(f"\n{GIALLO}⚠️ Quota esaurita su {mod}. Passaggio automatico al modello di riserva {prossimo}...{RESET}")
-                                MODELLO = prossimo
                                 break
                             raise Exception(f"Quota giornaliera esaurita su tutti i modelli disponibili. Dettaglio: {err_msg}") from exc
 
@@ -2220,7 +2215,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                             continue
 
                         if idx < len(modelli_da_provare) - 1:
-                            MODELLO = modelli_da_provare[idx + 1]
                             break
                         raise Exception(err_msg) from exc
 
@@ -2231,7 +2225,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                             time.sleep(0.8)
                             continue
                         if idx < len(modelli_da_provare) - 1:
-                            MODELLO = modelli_da_provare[idx + 1]
                             break
                         continue
 
@@ -2239,8 +2232,6 @@ def chiama_gemini(storia, api_key, system_prompt, pdf_path=None, desc_attesa="st
                     finish_reason = candidates[0].finish_reason if candidates else None
                     if str(finish_reason).split(".")[-1] == "MAX_TOKENS":
                         testo_completo += "\n\n[Nota: risposta troncata per limite token del modello]"
-                    if mod != MODELLO:
-                        MODELLO = mod
                     return testo_completo
 
     raise Exception(ultimo_errore)
@@ -2782,9 +2773,11 @@ def gestisci_comando_livello(db: DnDDatabase, eroi_party: list, avventura: dict)
     if eroe.get("deceduto") or eroe.get("pf_attuali", 0) <= 0:
         verifica_livello_comando(eroe)
         return
-    avanzamenti = verifica_livello_comando(eroe)
+    avanzamenti = verifica_livello_comando(eroe, avventura)
     if avanzamenti:
         db.salva_personaggio(eroe)
+        if avventura.get("titolo"):
+            db.salva_metadati_avventura(avventura)
         input(f"\n{DIM}Premi INVIO per continuare...{RESET}")
         return
 
@@ -3677,7 +3670,7 @@ def aggiorna_manuale_comandi_pdf(forza: bool = False, silenzioso: bool = False) 
     p2.rect(35, 708, 525, 22, fill=(0.85, 0.65, 0.13))
     p2.text(45, 715, "4. COMBATTIMENTO, TIRI DADO REALI & REAZIONI/MORALE BECMI", "F2", 9.5, (0.1, 0.1, 0.1))
 
-    p2.text(45, 692, "Tiri d'Attacco & THAC0: Per colpire un bersaglio si tira 1d20: Risultato Necessario = THAC0 - CA del Nemico.", "F2", 8.5, (0.1, 0.1, 0.1))
+    p2.text(45, 692, "Tiri d'Attacco & THAC0: Per colpire un bersaglio si tira 1d20: Usa la matrice di attacco per la CA del nemico.", "F2", 8.5, (0.1, 0.1, 0.1))
     p2.text(45, 678, "Tiri Salvezza (1d20): Raggio/Veleno, Bacchette, Paralisi/Pietrificazione, Soffio di Drago, Bastoni/Incantesimi.", "F1", 8, (0.3, 0.3, 0.3))
     p2.text(45, 664, "Reazione Mostri (2d6 BECMI): 2-5 Ostile, 6-8 Incerto/Trattabile, 9-11 Amichevole, 12 Alleato entusiasta.", "F1", 8, (0.3, 0.3, 0.3))
     p2.text(45, 650, "Morale Mostri (2d6): Tirato alla prima morte o a meta' PF: se fallito la creatura fugge o si arrende.", "F1", 8, (0.3, 0.3, 0.3))

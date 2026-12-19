@@ -29,6 +29,7 @@ FABBRICA_FRECCE = "adventure/secure_an_advantage"
 ADEMPI = "quest/fulfill_your_vow"
 CERCHIO = "relationship/draw_the_circle"
 CONSEGUENZE = ("suffer/face_death", "suffer/face_desolation")
+PROVVISTE_FINITE = "suffer/out_of_supply"
 BATTUTA_ARRESTO = "suffer/face_a_setback"
 
 
@@ -178,6 +179,12 @@ SCELTE_FISSE = {
 
 def opzioni(stato, pg, scelta):
     fase, mossa = scelta["fase"], scelta["mossa"]
+    if fase == "provviste_finite":
+        return tuple(
+            Opzione(k, f"Perdi 1 {nome}") for k, nome in
+            (("health", "Salute"), ("spirit", "Spirito"), (SLANCIO, "Slancio"))
+            if k == SLANCIO or pg["indicatori"][k] > 0
+        )
     if fase == "frecce":
         opzioni_frecce = (Opzione("slancio", "Ottieni +1 Slancio", ((SLANCIO, 1),)),)
         if not pg["impatti"].get("unprepared") and pg["indicatori"]["supply"] < pgmod.INDICATORE_MAX:
@@ -227,6 +234,7 @@ def opzioni(stato, pg, scelta):
         viaggi = tuple(
             Opzione(f"traccia-{t['id']}", f"Segna la tappa su «{t['nome']}»")
             for t in stato["tracce"] if t["tipo"] == "viaggio" and not t["completata"]
+            and (not scelta.get("legame") or not t["tacche"])
         )
         return viaggi + (Opzione("nuovo", "Crea una traccia di viaggio e segna la tappa", campo="Grado e nome del viaggio"),)
     if fase == "cura":
@@ -349,7 +357,12 @@ def risolvi(stato, pg, scelta, voce, testo, rng):
     mossa, fase = scelta["mossa"], scelta["fase"]
     chiave = voce.chiave
     righe = [f"Scelta: {voce.etichetta}."]
-    if fase == "battuta_arresto":
+    if fase == "provviste_finite":
+        righe.append(mosse.applica_effetto(pg, chiave, -1))
+        scelta["punti"] -= 1
+        if scelta["punti"]:
+            return _prossima(scelta, fase, f"{righe[-1]}. Restano {scelta['punti']} punti da compensare.")
+    elif fase == "battuta_arresto":
         if chiave.startswith("traccia-"):
             t = tracce.trova_traccia(stato["tracce"], chiave.removeprefix("traccia-"))
             prima = t["tacche"]

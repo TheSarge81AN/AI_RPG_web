@@ -79,6 +79,7 @@ function setDatabaseActivity(active) {
 const COMMON_COMMANDS = [
   {label:'/dm [messaggio]', value:'/dm ', description:'Invia una domanda o correzione direttamente al DM, anche su più righe, senza consumare un turno.'},
   {label:'/info [messaggio]', value:'/info ', description:'Alias di /dm.'},
+  {label:'/memoria', value:'/memoria', description:'Consulta la scena, i legami, gli indizi e gli eventi ricordati dal DM.'},
   {label:'/riassunto [testo]', value:'/riassunto ', description:'Mostra il riepilogo di questa avventura. Il proprietario può salvare un nuovo testo per il DM.'},
   {label:'/riassunto --aggiorna', value:'/riassunto --aggiorna', description:'Integra nel riassunto gli ultimi eventi. Disponibile per il proprietario dell’avventura.'},
 ];
@@ -115,10 +116,12 @@ const IRONSWORN_COMMANDS = [
   {label:'/zaino', value:'/zaino', description:'Mostra lo stesso inventario di /inventario.'},
   {label:'/mosse', value:'/mosse', description:'Elenca le mosse disponibili.'},
   {label:'/mossa [nome] [statistica]', value:'/mossa ', description:'Esegui una mossa del personaggio selezionato.'},
+  {label:'/mossa Intraprendi un Viaggio con-legame', value:'/mossa Intraprendi un Viaggio ingegno con-legame', description:'Solo alla partenza da una comunità con cui hai un legame. Aggiungi +1 al primo tiro.'},
   {label:'/slancio', value:'/slancio', description:'Riprendi la scelta sul tiro in sospeso.'},
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
   {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
   {label:'/sceltasoggiorno', value:'/sceltasoggiorno', description:'Riprendi la scelta di recupero di Soggiorna.'},
+  {label:'/riprendi', value:'/riprendi', description:'Riprendi la narrazione dell’ultimo esito senza ripetere il tiro.'},
   {label:'/sceltamossa', value:'/sceltamossa', description:'Riprendi una scelta dopo il tiro.'},
   {label:'/stress [n]', value:'/stress ', description:'Sopporta lo Stress con il personaggio selezionato.'},
   {label:'/prezzo', value:'/prezzo', description:'Scegli come risolvere Paga il Prezzo.'},
@@ -643,9 +646,7 @@ async function loadAdmin() {
       row.append(details, remove);
       adventures.append(row);
     }
-    const key = result.api_key;
-    document.getElementById('adminApiKeyStatus').textContent = key.configured
-      ? `Configurata (${key.source}): ${key.masked}` : 'Nessuna chiave Gemini configurata.';
+    renderProvider(result.api_key);
   } catch(e) {
     list.replaceChildren();
     adventures.textContent = `Impossibile caricare le avventure: ${e.message}`;
@@ -724,16 +725,42 @@ document.getElementById('adminUserForm').onsubmit = async event => {
   } catch(e) { message.textContent = e.message; }
 };
 
-document.getElementById('saveApiKey').onclick = async () => {
+const providerSelect = document.getElementById('adminProvider');
+let providerSettings;
+function showProvider() {
+  const name = providerSelect.value;
+  const key = providerSettings.providers[name];
+  document.getElementById('adminApiKey').value = '';
+  document.getElementById('adminModel').value = key.model;
+  document.getElementById('adminKeyEnv').textContent = name.toUpperCase() + '_API_KEY';
+  document.getElementById('adminApiKeyStatus').textContent = key.configured
+    ? `Chiave configurata (${key.source}) ${key.masked}` : 'Nessuna chiave configurata.';
+  document.getElementById('adminApiKeyMessage').textContent = '';
+}
+function renderProvider(settings, selected = settings.active) {
+  providerSettings = settings;
+  providerSelect.value = settings.active;
+  document.getElementById('adminActiveProvider').textContent =
+    `Attivo · ${providerSelect.selectedOptions[0].textContent} · ${settings.model}`;
+  providerSelect.value = selected;
+  showProvider();
+}
+providerSelect.onchange = showProvider;
+async function saveProvider(remove) {
+  const name = providerSelect.value;
+  if (remove && !confirm('Rimuovere la chiave salvata per ' + providerSelect.selectedOptions[0].textContent + '?')) return;
   const message = document.getElementById('adminApiKeyMessage');
   try {
-    const result = await api('/api/admin/api-key', {api_key:document.getElementById('adminApiKey').value});
-    document.getElementById('adminApiKey').value = '';
-    message.textContent = 'Chiave API salvata.';
-    const key = result.api_key;
-    document.getElementById('adminApiKeyStatus').textContent = `Configurata (${key.source}): ${key.masked}`;
+    const result = await api('/api/admin/api-key', {
+      provider:name, remove, model:remove ? providerSettings.providers[name].model : document.getElementById('adminModel').value.trim(),
+      api_key:remove ? '' : document.getElementById('adminApiKey').value.trim()
+    });
+    renderProvider(result.api_key, name);
+    message.textContent = remove ? 'Chiave locale rimossa.' : 'Configurazione attivata.';
   } catch(e) { message.textContent = e.message; }
-};
+}
+document.getElementById('saveApiKey').onclick = () => saveProvider(false);
+document.getElementById('clearApiKey').onclick = () => saveProvider(true);
 
 document.getElementById('cleanupAdventuresBtn').onclick = async () => {
   if (!confirm('Eliminare tutte le avventure, incluse quelle iniziali e senza proprietario? Questa operazione non si può annullare.')) return;
@@ -746,18 +773,6 @@ document.getElementById('cleanupAdventuresBtn').onclick = async () => {
     await loadAdmin();
   } catch(e) { message.textContent = e.message; }
   finally { button.disabled = false; }
-};
-
-document.getElementById('clearApiKey').onclick = async () => {
-  if (!confirm('Rimuovere la chiave API salvata sul server?')) return;
-  const message = document.getElementById('adminApiKeyMessage');
-  try {
-    const result = await api('/api/admin/api-key', {api_key:''});
-    message.textContent = 'Chiave salvata rimossa; se presente verrà usata GEMINI_API_KEY.';
-    const key = result.api_key;
-    document.getElementById('adminApiKeyStatus').textContent = key.configured
-      ? `Configurata (${key.source}): ${key.masked}` : 'Nessuna chiave Gemini configurata.';
-  } catch(e) { message.textContent = e.message; }
 };
 
 function escapeHtml(value) {
@@ -1191,7 +1206,7 @@ function renderState(previous = null) {
   const modeAdventures = state.adventures.filter(a => a.motore === engineMode);
   const characterCount = charactersForEngine(engineMode).length;
   const status = document.getElementById('status');
-  const statusText = `${characterCount} personaggi | ${modeAdventures.length} sessioni | ${state.key_set ? 'Gemini configurato' : 'Chiave mancante'}`;
+  const statusText = `${characterCount} personaggi | ${modeAdventures.length} sessioni | ${state.key_set ? `IA · ${state.ai_provider}` : 'Chiave mancante'}`;
   if (status.textContent !== statusText) status.textContent = statusText;
   const previousAdventures = previous?.adventures.filter(a => a.motore === engineMode);
   if (!previous || !sameSnapshot(adventureListSnapshot(previousAdventures), adventureListSnapshot(modeAdventures)) ||
@@ -1459,7 +1474,7 @@ function renderActive(allowAutoScroll = true) {
     input.value = actionDrafts.get(nextComposerId) || '';
     composerAdventureId = nextComposerId;
     document.getElementById('output').textContent = '';
-    if (['/riassunto', '/ritiroarciere', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa',
+    if (['/memoria', '/riassunto', '/ritiroarciere', '/costopericolo', '/sceltacombattimento', '/sceltasoggiorno', '/sceltamossa',
       'becmi-scene', 'becmi-command'].includes(activeDrawerCommand)) closeInventory();
   }
   renderActionActor(adv);
@@ -1584,7 +1599,7 @@ function renderActive(allowAutoScroll = true) {
     const safeName = escapeHtml(c.nome);
     const ownerClass = c.owned_by_current_user ? '' : ' other-player';
     const actions = c.owned_by_current_user ? partyCharacterActions(safeName, magicButton(c)) : '';
-    const levelButton = c.owned_by_current_user && c.livello_disponibile
+    const levelButton = c.owned_by_current_user && c.livello_disponibile && !adv.avanzamenti_becmi?.includes(c.nome)
       ? `<button class="level-up-button" type="button" data-character="${safeName}" title="Avanzamento di livello disponibile" aria-label="Avanza di livello ${safeName}">&#8593;</button>` : '';
     return `<div class="hero${ownerClass}"><div class="party-hero-head"><span><strong>${safeName}</strong>${levelButton}</span>${actions}</div>Classe: ${escapeHtml(c.classe)} | Razza: ${escapeHtml(c.razza || 'Umano')}<br>Liv. ${c.livello}<br>PF ${c.pf_attuali}/${c.pf_max} | CA ${c.ca}</div>`;
   }).join(''));
@@ -2049,6 +2064,8 @@ function characterSheetText(character) {
     `Forza ${stats.forza} · Intelligenza ${stats.intelligenza} · Saggezza ${stats.saggezza}`,
     `Destrezza ${stats.destrezza} · Costituzione ${stats.costituzione} · Carisma ${stats.carisma}`,
   ];
+  if (character.attacco) lines.push('', character.attacco);
+  if (character.classe === 'Ladro' && character.abilita_classe) lines.push('', character.abilita_classe);
   if (Object.keys(spells.slot).length) {
     lines.push('', 'Incantesimi', `Preparati: ${spells.preparati.join(', ') || 'nessuno'}`);
     for (const [circle, total] of Object.entries(spells.slot)) {
@@ -2629,6 +2646,9 @@ function showProgressTracks(tracks, actor, adventureId, title) {
     if (track.can_mark) {
       appendIronswornAction(row, 'Segna progresso', `/segna ${track.id}`, actor, adventureId, `Segna progresso su ${track.name}`);
     }
+    if (track.kind === 'combattimento' && !track.completed && !track.can_complete) {
+      details.textContent += ' · Per finire la lotta serve un successo forte nella mossa precedente.';
+    }
     if (track.can_complete) {
       const label = {
         voto: 'Completa il giuramento',
@@ -2767,7 +2787,7 @@ async function sendAction(suggestion) {
       void refresh().catch(() => {});
       return;
     }
-    if (result.choice_resolved && drawerRequestId === startingDrawer) closeInventory();
+    if ((result.choice_resolved || result.narration_resumed) && drawerRequestId === startingDrawer) closeInventory();
     const returnedChoice = result.adventure?.becmi_choices?.[0]?.id;
     const becmiDrawerResolved = result.adventure && drawerRequestId === startingDrawer &&
       ((activeDrawerCommand === 'becmi-scene' && returnedChoice !== previousBecmiChoice) ||
@@ -2778,7 +2798,12 @@ async function sendAction(suggestion) {
     if (activeId !== payload.adventure_id) return;
     const sheet = result.sheet_actor && result.adventure?.schede_ironsworn?.find(item => item.nome === result.sheet_actor);
     const currentBecmiChoices = state.adventures.find(item => item.id === adventureId)?.becmi_choices;
-    if (returnedChoice && returnedChoice !== previousBecmiChoice &&
+    if (result.narration_missing) {
+      const content = document.createElement('div');
+      content.textContent = 'Esito registrato. Il DM non ha terminato la narrazione. Puoi riprenderla senza ripetere il tiro.';
+      appendIronswornAction(content, 'Riprendi la narrazione', '/riprendi', result.track_actor, adventureId);
+      openDrawer('Narrazione interrotta', content);
+    } else if (returnedChoice && returnedChoice !== previousBecmiChoice &&
         returnedChoice === currentBecmiChoices?.[0]?.id && !actionActor.disabled &&
         drawerRequestId === refreshedDrawer && (startingDrawer === refreshedDrawer || becmiDrawerResolved)) {
       showBecmiChoices('Come procedi?', currentBecmiChoices, adventureId, 'becmi-scene');
@@ -2791,7 +2816,7 @@ async function sendAction(suggestion) {
     } else if (result.slash === true && result.show_output !== false && typeof result.output === 'string') {
       const command = action.split(/\s+/, 1)[0].toLowerCase();
       openDrawer(`Risultato ${command}`, result.output || 'Nessun contenuto da mostrare.', null,
-        command === '/riassunto' ? command : null);
+        ['/riassunto', '/memoria'].includes(command) ? command : null);
     } else if (['/slancio ', '/costopericolo ', '/sceltacombattimento ', '/sceltasoggiorno '].some(command => action.startsWith(command))) {
       closeInventory();
     } else if (typeof result.rule_result === 'string') {
