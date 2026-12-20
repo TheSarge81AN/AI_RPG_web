@@ -9,6 +9,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import traceback
 import uuid
 import webbrowser
 import zipfile
@@ -23,6 +24,7 @@ from ASIA import correzione
 from ASIA.moduli import allegato_pdf, carica_modulo
 from ASIA.orchestratore import Orchestratore, Turno
 import db_backend
+import memoria_narrativa
 import ai_provider
 import dnd_fork as game
 from rpg_core import normalizza_testo, normalizza_titolo
@@ -360,9 +362,22 @@ def narra_esito_registrato(adventure, party, key, message=None):
         ironsworn_narrate(adventure, party, key, message, turno,
                           user_saved=True, esito_prompt=pending["istruzioni"])
     except Exception as exc:
-        web_actions.LOGGER.warning("Narrazione dell'esito interrotta (%s)", type(exc).__name__)
-        return False
-    return True
+        # I messaggi delle eccezioni possono contenere segreti di gioco o del provider.
+        causa = exc.__cause__ if exc.__cause__ and exc.__cause__.__traceback__ else exc
+        origine = traceback.extract_tb(causa.__traceback__)[-1]
+        web_actions.LOGGER.warning("ASIA interruzione avventura=%s riga=%s ripresa=%s causa=%s origine=%s:%d",
+                                   adventure["id"], pending["riga"], message is None, type(causa).__name__,
+                                   origine.name, origine.lineno)
+        if isinstance(exc, memoria_narrativa.Contradiction):
+            return "La scena contraddice la memoria. ASIA ha scartato le risposte incoerenti."
+        if isinstance(exc, memoria_narrativa.MemoriaPiena):
+            return "La memoria della partita è piena."
+        if isinstance(exc, memoria_narrativa.ScenaVuota):
+            return "Il DM ha restituito una scena vuota."
+        if isinstance(exc, TimeoutError):
+            return "Il DM non ha risposto in tempo."
+        return "Non è stato possibile completare la narrazione."
+    return None
 
 
 def narra_azione_ironsworn(adventure, party, key, user, actor, message):
@@ -374,9 +389,9 @@ def narra_azione_ironsworn(adventure, party, key, user, actor, message):
     with LOCK, DB.conn:
         DB.aggiungi_messaggio(adventure["id"], "user", message, commit=False)
         DB.salva_metadati_avventura(adventure, commit=False)
-    narrated = narra_esito_registrato(adventure, party, key, message)
+    error = narra_esito_registrato(adventure, party, key, message)
     return 200, {"ok": True, "adventure": adventure_view(adventure, user),
-                 "track_actor": actor, "narration_missing": not narrated}
+                 "track_actor": actor, "narration_missing": bool(error), "narration_error": error}
 
 
 def perform_ironsworn_action(
@@ -493,9 +508,9 @@ def perform_ironsworn_action(
         key = api_key_active()
         if not key:
             return 400, {"error": "Chiave del provider IA non configurata."}
-        resumed = narra_esito_registrato(adventure, party, key)
+        error = narra_esito_registrato(adventure, party, key)
         return 200, {"ok": True, "adventure": adventure_view(adventure, user), "track_actor": actor,
-                     "narration_resumed": resumed, "narration_missing": not resumed}
+                     "narration_resumed": not error, "narration_missing": bool(error), "narration_error": error}
     track_confirmation = suggestion_id is not None and command in ("traccia", "segna")
     if track_confirmation and command == "segna":
         tracks = ironsworn_avventura.stato_avventura(adventure)["tracce"]
@@ -652,13 +667,13 @@ def perform_ironsworn_action(
             DB.aggiungi_messaggio(adventure_id, "model", output, commit=False)
     if track_confirmation:
         adventure["storia"].append({"role": "model", "parts": [{"text": output}]})
-    narration_missing = narrative and key and not narra_esito_registrato(adventure, party, key, message)
+    narration_error = narrative and key and narra_esito_registrato(adventure, party, key, message)
     result = {
         "ok": True, "output": output, "slash": True, "show_output": original_command != "mossa",
         "adventure": adventure_view(adventure, user),
     }
-    if narration_missing:
-        result.update(narration_missing=True, track_actor=actor)
+    if narration_error:
+        result.update(narration_missing=True, narration_error=narration_error, track_actor=actor)
     if command in ("sceltamossa", "sceltacombattimento", "ritiroarciere") or (command == "slancio" and resumed_archer) or (
         command in (*choice_commands, "slancio") and resumed_choice and resumed_choice.get("flusso")
     ):

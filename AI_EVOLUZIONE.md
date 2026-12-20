@@ -66,7 +66,7 @@ flowchart TD
     R -->|Errore o attesa| N
     S --> N
     N --> V{"Verifica risposta e memoria"}
-    V -->|Prima contraddizione| X["Una riscrittura"]
+    V -->|Errore recuperabile e tentativi disponibili| X["Rigenera solo la scena"]
     X --> V
     V -->|Errore definitivo| F["Conserva lo stato narrativo precedente"]
     V -->|Risposta valida| K["Verifica eventuali omissioni nella scena di gioco"]
@@ -91,7 +91,7 @@ Il server identifica l’avventura e verifica i permessi. Il motore del regolame
 
 [La cronaca](ASIA/cronaca.py) aggiorna il riepilogo prima di preparare il contesto del turno. Dopo un riepilogo automatico può conservare fino a otto messaggi già riassunti, entro 12.000 caratteri. Così una risposta come «la seconda» può ancora riferirsi alle alternative offerte nella scena precedente.
 
-[La memoria](memoria_narrativa.py) seleziona i fatti pertinenti e verifica le variazioni proposte. Se rileva una contraddizione, richiede al massimo una riscrittura. L’orchestratore trasferisce alla partita il riepilogo e la memoria aggiornati solo dopo una risposta valida. Il server gestisce il salvataggio e gli effetti di gioco. Un errore del provider può lasciare un tiro già registrato in attesa di narrazione.
+[La memoria](memoria_narrativa.py) seleziona i fatti pertinenti e verifica le variazioni proposte. Per una contraddizione ammette una riscrittura. In Ironsworn, se il turno è già registrato e attende la narrazione, ASIA può generare la scena fino a tre volte in totale per richiesta. Se il primo tentativo supera il tempo di attesa o produce una scena vuota, ASIA riprova una volta. Eventuali ulteriori tentativi richiedono una contraddizione. Il recupero automatico riutilizza la regia senza eseguire di nuovo l’azione. L’orchestratore trasferisce alla partita il riepilogo e la memoria aggiornati solo dopo una risposta valida. Il server gestisce il salvataggio e gli effetti di gioco. Un errore del provider può lasciare un tiro già registrato in attesa di narrazione.
 
 ## Regista e Narratore
 
@@ -142,7 +142,7 @@ La suite completa ha superato 379 test e 89 sottotest. I casi riproducibili in [
 | --- | --- |
 | Da Skerry a Voldir senza segnale di svolta | Con entrambi i regolamenti il cambio di luogo registrato sostituisce le indicazioni della spiaggia con quelle della dogana. Un favore dovuto al custode aggiorna ancora il piano. |
 | Avventura con modulo esterno e 301 messaggi | La seconda sintesi integra la prima e copre fino al messaggio 300. Il Regista riceve il modulo e il Narratore tiene conto della nuova sintesi. Il messaggio 301 resta da risolvere. |
-| Due spostamenti incoerenti consecutivi proposti dal modello | Dopo una sola riscrittura il turno restituisce un errore e mantiene piano e memoria precedenti. |
+| Due spostamenti incoerenti consecutivi senza turno Ironsworn in sospeso | Dopo una sola riscrittura il turno restituisce un errore e mantiene piano e memoria precedenti. |
 
 Per la prova sul servizio del passo 6, confrontare due partite con lo stesso nome di PNG e indizi diversi. In una partita proporre un’alleanza inattesa, cambiare luogo, salvare e riaprire. Verificare che il PNG ricordi l’accordo, che il DM rispetti l’ambientazione del modulo e che nessun indizio passi da una partita all’altra.
 

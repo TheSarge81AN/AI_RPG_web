@@ -16,6 +16,10 @@ ENDPOINTS = {
 }
 
 
+class ProviderTimeout(ValueError):
+    """Il servizio non ha risposto entro il limite di tempo."""
+
+
 @dataclass(frozen=True)
 class Config:
     provider: str
@@ -168,6 +172,8 @@ def generate(config, history, system, pdf_path, limit, temperature):
             choice = data["choices"][0]
             text = choice["message"]["content"]
             complete = choice["finish_reason"] == "stop"
+    except httpx.TimeoutException:
+        raise ProviderTimeout("Il provider IA non ha risposto in tempo.") from None
     except httpx.HTTPStatusError as exc:
         dettaglio = exc.response.text[:500]
         raise ValueError(

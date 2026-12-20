@@ -2,6 +2,9 @@
 import json
 import re
 
+import httpx
+
+from ai_provider import ProviderTimeout
 import memoria_narrativa
 
 SVOLTA = re.compile(r"(?im)^[ \t]*\[SVOLTA\][ \t]*\r?$")
@@ -30,7 +33,10 @@ class Narratore:
 
         def genera_scena(*args, **kwargs):
             nonlocal svolta
-            risposta = genera(*args, **kwargs)
+            try:
+                risposta = genera(*args, **kwargs)
+            except (httpx.TimeoutException, ProviderTimeout) as exc:
+                raise TimeoutError("Attesa della narrazione scaduta.") from exc
             # In caso di riscrittura vale solo l'ultima risposta.
             svolta = bool(SVOLTA.search(risposta))
             return SVOLTA.sub("", risposta).strip()

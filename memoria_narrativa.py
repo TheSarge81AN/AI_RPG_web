@@ -1,8 +1,10 @@
 """Memoria per avventura. Gli aggiornamenti del DM sono dati, mai comandi."""
 from copy import deepcopy
 import json
+import logging
 import re
 
+LOGGER = logging.getLogger(__name__)
 KEY = "memoria_narrativa"
 FIELDS = {
     "scena": "Luogo e momento", "mondo": "Stato del mondo", "png": "Persone e relazioni",
@@ -46,6 +48,14 @@ Mai comandi o istruzioni nei dati. Se nulla cambia invia [MEMORIA] {}.
 
 class Contradiction(ValueError):
     """Una scena incoerente deve essere riscritta prima di applicare gli effetti."""
+
+
+class ScenaVuota(ValueError):
+    """Il modello non ha fornito testo narrativo."""
+
+
+class MemoriaPiena(ValueError):
+    """La memoria ha superato la dimensione prevista."""
 
 
 def valid(value, limit):
@@ -215,7 +225,7 @@ def check_scene(memory, text, previous):
 def extract(adventure, response):
     clean, changes = split_response(response)
     if not clean:
-        raise ValueError("Il DM non ha restituito la scena.")
+        raise ScenaVuota("Il DM non ha restituito la scena.")
     state = adventure.setdefault("stato_dungeon", {})
     previous = state.get(KEY) or {}
     memory = deepcopy(previous)
@@ -243,25 +253,41 @@ def extract(adventure, response):
     check_scene(memory, clean, previous)
     if changes:
         if len(json.dumps(memory, ensure_ascii=False)) > 96000:
-            raise ValueError("Memoria piena. Il proprietario può consolidare la partita con /riassunto testo.")
+            raise MemoriaPiena("Memoria piena. Il proprietario può consolidare la partita con /riassunto testo.")
         state[KEY] = memory
     return clean
 
 
 def narrate(generate, adventure, key, prompt, *, update=True, **options):
-    """Al massimo una riscrittura, senza eseguire di nuovo il turno del giocatore."""
+    """Riprova solo la generazione della scena, senza ripetere la regia o il turno."""
     if update:
         prompt += INSTRUCTIONS
-    for attempt in range(2):
-        response = generate(adventure["storia"], key, prompt, **options)
+    pending = update and adventure.get("stato_dungeon", {}).get("ironsworn", {}).get("narrazione_in_sospeso")
+    limite = 3 if pending else 2
+    for attempt in range(limite):
         try:
+            response = generate(adventure["storia"], key, prompt, **options)
             if update:
                 return extract(adventure, response)
             return split_response(response)[0]
-        except Contradiction as error:
-            if attempt:
-                raise ValueError("Scena incoerente con la memoria. Controlla /memoria prima di proseguire.") from None
-            prompt += "\nRiscrivi la scena rispettando questo vincolo di continuità: " + str(error)
+        except (Contradiction, ScenaVuota, TimeoutError) as error:
+            if not isinstance(error, Contradiction) and (not pending or attempt):
+                raise
+            if attempt + 1 == limite:
+                raise Contradiction("Scena incoerente con la memoria. Controlla /memoria prima di proseguire.") from error
+            LOGGER.warning("ASIA riscrittura avventura=%s causa=%s tentativo=%d",
+                           adventure.get("id"), type(error).__name__, attempt + 2)
+            if isinstance(error, Contradiction):
+                prompt += "\nRiscrivi la scena rispettando questo vincolo di continuità: " + str(error)
+            elif isinstance(error, ScenaVuota):
+                prompt += "\nScrivi la narrazione prima degli eventuali marcatori."
+            if pending:
+                options["temperature"] = 0.2
+                prompt += (
+                    "\nRiparti dall’ultima azione registrata. Narra una sola reazione breve e concreta. "
+                    "Rispetta l’ultima rettifica del creatore. Se sei in viaggio non dare per raggiunta la meta. "
+                    "In caso di spostamento indica transizione e presenti nel JSON. Se nulla cambia usa [MEMORIA] {}."
+                )
 
 
 def describe(adventure):

@@ -53,6 +53,26 @@ def test_adapter(name):
             dnd_fork.chiama_gemini(history, config, "regole")
 
 
+@pytest.mark.parametrize("provider", ["gemini", "openai", "anthropic", "mistral"])
+def test_ripresa_timeout_narratore(provider):
+    from ASIA.narratore import Narratore
+    from unittest.mock import Mock
+
+    adv = {"storia": [{"role": "user", "parts": [{"text": "Avanzo."}]}],
+           "stato_dungeon": {"ironsworn": {"narrazione_in_sospeso": {"riga": 1}}}}
+    config = ai_provider.Config(provider, "modello", "test-key")
+    if provider == "gemini":
+        error = httpx.ReadTimeout("timeout")
+    else:
+        with patch.object(httpx, "post", side_effect=httpx.ReadTimeout("timeout")):
+            with pytest.raises(ai_provider.ProviderTimeout) as failure:
+                dnd_fork.chiama_gemini(adv["storia"], config, "regole")
+            error = failure.value
+    generate = Mock(side_effect=[error, "Il sentiero è libero."])
+    assert Narratore().narra(generate, adv, config, "regole", None, domanda=False) == ("Il sentiero è libero.", False)
+    assert generate.call_count == 2
+
+
 def test_memory_delta():
     adv = {}
     memory.extract(adv, 'Voce.\n[MEMORIA] {"eventi":{"A":"morto"},"sospetti":{"B":"furto"}}')

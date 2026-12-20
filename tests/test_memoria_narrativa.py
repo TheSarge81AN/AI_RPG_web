@@ -95,3 +95,20 @@ def test_limited_context(adventure):
     selected = dm.selected(adventure["stato_dungeon"][dm.KEY], adventure["storia"])
     assert "pista 0" in selected["indizi"] and "pista 12" not in selected["indizi"]
     assert len(json.dumps(selected, ensure_ascii=False)) <= 10000
+
+
+@pytest.mark.parametrize("prima", ["", TimeoutError(), "Ulf ti sorride."])
+def test_ripresa_automatica_ironsworn(adventure, prima):
+    adventure["stato_dungeon"]["ironsworn"] = {"narrazione_in_sospeso": {"riga": 1}}
+    generate = Mock(side_effect=[prima, "Ulf ti sorride.", "Il sentiero è libero."])
+    assert dm.narrate(generate, adventure, "key", "prompt") == "Il sentiero è libero."
+    assert generate.call_count == 3 and generate.call_args.kwargs["temperature"] == 0.2
+
+
+def test_ripresa_limitata_conserva_memoria(adventure):
+    adventure["stato_dungeon"]["ironsworn"] = {"narrazione_in_sospeso": {"riga": 1}}
+    before = deepcopy(adventure)
+    generate = Mock(return_value="Ulf ti sorride.")
+    with pytest.raises(dm.Contradiction):
+        dm.narrate(generate, adventure, "key", "prompt")
+    assert generate.call_count == 3 and adventure == before

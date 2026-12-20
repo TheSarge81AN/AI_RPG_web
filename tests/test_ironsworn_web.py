@@ -832,6 +832,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		with patch.object(web.game, 'chiama_gemini', side_effect=TimeoutError()):
 			status, data = send(adv, 'Cerco di avanzare verso Valle Scura')
 			assert status == 200 and data['narration_missing'], data
+			assert 'in tempo' in data['narration_error']
 			assert send(adv, '/riprendi')[1]['narration_missing']
 			assert send(adv, 'Riprovo')[0] == 409
 			view = next(v for v in request('/api/state', a)[1]['adventures'] if v['id'] == adv)

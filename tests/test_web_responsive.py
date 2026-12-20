@@ -49,8 +49,13 @@ for suffix in ('wide', 'mobile'):
     web.AUTH_STORE.add_adventure_owner(owner['id'], becmi_id)
     web.AUTH_STORE.add_member(owner['id'], becmi_id)
 
+interruzioni = {}
 def fake_gemini(story, *args, **kwargs):
     action = story[-1]['parts'][0]['text']
+    if action.endswith('le orme.'):
+        interruzioni[action] = interruzioni.get(action, 0) + 1
+        if interruzioni[action] <= 2:
+            raise TimeoutError('dettaglio riservato')
     if action.endswith('Osservo il bivio.'):
         return ('Vedi due corridoi.\n[SCELTA GIOCATORE: Imbocco il corridoio a sinistra.]\n'
                 '[SCELTA GIOCATORE: Imbocco il corridoio a destra.]')
@@ -373,6 +378,15 @@ script = """
     await page.sendAction({action:'/memoria'});
     check(drawer.textContent.includes('Valico'), 'memoria aggiornata');
     page.closeInventory();
+    await page.sendAction({action:doc === document ? 'Osservo le orme.' : 'Seguo le orme.'});
+    const resume = drawer.querySelector('[data-resume-narration]');
+    check(resume && drawer.textContent.includes('in tempo') && !drawer.textContent.includes('riservato'),
+          'interruzione ' + drawer.textContent);
+    const sent = resume.onclick();
+    check(resume.disabled && resume.textContent.includes('in corso'), 'ripresa in corso');
+    await resume.onclick();
+    await sent;
+    check(!doc.body.classList.contains('inventory-open'), 'ripresa conclusa ' + drawer.textContent);
   }
   async function checkRecap(doc, adventureId, otherAdventureId) {
 	const page = doc.defaultView;

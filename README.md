@@ -100,7 +100,7 @@ Ogni scheda PNG comprende ruolo, stato, luogo, fazione, personalità, modo di pa
 
 A ogni turno il DM riceve una selezione di memoria di circa 10.000 caratteri al massimo, oltre alla cronaca e ai riassunti. Contano i presenti, i riferimenti negli ultimi quattro messaggi e i collegamenti con luoghi e fazioni. Il limite di archiviazione è di 80 voci per categoria e 96.000 caratteri totali.
 
-Prima di registrare una risposta, il server verifica i cambiamenti strutturati e alcune espressioni esplicite della narrazione. Se rileva una contraddizione chiede una sola riscrittura al provider, potenzialmente a pagamento. Se anche la seconda risposta è incoerente viene scartata. Gli esiti meccanici già registrati restano validi. I controlli non coprono tutte le possibili contraddizioni in linguaggio naturale.
+Prima di registrare una risposta, il server verifica i cambiamenti strutturati e alcune espressioni esplicite della narrazione. Per una contraddizione il server richiede una riscrittura, fino a due per le azioni e gli esiti Ironsworn già registrati. Ogni richiesta al provider può avere un costo. Il server scarta le risposte che restano incoerenti. Gli esiti meccanici già registrati restano validi. I controlli non coprono tutte le possibili contraddizioni in linguaggio naturale.
 
 Il riassunto automatico resta separato e si aggiorna ogni 150 messaggi. Se il proprietario salva un nuovo testo con `/riassunto testo`, la memoria e il riepilogo automatico precedenti vengono azzerati per ricostruire il contesto dalla correzione. In Ironsworn `/riprendi` recupera anche un’azione libera rimasta senza risposta dopo il salvataggio.
 
@@ -213,7 +213,7 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 | `/riassunto --aggiorna` | Il proprietario può anticipare l’aggiornamento senza attendere la soglia dei 150 messaggi. |
 | `/riassunto testo` | Il proprietario sostituisce il riepilogo. Un testo diverso azzera la memoria strutturata e il riepilogo automatico precedenti. |
 | `/correggi` | Il creatore apre la rettifica di scena e scheda in Ironsworn. |
-| `/riprendi` | In Ironsworn riprende la narrazione dell’ultima azione o dell’esito in sospeso per il personaggio selezionato. |
+| `/riprendi` | In Ironsworn riprende l’ultima azione o l’esito in sospeso senza ripetere il tiro. Premi una volta **Riprendi la narrazione** e attendi. Se il recupero automatico fallisce, il pannello mostra l’errore e permette un nuovo tentativo. |
 | `/help` / `/aiuto` | Mostra la guida comandi e le azioni disponibili |
 | `/help pdf` | Genera o apre la guida comandi in PDF A4 (`manuale_comandi_dnd.pdf`) |
 | `/inventario` | Mostra equipaggiamento, armi, armatura e monete d'oro |

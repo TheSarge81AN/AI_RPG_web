@@ -2498,6 +2498,7 @@ function appendIronswornAction(content, label, action, actor, adventureId, acces
   button.className = 'secondary';
   button.textContent = label;
   button.setAttribute('aria-label', accessibleLabel);
+  if (action === '/riprendi') button.dataset.resumeNarration = label;
   button.onclick = () => {
     if (activeId === adventureId) return sendAction({action, actor});
   };
@@ -2817,6 +2818,13 @@ async function sendAction(suggestion) {
   const send = document.getElementById('sendBtn');
   if (send.disabled) return;
   const startingDrawer = drawerRequestId;
+  const resuming = action.toLowerCase() === '/riprendi';
+  const resumeButtons = resuming ? document.querySelectorAll('[data-resume-narration]') : [];
+  for (const button of resumeButtons) {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Ripresa in corso…';
+  }
   const previousBecmiChoice = state?.adventures.find(item => item.id === adventureId)?.becmi_choices?.[0]?.id;
   send.disabled = true;
   document.getElementById('output').textContent = isExportCommand(action) ? 'Preparazione del download...' : 'Il Dungeon Master sta valutando...';
@@ -2945,9 +2953,14 @@ async function sendAction(suggestion) {
     const currentBecmiChoices = state.adventures.find(item => item.id === adventureId)?.becmi_choices;
     if (result.narration_missing) {
       const content = document.createElement('div');
-      content.textContent = 'Il DM non ha terminato la narrazione. Riprendila senza inviare di nuovo l’azione.';
+      const status = document.createElement('p');
+      status.setAttribute('role', 'status');
+      status.textContent = (resuming ? 'Ripresa non riuscita. ' : '') +
+        (result.narration_error || 'Il DM non ha terminato la narrazione.') +
+        ' L’azione è già salvata. Puoi riprendere senza ripeterla.';
+      content.append(status);
       appendIronswornAction(content, 'Riprendi la narrazione', '/riprendi', result.track_actor, adventureId);
-      openDrawer('Narrazione interrotta', content);
+      openDrawer('Narrazione interrotta', content, null, '/riprendi');
     } else if (returnedChoice && returnedChoice !== previousBecmiChoice &&
         returnedChoice === currentBecmiChoices?.[0]?.id && !actionActor.disabled &&
         drawerRequestId === refreshedDrawer && (startingDrawer === refreshedDrawer || becmiDrawerResolved)) {
@@ -2970,12 +2983,20 @@ async function sendAction(suggestion) {
   } catch(e) {
     if (activeId === adventureId) {
       document.getElementById('output').textContent = e.message;
-      if (e.status === 409 && activeDrawerCommand === 'becmi-scene' && suggestion?.id) {
+      if (resuming && activeDrawerCommand === '/riprendi') {
+        document.querySelector('#inventoryContent [role="status"]').textContent = e.message;
+      }
+      if (e.status === 409 && (resuming || (activeDrawerCommand === 'becmi-scene' && suggestion?.id))) {
         closeInventory();
         await refresh().catch(() => {});
       }
     }
   } finally {
+    for (const button of resumeButtons) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.textContent = button.dataset.resumeNarration;
+    }
     send.disabled = false;
   }
 }
