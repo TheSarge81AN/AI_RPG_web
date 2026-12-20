@@ -108,6 +108,7 @@ def prompt_sistema(adventure: dict, personaggi: list[dict]) -> str:
         "Descrivi i benefici come possibili finché il giocatore non ha tirato e scelto come recuperare. "
         "Termina chiedendo cosa fa il personaggio. Quando un messaggio contiene "
         "[ESITO DEL MOTORE] narra solo le conseguenze di quell'esito senza ricalcolarlo. "
+        "Per Paga il Prezzo narra soltanto i costi registrati dal motore. Non assegnare altri danni o stress. "
         "Se l'esito di Colpisci o Scontrati include il bonus di Arciere, aggiungi il danno "
         "indicato al danno del colpo e non chiedere di ritirare i dadi. "
         "Se è indicato il costo scelto di «Affronta un Pericolo», narra il successo e applica "

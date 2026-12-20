@@ -663,6 +663,27 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert web.IRONSWORN_DB.carica('Aela') == hero
 		assert manual('/riprendi')[0] == 409
 
+		hero['indicatori']['health'] = 5
+		web.IRONSWORN_DB.salva(hero)
+		calls = len(prompts)
+		price = manual('/prezzo')[1]['danger_choice']
+		table = f"/sceltamossa tabella {price['id']}"
+		roll = manual(table)[1]['roll_required']
+		status, data = manual(table, roll, [65])
+		cost = data['danger_choice']
+		assert manual('/sceltamossa')[1]['danger_choice'] == cost
+		assert len(cost['options']) == 5 and len(prompts) == calls
+		damage = f"/sceltamossa 2 {cost['id']}"
+		roll = manual(damage)[1]['roll_required']
+		status, data = manual(damage, roll, [6, 1, 2])
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 3
+		assert len(prompts) == calls
+		status, data = manual(f"/sceltamossa slancio {data['danger_choice']['id']}")
+		assert status == 200 and data['choice_resolved'] and len(prompts) == calls + 1
+		assert 'd100 65' in prompts[-1][0] and 'Salute -2' in prompts[-1][0]
+		assert manual(damage)[0] == 400
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 3
+
 		from web_py import web_suggestions
 		harm_proposal = {'storia': [{'role': 'model', 'parts': [{'text': 'Il guerriero ti ferisce.\n[AZIONE PROPOSTA: /danno 2]'}]}]}
 		assert web_suggestions.latest(harm_proposal, True)['action'] == '/danno 2'

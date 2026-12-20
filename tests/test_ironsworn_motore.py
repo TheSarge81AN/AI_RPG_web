@@ -347,6 +347,35 @@ class ScelteDopoTiroTests(unittest.TestCase):
             self.stato, attore, f"/{comando} {opzione} {attesa['id']}{argomento}", FakeRng(*dadi),
         )
 
+    def test_prezzo_danno_una_sola_volta(self):
+        self.tira("/prezzo")
+        self.scegli("tabella", 60)
+        self.assertIn("d100 60", self.tira("/sceltamossa"))
+        self.assertEqual(self.pg["indicatori"]["health"], 5)
+        precedente = sessione.scelta_mossa_in_attesa(self.stato, "Aela")["id"]
+        self.scegli("2", 6, 2, 3)
+        self.assertEqual(self.pg["indicatori"]["health"], 3)
+        with self.assertRaises(ValueError):
+            self.tira(f"/sceltamossa 2 {precedente}")
+        self.assertIn("d100 60", self.scegli("slancio"))
+        self.assertEqual(self.pg["indicatori"]["health"], 3)
+        self.assertIsNone(sessione.scelta_mossa_in_attesa(self.stato, "Aela"))
+
+    def test_prezzo_doppio_con_scelta_intermedia(self):
+        self.tira("/prezzo")
+        self.scegli("tabella", 99, 68, 69)
+        self.scegli("2", 6, 2, 3)
+        self.scegli("slancio")
+        self.scegli("1", 3, 2, 10)
+        self.assertEqual(self.pg["indicatori"]["health"], 3)
+        self.assertEqual(self.pg["indicatori"]["spirit"], 4)
+        self.assertIsNone(sessione.scelta_mossa_in_attesa(self.stato, "Aela"))
+
+    def test_prezzo_narrativo_senza_costo(self):
+        self.tira("/prezzo")
+        self.assertIn("d100 77", self.scegli("tabella", 77))
+        self.assertIsNone(sessione.scelta_mossa_in_attesa(self.stato, "Aela"))
+
     def test_provviste_finite_e_costi_individuali(self):
         alleata = pgmod.crea_personaggio("Mara", STAT, ASSET)
         sessione.aggiungi_personaggio(self.stato, alleata)

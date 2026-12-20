@@ -443,7 +443,18 @@ def _risolvi_scelta_mossa(stato, attore, pg, args, rng):
     testo = args[2].strip() if len(args) == 3 else ""
     if len(testo) > 280 or (testo and not opzione.campo):
         raise ValueError("Il testo della scelta non è valido.")
-    output, conclusa = scelte.risolvi(stato, pg, pending, opzione, testo, rng)
+    if pending["fase"] == "gravita_prezzo":
+        # Riusa il tiro completo, inclusi Slancio, registro e scelte a zero.
+        costo = f"/{pending['costo_prezzo']} {opzione.chiave}"
+        esito = _esegui_comando(stato, attore, costo, rng)
+        output = f"{pending['riepilogo']}\n{esito}"
+        successiva = scelta_mossa_in_attesa(stato, attore)
+        if successiva is not pending:
+            successiva.update(riepilogo=output, comando=pending["comando"], ritorna=pending.get("ritorna"))
+            return output
+        conclusa = True
+    else:
+        output, conclusa = scelte.risolvi(stato, pg, pending, opzione, testo, rng)
     if conclusa:
         if continuazione := pending.get("ritorna"):
             continuazione.update(id=uuid.uuid4().hex, riepilogo=output)

@@ -208,6 +208,10 @@ def opzioni(stato, pg, scelta):
         )
     if fase == "prezzo":
         return PREZZI
+    if fase == "gravita_prezzo":
+        tipo = scelta["costo_prezzo"]
+        return tuple(Opzione(str(n), f"Sopporta {n} {'danni' if tipo == 'danno' and n > 1 else tipo}")
+                     for n in range(1, 6))
     if fase == "legame_perso":
         return tuple(Opzione(f"legame-{indice}", f"Cancella il legame con «{nome}»")
                      for indice, nome in enumerate(pg.get("legami", []))) + (
@@ -364,10 +368,20 @@ def _prezzo(scelta, voce, testo, rng):
         return f"Oracolo (d100 {esito['tiro']}): {(prima if esito['si'] else seconda).strip()}"
     if voce.chiave == "tabella":
         esito = oracoli.tira_oracolo("moves/pay_the_price", rng)
+        tiri = [esito["tiro"]]
         righe = [f"Paga il Prezzo (d100 {esito['tiro']}): {esito['testo']}"]
         for _ in range(2 if esito["tiro"] >= 99 else int(esito["tiro"] <= 2)):
             nuovo = oracoli.tira_oracolo("moves/pay_the_price", rng)
+            tiri.append(nuovo["tiro"])
             righe.append(f"Nuovo tiro (d100 {nuovo['tiro']}): {nuovo['testo']}")
+        # Due esiti uguali aggravano lo stesso costo, senza un secondo addebito.
+        costi = dict.fromkeys("danno" if tiro <= 68 else "stress" for tiro in tiri if 60 <= tiro <= 76)
+        for tipo in reversed(costi):
+            scelta["ritorna"] = {
+                "comando": scelta["comando"], "mossa": "fate/pay_the_price",
+                "flusso": "fate/pay_the_price", "fase": "gravita_prezzo",
+                "costo_prezzo": tipo, "scelte": [], "ritorna": scelta.get("ritorna"),
+            }
         return "\n".join(righe)
     return "Prezzo scelto: " + (testo or "Il DM applica la conseguenza più coerente con la scena.")
 

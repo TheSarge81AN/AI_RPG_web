@@ -327,6 +327,8 @@ Le tabelle degli slot del Mago, dell’Elfo e del Chierico, le otto abilità del
 
 ### Ironsworn
 
+In **Paga il Prezzo**, se la tabella indica danno (60–68) o stress (69–76), scegli la gravità da 1 a 5 nel pannello. Il motore aggiorna la scheda e risolve il tiro di resistenza prima della narrazione. Puoi riaprire la scelta con `/sceltamossa` senza ritirare sulla tabella.
+
 Le Provviste sono condivise dai personaggi vivi del gruppo. Se i vecchi valori divergono, fa fede il primo personaggio vivo nell’ordine del gruppo. A zero si segna Impreparato. Con ulteriori perdite ogni giocatore sceglie come compensarle nel pannello, riapribile con `/sceltamossa`. In una comunità usa `/mossa Soggiorna cuore` e scegli Equipaggiarsi per rimuovere Impreparato.
 
 Dal menu **Comandi → /mosse** puoi inviare una mossa per il personaggio selezionato. Se la mossa richiede una statistica, un grado o un valore, completa prima i campi accanto al nome. **Tracce** apre gli obiettivi e **Avanza** apre la finestra degli XP. Le mosse automatiche o prive di un comando dedicato mostrano una nota. I tiri manuali e le scelte dopo il tiro seguono lo stesso flusso dei comandi digitati.
