@@ -28,6 +28,8 @@ flowchart TD
     PDF["moduli_pdf/ · moduli_ironsworn_pdf/"] --> M["ASIA/moduli.py"]
     M --> O
     O --> C["ASIA/cronaca.py"]
+    O --> E["ASIA/correzione.py"]
+    E --> MEM
     O --> R["ASIA/regista.py"]
     O --> N["ASIA/narratore.py"]
     O --> V["ASIA/continuita.py"]
@@ -47,7 +49,10 @@ Per trovare un intervento nel codice, parti da [web_py](web_py/) per comandi, pe
 ```mermaid
 flowchart TD
     A["Richiesta e verifica accesso"] --> B["Carica la singola avventura e applica il regolamento"]
-    B --> D{"Serve la narrazione?"}
+    B --> Q{"Rettifica Ironsworn?"}
+    Q -->|Sì| J["Mostra anteprima al creatore"]
+    J -->|Conferma valida| L["Salva memoria, scheda e cronaca insieme e azzera il piano"]
+    Q -->|No| D{"Serve la narrazione?"}
     D -->|No| UI["Risultato locale o scelta nel drawer"]
     UI -->|Scelta confermata| A
     D -->|Sì| C["Prepara modulo e riepilogo se dovuto"]
@@ -81,6 +86,7 @@ Il server identifica l’avventura e verifica i permessi. Il motore del regolame
 | `AZIONE` | Usa l’ultima azione, il contesto della partita e le istruzioni del regolamento. |
 | `ESITO` | Chiede al DM di rispettare l’esito registrato e le decisioni già prese. |
 | `RIPRESA` | Riutilizza l’ultimo esito Ironsworn in sospeso senza ritirare i dadi. |
+| `CORREZIONE` | Il creatore conferma una rettifica Ironsworn nel pannello. Il server ricontrolla i permessi e la versione della partita, poi salva senza chiamare il provider. |
 | `DOMANDA` | Risponde a `/dm` o `/info` e scarta gli aggiornamenti della memoria strutturata. La domanda e la risposta restano nella cronaca. |
 
 [La cronaca](ASIA/cronaca.py) aggiorna il riepilogo prima di preparare il contesto del turno. Dopo un riepilogo automatico può conservare fino a otto messaggi già riassunti, entro 12.000 caratteri. Così una risposta come «la seconda» può ancora riferirsi alle alternative offerte nella scena precedente.
@@ -104,6 +110,10 @@ Per ogni avventura, `stato_dungeon_json.asia_diagnostica` conserva gli ultimi 20
 Il primo turno ordinario di un salvataggio con regia precedente alla diagnostica controlla fino a otto scene negli ultimi venti messaggi, escludendo le domande fuori gioco. Prima della regia, ASIA può chiedere al provider di ricostruire posizione, presenti e conseguenze. Dopo la narrazione verifica anche gli esiti di viaggio e perdita di fiducia e alcune espressioni italiane associate a spostamenti, presenze e alleanze. Una semplice intenzione di viaggio non autorizza lo spostamento del gruppo.
 
 Ogni verifica può richiedere una chiamata aggiuntiva quando manca un aggiornamento. Il recupero usa gli stessi controlli di coerenza della memoria e non ripete le mosse. Se fallisce, ASIA conserva la scena, segna la memoria come `incompleta` e ritenta dalla cronaca recente. La rilevazione linguistica è parziale e il provider può omettere fatti. Controlla il risultato con `/memoria`.
+
+Le richieste esplicite di rettifica in Ironsworn passano per `/correggi` o per il riconoscimento di alcune formule in `/dm` e `/info`. Il pannello mostra una proposta modificabile. L’operazione `correggi` dell’endpoint di modifica personaggio usa i blocchi delle avventure coinvolte. Una conferma duplicata o superata viene respinta. La cronaca riporta i campi salvati e il registro ASIA indica che il piano deve essere rigenerato.
+
+Le azioni libere Ironsworn vengono registrate insieme alla richiesta di narrazione. Dopo un errore il giocatore può riprendere anche dopo un ricaricamento senza duplicare l’azione. Gli esiti già risolti seguono il percorso di ripresa senza nuovi tiri.
 
 Le domande fuori gioco vengono salvate insieme alla risposta. Se una narrazione di Ironsworn è in sospeso, prima usa `/riprendi` per risolverla.
 

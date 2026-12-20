@@ -355,6 +355,25 @@ script = """
 	check(!doc.body.classList.contains('inventory-open') && resume.hidden &&
 	  doc.getElementById('party').textContent.includes('Spirito 3/5'), 'Spirito aggiornato dopo la conferma');
   }
+  async function checkCorrection(doc) {
+    const page = doc.defaultView;
+    const request = '/dm modifica la memoria, sono già in viaggio verso Valle Scura';
+    await page.sendAction({action:request});
+    const drawer = doc.getElementById('inventoryContent');
+    const location = drawer.querySelector('input[name="luogo"]');
+    check(location?.value === 'In viaggio verso Valle Scura', 'posizione proposta');
+    check(location.getBoundingClientRect().right <= doc.documentElement.clientWidth, 'larghezza rettifica');
+    drawer.querySelector('button.secondary').click();
+    check(!doc.body.classList.contains('inventory-open'), 'annullamento rettifica');
+    await page.sendAction({action:'/correggi'});
+    check(!drawer.querySelector('input[name="luogo"]').value, 'annullamento senza modifiche');
+    drawer.querySelector('input[name="luogo"]').value = 'Valico';
+    await drawer.querySelector('form').onsubmit(new page.Event('submit', {cancelable:true}));
+    check(!doc.body.classList.contains('inventory-open'), 'salvataggio rettifica ' + drawer.textContent);
+    await page.sendAction({action:'/memoria'});
+    check(drawer.textContent.includes('Valico'), 'memoria aggiornata');
+    page.closeInventory();
+  }
   async function checkRecap(doc, adventureId, otherAdventureId) {
 	const page = doc.defaultView;
 	const recap = 'Mara ha visto i predoni partire.';
@@ -485,12 +504,14 @@ script = """
 	  await doc.getElementById('adminBack').onclick();
 	  await checkBecmiChoices(doc, 'becmi-mobile');
 	  await checkMomentum(doc, 'momentum-mobile');
+	  await checkCorrection(doc);
 	  await checkRecap(doc, 'momentum-mobile', 'momentum-wide');
 	  await checkAdvancement(doc, 'momentum-mobile');
 	  frame.remove();
 	}
 	await checkBecmiChoices(document, 'becmi-wide');
 	await checkMomentum(document, 'momentum-wide');
+	await checkCorrection(document);
 	await checkRecap(document, 'momentum-wide', 'momentum-mobile');
 	await checkAdvancement(document, 'momentum-wide');
 	document.body.dataset.testResult = 'PASS';

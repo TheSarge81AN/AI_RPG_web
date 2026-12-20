@@ -1,5 +1,6 @@
 """Handler HTTP del frontend D&D; la logica è mantenuta nel modulo core."""
 import logging
+from ASIA import correzione
 from ASIA.moduli import carica_modulo
 from ASIA.orchestratore import Turno
 from urllib.parse import parse_qs
@@ -415,7 +416,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 adventure_id = str(data.get("adventure_id", "")).strip()
                 name = str(data.get("character", "")).strip()
                 operation = data.get("operation")
-                if operation not in ("load", "save") or not adventure_id or not name:
+                if operation not in ("load", "save", "correggi") or not adventure_id or not name:
                     json_response(self, 400, {"error": "Richiesta di modifica non valida."})
                     return
                 if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
@@ -458,7 +459,26 @@ class WebHandler(BaseHTTPRequestHandler):
                             return
                         view = web_characters.editable_ironsworn_view if is_ironsworn else editable_character_view
                         current = view(hero)
+                        if operation == "correggi":
+                            if not is_ironsworn or hero.get("morto"):
+                                raise ValueError("Seleziona un personaggio Ironsworn vivo.")
+                            if data.get("baseline") != correzione.versione(adventure, hero):
+                                json_response(self, 409, {"error": "La partita è cambiata. Riapri /correggi."})
+                                return
+                            changes = core.orchestratore.correggi(adventure, hero, data.get("changes"))
+                            updated = web_characters.validate_ironsworn_edit(hero, changes) if changes else hero
+                            labels = correzione.SCENA | correzione.INDICATORI
+                            fields = ", ".join(labels[k] for k in data["changes"] if k in labels)
+                            message = f"[Correzione del creatore: {canonical} — campi aggiornati: {fields}.]"
+                            with DB.conn:
+                                if changes:
+                                    IRONSWORN_DB.salva(updated, commit=False)
+                                DB.salva_metadati_avventura(adventure, commit=False)
+                                DB.aggiungi_messaggio(adventure_id, "model", message, commit=False)
+                            current = view(updated)
                         if operation == "save":
+                            if adventure["stato_dungeon"].get("ironsworn", {}).get("narrazione_in_sospeso"):
+                                raise ValueError("Prima completa la narrazione con /riprendi.")
                             if data.get("baseline") != current:
                                 json_response(self, 409, {"error": "La scheda è cambiata nel frattempo. Chiudi e riaprila prima di salvare."})
                                 return

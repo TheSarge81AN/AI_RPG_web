@@ -5,7 +5,7 @@ from pathlib import Path
 import logging
 
 import memoria_narrativa
-from . import continuita
+from . import continuita, correzione
 from .cronaca import aggiorna_riassunto_automatico, righe_da_omettere
 from .moduli import allegato_pdf
 from .narratore import Narratore
@@ -20,6 +20,7 @@ class Turno(Enum):
     AZIONE = "sta valutando la scena"
     ESITO = "sta narrando l'esito"
     RIPRESA = "sta riprendendo la narrazione"
+    CORREZIONE = "sta verificando una rettifica"
     DOMANDA = "sta rispondendo alla domanda"
 
 
@@ -31,6 +32,16 @@ class Orchestratore:
         self.regista = Regista()
         self.narratore = Narratore()
 
+    def correggi(self, avventura, pg, modifiche):
+        # Percorso deterministico, senza chiamate al provider.
+        indicatori = correzione.applica(avventura, pg, modifiche)
+        stato = avventura["stato_dungeon"]
+        evento = {"riga": len(avventura["storia"]) + 1, "turno": Turno.CORREZIONE.name,
+                  "regista": "da_rigenerare", "narratore": "escluso", "storico": "escluso",
+                  "memoria": "rettificata", "svolta": True, "revisione": 0}
+        stato["asia_diagnostica"] = [*stato.get("asia_diagnostica", [])[-19:], evento]
+        return indicatori
+
     def esegui(self, genera, avventura, party, config, turno: Turno, istruzioni=""):
         try:
             return self._turno(genera, avventura, party, config, turno, istruzioni)
@@ -41,7 +52,7 @@ class Orchestratore:
 
     def _turno(self, genera, avventura, party, config, turno, istruzioni):
         motore = avventura.get("stato_dungeon", {}).get("motore", "dnd")
-        if motore not in self._regolamenti or not isinstance(turno, Turno):
+        if motore not in self._regolamenti or not isinstance(turno, Turno) or turno is Turno.CORREZIONE:
             raise ValueError("Regolamento o tipo di turno non supportato da ASIA.")
         storia = avventura.get("storia")
         if not storia or storia[-1].get("role") != "user":

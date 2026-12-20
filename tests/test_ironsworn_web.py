@@ -802,6 +802,45 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		saved = web.IRONSWORN_DB.carica('Aela')
 		assert saved['xp_spesa'] == 5
 		assert sum(asset['id'] == 'path/animal_kin' for asset in saved['asset']) == 1
+		question = '/dm modifica la memoria, sono già in viaggio verso Valle Scura, ho anche perso 2 punti in salute'
+		calls = len(prompts)
+		assert send(adv, question, b)[0] == 403
+		before = web.safe_adventures()[adv]['storia']
+		status, proposal = send(adv, question)
+		assert status == 200 and len(prompts) == calls, proposal
+		draft = proposal['correction']
+		assert draft['values']['luogo'] == 'In viaggio verso Valle Scura'
+		assert draft['values']['health'] == saved['indicatori']['health']
+		assert web.safe_adventures()[adv]['storia'] == before
+		path = '/api/adventure/character-edit'
+		update = {'adventure_id':adv, 'character':'Aela', 'operation':'correggi',
+				  'baseline':draft['baseline'], 'changes':{'luogo':draft['values']['luogo'], 'presenti':'', 'health':3}}
+		assert request(path, b, update)[0] == 403
+		for bad in ({'health':6}, {'xp':8}, {'luogo':'[MEMORIA]'}):
+			assert request(path, a, dict(update, changes=bad))[0] == 400
+		assert web.safe_adventures()[adv]['storia'] == before
+		status, result, _ = request(path, a, update)
+		assert status == 200, result
+		assert request(path, a, update)[0] == 409
+		state = web.safe_adventures()[adv]['stato_dungeon']
+		assert 'asia_regia' not in state and state['asia_diagnostica'][-1]['turno'] == 'CORREZIONE'
+		assert state['memoria_narrativa']['mondo']['luogo'] == 'In viaggio verso Valle Scura'
+		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 3
+		assert send(adv, '/correggi Salute a 4')[1]['correction']['values']['health'] == 4
+		assert send(adv, '/dm comunica al regista la posizione dell’avventura')[1]['correction']
+		before = web.safe_adventures()[adv]['storia']
+		with patch.object(web.game, 'chiama_gemini', side_effect=TimeoutError()):
+			status, data = send(adv, 'Cerco di avanzare verso Valle Scura')
+			assert status == 200 and data['narration_missing'], data
+			assert send(adv, '/riprendi')[1]['narration_missing']
+			assert send(adv, 'Riprovo')[0] == 409
+			view = next(v for v in request('/api/state', a)[1]['adventures'] if v['id'] == adv)
+			assert view['narration_pending'] and view['danger_resumptions'] == [{'actor':'Aela','command':'/riprendi'}]
+		assert send(adv, '/riprendi')[1]['narration_resumed']
+		assert len(web.safe_adventures()[adv]['storia']) == len(before) + 2
+		assert send(adv, '/riprendi')[0] == 409
+		assert regie[-1]['memoria']['mondo']['luogo'] == 'In viaggio verso Valle Scura'
+
 	finally:
 		server.shutdown()
 		thread.join()

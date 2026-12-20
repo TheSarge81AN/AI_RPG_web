@@ -19,6 +19,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote as url_quote, urlsplit
 
+from ASIA import correzione
 from ASIA.moduli import allegato_pdf, carica_modulo
 from ASIA.orchestratore import Orchestratore, Turno
 import db_backend
@@ -353,13 +354,29 @@ def ironsworn_narrate(adventure, party, key, text, turno, *, user_saved=False,
 def narra_esito_registrato(adventure, party, key, message=None):
     pending = ironsworn_avventura.stato_avventura(adventure)["narrazione_in_sospeso"]
     try:
-        ironsworn_narrate(adventure, party, key, message,
-                          Turno.RIPRESA if message is None else Turno.ESITO,
+        turno = Turno.RIPRESA if message is None else Turno.ESITO
+        if pending.get("azione"):
+            turno = Turno.AZIONE
+        ironsworn_narrate(adventure, party, key, message, turno,
                           user_saved=True, esito_prompt=pending["istruzioni"])
     except Exception as exc:
         web_actions.LOGGER.warning("Narrazione dell'esito interrotta (%s)", type(exc).__name__)
         return False
     return True
+
+
+def narra_azione_ironsworn(adventure, party, key, user, actor, message):
+    allegato_pdf(adventure, key)
+    session = ironsworn_avventura.stato_avventura(adventure)
+    session["narrazione_in_sospeso"] = {
+        "attore": actor, "riga": len(adventure["storia"]) + 1, "azione": True, "istruzioni": "",
+    }
+    with LOCK, DB.conn:
+        DB.aggiungi_messaggio(adventure["id"], "user", message, commit=False)
+        DB.salva_metadati_avventura(adventure, commit=False)
+    narrated = narra_esito_registrato(adventure, party, key, message)
+    return 200, {"ok": True, "adventure": adventure_view(adventure, user),
+                 "track_actor": actor, "narration_missing": not narrated}
 
 
 def perform_ironsworn_action(
@@ -371,7 +388,6 @@ def perform_ironsworn_action(
         return 403, {"error": "Unisciti all'avventura prima di inviare azioni."}
 
     party = ironsworn_party(adventure)
-    ironsworn_personaggio.condividi_provviste(party)
     names = [pg["nome"] for pg in party]
     owned = {pg["nome"] for pg in party if IRONSWORN_DB.proprietario(pg["nome"]) == user["id"]}
     alive_owned = {name for name in owned if not next(pg for pg in party if pg["nome"] == name).get("morto")}
@@ -385,10 +401,23 @@ def perform_ironsworn_action(
         return 409, {"error": "La modalità di lancio è cambiata. Ripeti il comando."}
     if manual_roll is not None and command in ironsworn_avventura.COMANDI_DM:
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
+    question = action.strip()[len(command) + 1:].strip() if command else ""
+    if command == "correggi" or (command in ironsworn_avventura.COMANDI_DM and correzione.RICHIESTA.search(question)):
+        if manual_roll is not None or suggestion_id is not None:
+            raise ValueError("Invia la rettifica separatamente.")
+        if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
+            return 403, {"error": "Solo il creatore dell’avventura può confermare una rettifica."}
+        target = selected_actor or AUTH_STORE.member_character(user["id"], adventure_id)
+        if not target and len(names) == 1:
+            target = names[0]
+        pg = next((p for p in party if p["nome"] == target and not p.get("morto")), None)
+        if not pg:
+            raise ValueError("Seleziona il personaggio da correggere.")
+        return 200, {"ok": True, "correction": correzione.proposta(adventure, pg, question)}
+    ironsworn_personaggio.condividi_provviste(party)
     if command in ironsworn_avventura.COMANDI_DM:
         if ironsworn_avventura.stato_avventura(adventure).get("narrazione_in_sospeso"):
             return 409, {"error": "Riprendi la narrazione con /riprendi prima di chiedere al DM."}
-        question = action.strip()[len(command) + 1:].strip()
         if not question:
             return 400, {"error": "Scrivi una domanda dopo /dm o /info."}
         key = api_key_active()
@@ -410,6 +439,10 @@ def perform_ironsworn_action(
         narration, action = prefix.strip(), last_line.strip()
         command = "giuramento"
     session = ironsworn_avventura.stato_avventura(adventure)
+    if session.get("narrazione_in_sospeso") and command not in (
+        "riprendi", "mosse", "scheda", "tracce", "inventario", "zaino", "help", "aiuto",
+    ):
+        return 409, {"error": "Riprendi la narrazione con /riprendi prima di continuare."}
     if command in (None, "modalita") and (pending_roll := next(
         (roll for roll in session["tiro_in_sospeso"].values() if "comando" in roll), None
     )):
@@ -428,9 +461,8 @@ def perform_ironsworn_action(
         if not key:
             return 400, {"error": "Chiave del provider IA non configurata."}
         group_names = ", ".join(name for name in names if name in alive_owned)
-        ironsworn_narrate(adventure, party, key, web_actions.group_action_message(action, group_names),
-                         Turno.AZIONE)
-        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
+        actor = next(name for name in names if name in alive_owned)
+        return narra_azione_ironsworn(adventure, party, key, user, actor, web_actions.group_action_message(action, group_names))
     requested = requested or selected_actor
     actor = requested or AUTH_STORE.member_character(user["id"], adventure_id)
     actor = next((name for name in names if actor and name.casefold() == actor.casefold()), None)
@@ -454,8 +486,9 @@ def perform_ironsworn_action(
         text = last["parts"][0]["text"] if last and last["role"] == "user" else ""
         pending = session.get("narrazione_in_sospeso") or {}
         if (pending.get("attore") != actor or pending.get("riga") != len(adventure["storia"])
-                or action.strip().casefold() != "/riprendi" or not text.startswith(f"[{actor}] ")
-                or "\n[ESITO DEL MOTORE]\n" not in text):
+                or action.strip().casefold() != "/riprendi"
+                or not text.startswith((f"[{actor}] ", "[Gruppo] "))
+                or (not pending.get("azione") and "\n[ESITO DEL MOTORE]\n" not in text)):
             return 409, {"error": "Nessun esito in attesa di narrazione per questo personaggio."}
         key = api_key_active()
         if not key:
@@ -515,12 +548,11 @@ def perform_ironsworn_action(
     key = api_key_active() if narrative else None
     if narrative and not key and original_command not in ("danno", "stress", "prezzo"):
         return 400, {"error": "Chiave del provider IA non configurata."}
-    if key:
+    if key and command is not None:
         allegato_pdf(adventure, key)
     if command is None:
         AUTH_STORE.set_member_character(user["id"], adventure_id, actor)
-        ironsworn_narrate(adventure, party, key, f"[{actor}] {action}", Turno.AZIONE)
-        return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
+        return narra_azione_ironsworn(adventure, party, key, user, actor, f"[{actor}] {action}")
 
     actor_pg = next(pg for pg in party if pg["nome"] == actor)
     other_sheets = {pg["nome"]: deepcopy(pg) for pg in party if pg is not actor_pg}
@@ -849,6 +881,12 @@ def build_api_state(user):
                 and ((roll := ironsworn_sessione.tiro_in_attesa(session, pg["nome"])) or
                      (choice := ironsworn_sessione.scelta_mossa_in_attesa(session, pg["nome"])))
             ]
+            if pending := session.get("narrazione_in_sospeso"):
+                view["danger_pending"] = True
+                view["narration_pending"] = True
+                actor = pending["attore"]
+                if iron_owners.get(actor) == user["id"]:
+                    view["danger_resumptions"].append({"actor": actor, "command": "/riprendi"})
         view["online_member_count"] = online_counts.get(adventure["id"], 0)
         revision_data = [adventure["revisione_cronaca"], {k: v for k, v in view.items() if k != "storia"}]
         if view["joined"]:

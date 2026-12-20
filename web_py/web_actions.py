@@ -675,6 +675,8 @@ def perform_action(
                 return 200, {"ok": True, "slash": True, "output": output}
             if not AUTH_STORE.is_adventure_owner(user["id"], adventure_id):
                 return 403, {"error": "Solo il proprietario dell’avventura può salvare il riassunto."}
+            if is_ironsworn and state.get("ironsworn", {}).get("narrazione_in_sospeso"):
+                return 409, {"error": "Usa /riprendi prima di cambiare il riassunto."}
             if recap.casefold() == "--aggiorna":
                 if righe_coperte_riassunto(adventure) == len(adventure["storia"]):
                     return 200, {"ok": True, "slash": True, "output": "Il riassunto copre già tutta la cronaca."}

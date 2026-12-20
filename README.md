@@ -102,7 +102,7 @@ A ogni turno il DM riceve una selezione di memoria di circa 10.000 caratteri al 
 
 Prima di registrare una risposta, il server verifica i cambiamenti strutturati e alcune espressioni esplicite della narrazione. Se rileva una contraddizione chiede una sola riscrittura al provider, potenzialmente a pagamento. Se anche la seconda risposta è incoerente viene scartata. Gli esiti meccanici già registrati restano validi. I controlli non coprono tutte le possibili contraddizioni in linguaggio naturale.
 
-Il riassunto automatico resta separato e si aggiorna ogni 150 messaggi. Se il proprietario salva un nuovo testo con `/riassunto testo`, la memoria e il riepilogo automatico precedenti vengono azzerati per ricostruire il contesto dalla correzione. In Ironsworn `/riprendi` recupera la narrazione interrotta dell’ultimo esito registrato.
+Il riassunto automatico resta separato e si aggiorna ogni 150 messaggi. Se il proprietario salva un nuovo testo con `/riassunto testo`, la memoria e il riepilogo automatico precedenti vengono azzerati per ricostruire il contesto dalla correzione. In Ironsworn `/riprendi` recupera anche un’azione libera rimasta senza risposta dopo il salvataggio.
 
 ### Interfaccia web
 
@@ -212,7 +212,8 @@ Durante la partita puoi digitare comandi naturali per il DM oppure utilizzare i 
 | `/riassunto` | Leggi il riepilogo del proprietario e gli aggiornamenti automatici. |
 | `/riassunto --aggiorna` | Il proprietario può anticipare l’aggiornamento senza attendere la soglia dei 150 messaggi. |
 | `/riassunto testo` | Il proprietario sostituisce il riepilogo. Un testo diverso azzera la memoria strutturata e il riepilogo automatico precedenti. |
-| `/riprendi` | In Ironsworn riprende la narrazione dell’ultimo esito in sospeso per il personaggio selezionato. |
+| `/correggi` | Il creatore apre la rettifica di scena e scheda in Ironsworn. |
+| `/riprendi` | In Ironsworn riprende la narrazione dell’ultima azione o dell’esito in sospeso per il personaggio selezionato. |
 | `/help` / `/aiuto` | Mostra la guida comandi e le azioni disponibili |
 | `/help pdf` | Genera o apre la guida comandi in PDF A4 (`manuale_comandi_dnd.pdf`) |
 | `/inventario` | Mostra equipaggiamento, armi, armatura e monete d'oro |
@@ -242,6 +243,7 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 │   ├── regista.py                # Pianifica sviluppi alternativi per avventura
 │   ├── narratore.py              # Interpreta la scena e segnala le svolte
 │   ├── orchestratore.py          # Coordina i turni web di entrambi i regolamenti
+│   ├── correzione.py             # Rettifiche confermate dal creatore in Ironsworn
 │   ├── continuita.py             # Recupero delle variazioni di scena omesse
 │   ├── cronaca.py                # Riepiloghi e messaggi da inviare
 │   └── moduli.py                 # Caricamento PDF e verifica delle scansioni
@@ -329,6 +331,10 @@ Le opzioni 5e e la tabella PE per grado di sfida riutilizzano materiale dello SR
 Le tabelle degli slot del Mago, dell’Elfo e del Chierico, le otto abilità del Ladro e la matrice di attacco seguono la *Rules Cyclopedia* (capitoli 2 e 8). Per la verifica dei valori numerici sono state confrontate le trascrizioni [rc-sheets](https://github.com/itaiag/rc-sheets/tree/75da766a55f7e3354e095c388088f8089cdbb24e/data) e [becmi](https://github.com/snafuprinzip/becmi/tree/29051ab68774813835ced0baead82ad529bdc43e/classes). Per gli slot discordanti del Mago è stata usata la prima. Druido e Paladino mantengono le progressioni personalizzate. Il limite di un livello per avventura viene registrato dal primo avanzamento effettuato con questa versione.
 
 ### Ironsworn
+
+Per correggere la partita seleziona il personaggio e invia `/correggi`. Anche una richiesta come `/dm modifica la memoria, sono già in viaggio verso Valle Scura, Salute a 3` apre il pannello. Verifica posizione, situazione, PNG presenti, Salute, Spirito e Slancio. Se cambia la posizione proposta, reinserisci i PNG che accompagnano il gruppo. Indica i valori finali. Una frase come «ho perso 2 punti» lascia la Salute invariata per evitare doppi addebiti.
+
+Solo il creatore può confermare. Annullando, nulla cambia. La conferma aggiorna la memoria dell’avventura e gli eventuali valori della scheda, anche se il personaggio partecipa ad altre avventure. Il Regista preparerà un nuovo piano al prossimo turno narrativo. Controlla con `/memoria` e `/scheda`. Se un tiro, una scelta o una narrazione sono in sospeso, concludili prima della rettifica.
 
 In **Paga il Prezzo**, se la tabella indica danno (60–68) o stress (69–76), scegli la gravità da 1 a 5 nel pannello. Il motore aggiorna la scheda e risolve il tiro di resistenza prima della narrazione. Puoi riaprire la scelta con `/sceltamossa` senza ritirare sulla tabella.
 

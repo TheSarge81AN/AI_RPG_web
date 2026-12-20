@@ -121,7 +121,8 @@ const IRONSWORN_COMMANDS = [
   {label:'/costopericolo', value:'/costopericolo', description:'Riprendi la scelta del costo di «Affronta un Pericolo».'},
   {label:'/sceltacombattimento', value:'/sceltacombattimento', description:'Riprendi la scelta di combattimento in sospeso.'},
   {label:'/sceltasoggiorno', value:'/sceltasoggiorno', description:'Riprendi la scelta di recupero di Soggiorna.'},
-  {label:'/riprendi', value:'/riprendi', description:'Riprendi la narrazione dell’ultimo esito senza ripetere il tiro.'},
+  {label:'/correggi', value:'/correggi', description:'Rettifica posizione, presenti e indicatori. Solo per il creatore.'},
+  {label:'/riprendi', value:'/riprendi', description:'Riprendi la narrazione senza ripetere l’azione o il tiro.'},
   {label:'/sceltamossa', value:'/sceltamossa', description:'Riprendi una scelta dopo il tiro.'},
   {label:'/stress [n]', value:'/stress ', description:'Sopporta lo Stress con il personaggio selezionato.'},
   {label:'/prezzo', value:'/prezzo', description:'Scegli come risolvere Paga il Prezzo.'},
@@ -1493,6 +1494,7 @@ function renderActive(allowAutoScroll = true) {
   }
   for (const {actor, command} of adv?.danger_resumptions || []) {
     const label = {
+      '/riprendi': 'Riprendi la narrazione',
       '/slancio': 'Riprendi la scelta dello Slancio',
       '/ritiroarciere': 'Riprendi la raffica di Arciere',
       '/costopericolo': 'Scegli il costo del tiro',
@@ -1503,7 +1505,9 @@ function renderActive(allowAutoScroll = true) {
     appendIronswornAction(resumptions, label, command, actor, adv.id, `${label} per ${actor}`);
   }
   if (adv?.danger_pending && !resumptions.hasChildNodes()) {
-    resumptions.textContent = 'Il gruppo è in attesa di una scelta per il tiro.';
+    resumptions.textContent = adv.narration_pending
+      ? 'Il gruppo è in attesa della ripresa della narrazione.'
+      : 'Il gruppo è in attesa di una scelta per il tiro.';
   }
   const messages = document.getElementById('messages');
   const party = document.getElementById('party');
@@ -2737,6 +2741,72 @@ function showIronswornMoves(moves, actor, adventureId) {
   openDrawer('Mosse di ' + actor, list, null, '/mosse');
 }
 
+function showCorrection({actor, baseline, current, values}, adventureId) {
+  const form = document.createElement('form');
+  const help = document.createElement('p');
+  help.textContent = 'Controlla i valori finali. I danni già registrati non vanno sottratti di nuovo.';
+  form.append(help);
+  const fields = {};
+  const labels = {luogo:'Posizione', situazione:'Situazione', presenti:'PNG presenti (separati da virgole)',
+    health:'Salute', spirit:'Spirito', slancio:'Slancio'};
+  for (const [name, title] of Object.entries(labels)) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.name = name;
+    if (typeof current[name] === 'number') {
+      input.type = 'number';
+      input.min = name === 'slancio' ? -6 : 0;
+      input.max = name === 'slancio' ? 10 : 5;
+      input.required = true;
+    } else {
+      input.maxLength = 360;
+    }
+    input.value = values[name];
+    fields[name] = input;
+    label.append(title + ' · ora ' + (current[name] === '' ? '—' : current[name]), input);
+    form.append(label);
+  }
+  const error = document.createElement('p');
+  error.setAttribute('role', 'alert');
+  const confirm = document.createElement('button');
+  confirm.type = 'submit';
+  confirm.textContent = 'Conferma rettifica';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'secondary';
+  cancel.textContent = 'Annulla';
+  cancel.onclick = closeInventory;
+  form.append(error, confirm, cancel);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (activeId !== adventureId || confirm.disabled || !form.reportValidity()) return;
+    const changes = {};
+    for (const [name, input] of Object.entries(fields)) {
+      const value = input.type === 'number' ? input.valueAsNumber : input.value.trim();
+      if (value !== current[name]) changes[name] = value;
+    }
+    if (!Object.keys(changes).length) {
+      error.textContent = 'Nessuna modifica da salvare.';
+      return;
+    }
+    if ('luogo' in changes) changes.presenti = fields.presenti.value.trim();
+    confirm.disabled = cancel.disabled = true;
+    try {
+      await api('/api/adventure/character-edit', {adventure_id:adventureId, character:actor,
+        operation:'correggi', baseline, changes});
+    } catch (e) {
+      error.textContent = e.message;
+      confirm.disabled = cancel.disabled = false;
+      return;
+    }
+    if (activeId !== adventureId) return;
+    if (form.isConnected) closeInventory();
+    document.getElementById('output').textContent = 'Rettifica salvata. Il Regista aggiornerà il piano al prossimo turno.';
+    await refresh().catch(reportPollingError);
+  };
+  openDrawer('Rettifica di ' + actor, form, null, 'correggi');
+}
+
 async function sendAction(suggestion) {
   if (!activeId) { alert('Seleziona un\'avventura.'); return; }
   const adventureId = activeId;
@@ -2789,6 +2859,10 @@ async function sendAction(suggestion) {
     }
     const output = document.getElementById('output');
     output.textContent = '';
+    if (result.correction) {
+      if (drawerRequestId === startingDrawer) showCorrection(result.correction, adventureId);
+      return;
+    }
     if (result.moves) {
       if (drawerRequestId === startingDrawer) showIronswornMoves(result.moves, result.track_actor, adventureId);
       return;
@@ -2871,7 +2945,7 @@ async function sendAction(suggestion) {
     const currentBecmiChoices = state.adventures.find(item => item.id === adventureId)?.becmi_choices;
     if (result.narration_missing) {
       const content = document.createElement('div');
-      content.textContent = 'Esito registrato. Il DM non ha terminato la narrazione. Puoi riprenderla senza ripetere il tiro.';
+      content.textContent = 'Il DM non ha terminato la narrazione. Riprendila senza inviare di nuovo l’azione.';
       appendIronswornAction(content, 'Riprendi la narrazione', '/riprendi', result.track_actor, adventureId);
       openDrawer('Narrazione interrotta', content);
     } else if (returnedChoice && returnedChoice !== previousBecmiChoice &&
