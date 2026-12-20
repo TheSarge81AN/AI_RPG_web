@@ -191,3 +191,123 @@ def test_due_riepiloghi_con_piano_e_modulo(asia):
     assert dati["riepilogo_automatico"] in genera.call_args.args[2]
     assert dati["cronaca"][-1]["testo"] == "Lo saluto."
     assert adv["stato_dungeon"][KEY]["revisione"] == 2
+
+
+def test_riallineamento_legacy_prima_della_regia(asia):
+    adv = partita("ironsworn")
+    stato = adv["stato_dungeon"]
+    stato[KEY] = {"piano": PIANO, "revisione": 2, "segnale": "vecchio"}
+    stato[memoria_narrativa.KEY] = {"mondo": {"luogo": "Voldir", "presenti": ["Kael"]}}
+    stato["ironsworn"] = {"tracce": [{"id": "v", "tipo": "viaggio", "nome": "Valle Scura"}]}
+    adv["storia"] += [
+        messaggio("Skerry ha deciso di ritirare il proprio sostegno.", "model"),
+        messaggio("Proseguo."), messaggio("Ti rimetti in marcia verso la Valle Scura.", "model"),
+        messaggio("[Domanda fuori gioco - A] Dove sono?"), messaggio("Risposta privata", "model"),
+        messaggio("Esamino il sentiero."),
+    ]
+    correzione = {"mondo": {"luogo": "Valico", "presenti": [], "situazione": "in viaggio"},
+                  "transizione": "Partenza", "conseguenze": {"Skerry": "Sostegno ritirato"}}
+    genera = Mock(side_effect=[json.dumps(correzione), json.dumps(PIANO), "Piove."])
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    assert "Risposta privata" not in str(genera.call_args_list[0].args[0])
+    memoria = richiesta(genera.call_args_list[1])["memoria"]
+    assert memoria["mondo"] == correzione["mondo"]
+    assert "Skerry" in memoria["conseguenze"]
+    assert stato["asia_diagnostica"][-1]["storico"] == "ricostruita"
+    assert stato[KEY]["revisione"] == 3
+
+
+@pytest.mark.parametrize("campo,valore", [
+    ("mondo", {"presenti": ["Mara"]}),
+    ("fazioni", {"Consiglio": {"rapporti": "ostile"}}),
+    ("png", {"Kael": {"relazioni": "alleato"}}),
+])
+def test_regia_rinnovata_senza_marcatore_svolta(asia, campo, valore):
+    adv = partita()
+    piano = json.dumps(PIANO)
+    genera = Mock(side_effect=[piano, "Cambia.\n[MEMORIA] " + json.dumps({campo: valore}), piano, "Fine."])
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    assert adv["stato_dungeon"][KEY]["revisione"] == 2
+
+
+def test_tappa_confermata_e_recupero_senza_ritiro(asia):
+    adv = partita("ironsworn")
+    adv["storia"] = [messaggio("[Erding] /mossa\n[ESITO DEL MOTORE]\nProgresso registrato: viaggio · Valle Scura")]
+    stato = adv["stato_dungeon"]
+    stato[memoria_narrativa.KEY] = {"mondo": {"luogo": "Voldir"}}
+    scena = "Il sentiero entra nella gola."
+    patch = {"mondo": {"luogo": "Gola", "presenti": []}, "transizione": "Prima tappa"}
+    genera = Mock(side_effect=[json.dumps(PIANO), scena, json.dumps(patch)])
+    assert asia.esegui(genera, adv, [], None, Turno.ESITO) == scena
+    assert stato[memoria_narrativa.KEY]["mondo"]["luogo"] == "Gola"
+    assert stato["asia_diagnostica"][-1]["memoria"] == "integrata"
+
+
+def test_continuita_indisponibile_e_ripresa(asia):
+    adv = partita()
+    stato = adv["stato_dungeon"]
+    scena = "Mara si unisce a te."
+    genera = Mock(side_effect=[json.dumps(PIANO), scena, TimeoutError(),
+                               '{"mondo":{"presenti":["Mara"]}}', json.dumps(PIANO), "Riparti."])
+    assert asia.esegui(genera, adv, [], None, Turno.AZIONE) == scena
+    assert stato["asia_diagnostica"][-1]["memoria"] == "incompleta"
+    adv["storia"] += [messaggio(scena, "model"), messaggio("Proseguo.")]
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    assert stato[memoria_narrativa.KEY]["mondo"]["presenti"] == ["Mara"]
+    assert "tradito" not in str(stato["asia_diagnostica"])
+
+
+def test_nuovo_viaggio_interrompe_attesa_regia(asia):
+    adv = partita("ironsworn")
+    stato = adv["stato_dungeon"]
+    stato["ironsworn"] = {"tracce": []}
+    genera = Mock(side_effect=[TimeoutError(), "Attendi.", json.dumps(PIANO), "Un ponte."])
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    stato["ironsworn"]["tracce"].append({"tipo": "viaggio", "nome": "Valle Scura", "id": "v"})
+    asia.esegui(genera, adv, [], None, Turno.ESITO)
+    assert richiesta(genera.call_args_list[2])["viaggi_aperti"][0]["nome"] == "Valle Scura"
+    assert stato["asia_diagnostica"][-1]["regista"] == "nuovo"
+
+
+def test_diagnostica_limitata_e_domande_senza_regia(asia):
+    adv = partita()
+    genera = Mock(return_value="Risposta.")
+    for _ in range(22):
+        asia.esegui(genera, adv, [], None, Turno.DOMANDA)
+    registro = adv["stato_dungeon"]["asia_diagnostica"]
+    assert len(registro) == 20
+    assert genera.call_count == 22
+    assert all(r["regista"] == "escluso" and r["memoria"] == "esclusa" for r in registro)
+
+
+def test_piano_di_viaggio_non_salvato_se_fallisce_la_scena(asia):
+    adv = partita("ironsworn")
+    adv["stato_dungeon"]["ironsworn"] = {"tracce": []}
+    prima = deepcopy(adv)
+    piano = dict(PIANO, viaggio={"nuovo": True, "destinazione": "Valle Scura"})
+    genera = Mock(side_effect=[json.dumps(piano), TimeoutError()])
+    with pytest.raises(TimeoutError):
+        asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    assert adv == prima
+
+
+def test_perdita_fiducia_senza_svolta_o_memoria(asia):
+    adv = partita("ironsworn")
+    adv["storia"] = [messaggio("[Erding] /mossa\n[ESITO DEL MOTORE]\nPaga il Prezzo (d100 5): Una comunità perde fede in te.")]
+    patch = {"conseguenze": {"Skerry": "Il consiglio chiude i contatti."}}
+    piano = json.dumps(PIANO)
+    genera = Mock(side_effect=[piano, "Skerry chiude i contatti.", json.dumps(patch), piano, "Attendi."])
+    risposta = asia.esegui(genera, adv, [], None, Turno.ESITO)
+    adv["storia"] += [messaggio(risposta, "model"), messaggio("Attendo.")]
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    assert richiesta(genera.call_args_list[3])["memoria"] == patch
+
+
+def test_solo_intenzione_non_sposta_il_gruppo(asia):
+    adv = partita()
+    adv["stato_dungeon"]["memoria_narrativa"] = {"mondo": {"luogo": "Voldir"}}
+    genera = Mock(side_effect=[json.dumps(PIANO), "Potresti partire per la Valle Scura."])
+    asia.esegui(genera, adv, [], None, Turno.AZIONE)
+    assert genera.call_count == 2
+    assert adv["stato_dungeon"]["memoria_narrativa"]["mondo"]["luogo"] == "Voldir"

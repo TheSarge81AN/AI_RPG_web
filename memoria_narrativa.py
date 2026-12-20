@@ -25,6 +25,9 @@ Ricostruisci i fatti importanti già confermati alla prima occasione, poi invia 
 Usa nomi stabili. Ogni attributo è testo breve, tranne mondo.presenti (lista completa di PNG
 vivi in scena alla fine del turno). Usa mondo.luogo per il luogo raggiunto, non la destinazione.
 Se cambi luogo, narra il passaggio, indica anche transizione (breve motivo) e aggiorna presenti.
+A ogni partenza registra la posizione lungo il percorso e la situazione, senza anticipare l'arrivo.
+Quando qualcuno entra o esce dalla scena aggiorna sempre mondo.presenti, anche se diventa [].
+Per cambi di alleanza, fiducia o sostegno aggiorna fazioni e conseguenze con causa ed effetto.
 Per ogni spostamento aggiorna anche luogo dei PNG coinvolti. Indica transizione anche per
 ricostruzioni, cambi di controllo o rifondazioni. Usa distrutto e sciolta per luoghi e fazioni
 cessati. Non attribuire a una fazione sciolta il controllo di luoghi.

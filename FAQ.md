@@ -10,7 +10,7 @@ Il piano è salvato nel database dell’avventura. Il provider lo riceve quando 
 
 ## I due agenti raddoppiano le richieste?
 
-Nei turni ordinari il Narratore riutilizza le indicazioni disponibili. Ogni nuova pianificazione aggiunge una chiamata allo stesso provider e può aumentare tempi e consumo della quota, soprattutto con un PDF allegato. Restano possibili richieste per il riepilogo e la correzione di contraddizioni.
+Nei turni ordinari il Narratore riutilizza le indicazioni disponibili. Ogni nuova pianificazione aggiunge una chiamata allo stesso provider e può aumentare tempi e consumo della quota, soprattutto con un PDF allegato. Restano possibili richieste per il riepilogo e la correzione di contraddizioni. Quando rileva possibili omissioni, ASIA può inviare allo stesso provider una selezione della memoria, il gruppo e le scene recenti o la scena appena narrata con il relativo esito. Questa verifica aggiuntiva consuma quota.
 
 ## Cosa succede ai PDF esterni?
 

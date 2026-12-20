@@ -290,7 +290,7 @@ def ironsworn_narrate(adventure, party, key, text, turno, *, user_saved=False,
     suggest = turno is not Turno.DOMANDA
     if text is not None:
         adventure["storia"].append({"role": "user", "parts": [{"text": text}]})
-    if text is not None and not user_saved:
+    if suggest and text is not None and not user_saved:
         with LOCK:
             DB.aggiungi_messaggio(adventure["id"], "user", text)
 
@@ -341,7 +341,10 @@ def ironsworn_narrate(adventure, party, key, text, turno, *, user_saved=False,
                     inventory.append(item)
                     existing.add(item.casefold())
             IRONSWORN_DB.salva(current, commit=False)
-        ironsworn_avventura.stato_avventura(adventure).pop("narrazione_in_sospeso", None)
+        if suggest:
+            ironsworn_avventura.stato_avventura(adventure).pop("narrazione_in_sospeso", None)
+        elif not user_saved:
+            DB.aggiungi_messaggio(adventure["id"], "user", text, commit=False)
         DB.aggiungi_messaggio(adventure["id"], "model", response, commit=False)
         DB.salva_metadati_avventura(adventure, commit=False)
     adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
@@ -383,6 +386,8 @@ def perform_ironsworn_action(
     if manual_roll is not None and command in ironsworn_avventura.COMANDI_DM:
         return 400, {"error": "Questo comando non richiede un tiro manuale."}
     if command in ironsworn_avventura.COMANDI_DM:
+        if ironsworn_avventura.stato_avventura(adventure).get("narrazione_in_sospeso"):
+            return 409, {"error": "Riprendi la narrazione con /riprendi prima di chiedere al DM."}
         question = action.strip()[len(command) + 1:].strip()
         if not question:
             return 400, {"error": "Scrivi una domanda dopo /dm o /info."}

@@ -649,6 +649,7 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		with patch.object(web.game, 'chiama_gemini', side_effect=TimeoutError()):
 			status, data = manual('/danno 4 tabella', roll, [1, 10, 10, 55])
 			assert data['narration_missing'] and data['track_actor'] == 'Aela'
+			assert manual('/dm Che cosa succede?')[0] == 409
 			assert manual('/riprendi')[1]['narration_missing']
 		assert status == 200 and 'd100 = 55' in data['output'], data
 		assert web.IRONSWORN_DB.carica('Aela')['indicatori']['health'] == 0
@@ -691,6 +692,11 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		def send(adventure_id, command, cookie=a):
 			return request('/api/action', cookie, {'adventure_id': adventure_id, 'action': command})[:2]
 
+		for target in (adv, created_adventure['id']):
+			before_failure = web.safe_adventures()[target]['storia']
+			with patch.object(web.game, 'chiama_gemini', side_effect=ValueError("temporaneamente assente")):
+				assert send(target, '/dm Domanda senza risposta')[0] >= 400
+			assert web.safe_adventures()[target]['storia'] == before_failure
 		calls = len(prompts)
 		assert 'Nessun riassunto' in send(adv, '/riassunto')[1]['output']
 		assert not recap_requests

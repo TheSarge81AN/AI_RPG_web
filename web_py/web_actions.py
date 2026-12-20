@@ -721,8 +721,6 @@ def perform_action(
             allegato_pdf(adventure, key)
             message = f"[Domanda al DM - {user['username']}] {question}"
             adventure["storia"].append({"role": "user", "parts": [{"text": message}]})
-            with LOCK:
-                DB.aggiungi_messaggio(adventure_id, "user", message)
             response = orchestratore.esegui(
                 game.chiama_gemini, adventure, party, key, Turno.DOMANDA,
                 LOOT_PROMPT
@@ -735,11 +733,14 @@ def perform_action(
             response = ricompense_web.pulisci_narrazione(response)
             response, _ = web_suggestions.separate(response, False)
             adventure["storia"].append({"role": "model", "parts": [{"text": response}]})
-            with LOCK:
+            if not response.strip():
+                raise ValueError("Il DM non ha restituito una risposta.")
+            with LOCK, DB.conn:
                 for hero in party:
-                    DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled)
-                DB.aggiungi_messaggio(adventure_id, "model", response)
-                DB.salva_metadati_avventura(adventure)
+                    DB.salva_personaggio(hero, permette_zero_pf=death_saves_enabled, commit=False)
+                DB.aggiungi_messaggio(adventure_id, "user", message, commit=False)
+                DB.aggiungi_messaggio(adventure_id, "model", response, commit=False)
+                DB.salva_metadati_avventura(adventure, commit=False)
             return 200, {"ok": True, "adventure": adventure_view(adventure, user)}
         party_names = adventure.get("party") or [adventure.get("eroe", "Valen di Corvobianco")]
         character_name = AUTH_STORE.member_character(user["id"], adventure_id)

@@ -119,6 +119,13 @@ def _segnale(avventura):
     dati = {k: memoria.get(k, {}) for k in ("eventi", "indizi", "obiettivi", "conseguenze")}
     # Una nuova destinazione dichiarata non equivale a uno spostamento confermato.
     dati["luogo"] = memoria.get("mondo", {}).get("luogo", "").strip().casefold()
+    dati["presenti"] = sorted(n.casefold() for n in memoria.get("mondo", {}).get("presenti", []))
+    dati["gruppo"] = sorted(avventura.get("party", []))
+    dati["fazioni"] = memoria.get("fazioni", {})
+    dati["relazioni"] = {
+        nome: {k: scheda[k] for k in ("relazioni", "fazione", "stato") if k in scheda}
+        for nome, scheda in memoria.get("png", {}).items() if isinstance(scheda, dict)
+    }
     dati["giuramenti"] = _giuramenti(stato)
     dati["viaggi"] = _viaggi(stato)
     dati["copertura"] = memoria_automatica(avventura).get("righe_cronaca_coperte", 0)
@@ -150,7 +157,7 @@ class Regista:
         regia = stato.get(KEY, {})
         riga = len(avventura["storia"])
         segnale = _segnale(avventura)
-        if regia.get("riprova_da", 0) > riga:
+        if regia.get("riprova_da", 0) > riga and regia.get("tentativo") == segnale:
             return None
         precedente = regia.get("piano")
         if precedente and regia.get("segnale") == segnale and not regia.get("svolta"):
@@ -163,7 +170,7 @@ class Regista:
         except Exception as errore:
             # Una quota esaurita o un JSON incompleto non devono bloccare la partita.
             LOGGER.warning("Piano ASIA non disponibile (%s)", type(errore).__name__)
-            stato[KEY] = {**regia, "riprova_da": riga + 10}
+            stato[KEY] = {**regia, "riprova_da": riga + 10, "tentativo": segnale}
             return None
         stato[KEY] = {"piano": piano, "segnale": segnale, "revisione": regia.get("revisione", 0) + 1}
         _suggerisci_viaggio(stato, piano.get("viaggio"))

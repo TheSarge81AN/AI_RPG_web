@@ -71,6 +71,8 @@ L’orchestratore in `ASIA/orchestratore.py` coordina le scene web di BECMI e Ir
 
 Il **Regista** prepara un arco narrativo per ogni avventura e lo aggiorna quando cambiano i fatti rilevanti. Il **Narratore** usa le indicazioni di scena e lascia al giocatore le decisioni. Entrambi usano il provider configurato. La pianificazione aggiunge una richiesta all’apertura e a ogni revisione. Se correggi il riepilogo con `/riassunto testo`, ASIA ricostruisce il piano al prossimo turno narrativo.
 
+ASIA rivaluta il piano quando cambiano il gruppo, i PNG presenti, le alleanze o i viaggi aperti. Se rileva un passaggio mancante nella memoria, può chiedere al provider una verifica aggiuntiva. Per controllare la partita usa `/memoria`. L’amministratore del database può consultare il [registro dei turni](AI_EVOLUZIONE.md#diagnostica-e-continuità).
+
 Per creare una partita da un PDF, scegli il modulo nell’elenco del regolamento. ASIA usa il testo estratto da `pdftotext` o `pypdf` e conservato nel salvataggio (fino a 180.000 caratteri). Per i documenti senza testo estraibile serve Gemini. La scansione, fino a 18 MB, deve rimanere disponibile sul server allo stesso percorso. Se manca il modulo selezionato, la creazione si interrompe.
 
 Per seguire gli sviluppi consulta [Evoluzione di ASIA](AI_EVOLUZIONE.md). Per le informazioni inviate al provider e i limiti dei controlli consulta le [FAQ](FAQ.md).
@@ -240,6 +242,7 @@ Il DM mantiene la discrezionalità narrativa anche sulle eccezioni alle regole, 
 │   ├── regista.py                # Pianifica sviluppi alternativi per avventura
 │   ├── narratore.py              # Interpreta la scena e segnala le svolte
 │   ├── orchestratore.py          # Coordina i turni web di entrambi i regolamenti
+│   ├── continuita.py             # Recupero delle variazioni di scena omesse
 │   ├── cronaca.py                # Riepiloghi e messaggi da inviare
 │   └── moduli.py                 # Caricamento PDF e verifica delle scansioni
 ├── memoria_narrativa.py          # Stato del mondo, schede PNG e continuità

@@ -20,7 +20,7 @@ trama, aggiungi una riga [SVOLTA] prima dei marcatori finali per aggiornare la r
 class Narratore:
     def narra(self, genera, avventura, config, prompt, scena, *, domanda, **opzioni):
         if domanda:
-            prompt += "\nRispondi fuori gioco senza avanzare la scena né rivelare dati riservati.\n"
+            prompt += "\nRispondi fuori gioco senza avanzare la scena né rivelare dati riservati. Concludi senza chiedere cosa fa il personaggio.\n"
         else:
             prompt += PROMPT
             if scena:

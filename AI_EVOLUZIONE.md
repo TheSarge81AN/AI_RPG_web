@@ -30,6 +30,9 @@ flowchart TD
     O --> C["ASIA/cronaca.py"]
     O --> R["ASIA/regista.py"]
     O --> N["ASIA/narratore.py"]
+    O --> V["ASIA/continuita.py"]
+    V --> MEM
+    V --> IA
     R --> MEM["memoria_narrativa.py"]
     N --> MEM
     C --> IA["Generazione IA · ai_provider.py"]
@@ -50,7 +53,8 @@ flowchart TD
     D -->|Sì| C["Prepara modulo e riepilogo se dovuto"]
     C --> T{"Domanda o ripresa?"}
     T -->|Sì| N["Narratore"]
-    T -->|No| P{"Piano da creare o aggiornare?"}
+    T -->|No| H["Controlla la cronaca recente se la memoria va ricostruita"]
+    H --> P{"Piano da creare o aggiornare?"}
     P -->|No| S["Solo indicazioni di scena"]
     P -->|Sì| R["Regista"]
     R -->|Piano valido| S
@@ -60,7 +64,8 @@ flowchart TD
     V -->|Prima contraddizione| X["Una riscrittura"]
     X --> V
     V -->|Errore definitivo| F["Conserva lo stato narrativo precedente"]
-    V -->|Risposta valida| G["Salva cronaca e aggiornamenti ammessi"]
+    V -->|Risposta valida| K["Verifica eventuali omissioni nella scena di gioco"]
+    K --> G["Salva cronaca, diagnostica e aggiornamenti ammessi"]
     G --> U["Mostra la risposta al giocatore"]
 ```
 
@@ -88,9 +93,19 @@ Il [Regista](ASIA/regista.py) prepara un piano riservato all’apertura o al pri
 
 Il [Narratore](ASIA/narratore.py) riceve dal piano solo lo spunto, la tensione della scena e gli indizi con le condizioni per rivelarli. Interpreta i PNG e descrive le conseguenze in italiano. Può segnalare una svolta con una riga interna `[SVOLTA]`, rimossa prima di mostrare la risposta. In caso di riscrittura conta solo il segnale dell’ultima risposta.
 
-ASIA riusa le indicazioni finché restano invariati luogo confermato, eventi, indizi, obiettivi, conseguenze, elenco ed esiti dei giuramenti e copertura del riepilogo automatico. Una svolta richiede una nuova pianificazione al turno narrativo successivo. Anche la modifica del riepilogo manuale con `/riassunto testo` azzera il piano. Le domande fuori gioco e le riprese di esiti sospesi saltano la pianificazione.
+ASIA riusa le indicazioni finché restano invariati luogo confermato, gruppo, presenze, relazioni dei PNG, fazioni, eventi, indizi, obiettivi, conseguenze, viaggi aperti, elenco ed esiti dei giuramenti e copertura del riepilogo automatico. Una svolta richiede una nuova pianificazione al turno narrativo successivo. Anche la modifica del riepilogo manuale con `/riassunto testo` azzera il piano. Le domande fuori gioco e le riprese di esiti sospesi saltano la pianificazione.
 
-La nuova regia entra nel salvataggio solo dopo una risposta valida del Narratore. Se il Regista fallisce o produce un piano non valido, il Narratore prosegue senza indicazioni di regia. ASIA conserva l’eventuale piano precedente e attende almeno dieci messaggi di cronaca prima di riprovare.
+La nuova regia entra nel salvataggio solo dopo una risposta valida del Narratore. Se il Regista fallisce o produce un piano non valido, il Narratore prosegue senza indicazioni di regia. ASIA conserva l’eventuale piano precedente e attende dieci messaggi prima di riprovare se il contesto rimane invariato. Un cambiamento rilevante consente di riprovare subito.
+
+## Diagnostica e continuità
+
+Per ogni avventura, `stato_dungeon_json.asia_diagnostica` conserva gli ultimi 20 turni conclusi. Ogni voce indica la posizione nella cronaca locale, il tipo di turno, l’esito della pianificazione, la revisione del piano, il passaggio dal Narratore, la svolta e i controlli sulla memoria. I log del server registrano gli errori con identificativo dell’avventura e tipo di eccezione. Il registro esclude testi, segreti e credenziali.
+
+Il primo turno ordinario di un salvataggio con regia precedente alla diagnostica controlla fino a otto scene negli ultimi venti messaggi, escludendo le domande fuori gioco. Prima della regia, ASIA può chiedere al provider di ricostruire posizione, presenti e conseguenze. Dopo la narrazione verifica anche gli esiti di viaggio e perdita di fiducia e alcune espressioni italiane associate a spostamenti, presenze e alleanze. Una semplice intenzione di viaggio non autorizza lo spostamento del gruppo.
+
+Ogni verifica può richiedere una chiamata aggiuntiva quando manca un aggiornamento. Il recupero usa gli stessi controlli di coerenza della memoria e non ripete le mosse. Se fallisce, ASIA conserva la scena, segna la memoria come `incompleta` e ritenta dalla cronaca recente. La rilevazione linguistica è parziale e il provider può omettere fatti. Controlla il risultato con `/memoria`.
+
+Le domande fuori gioco vengono salvate insieme alla risposta. Se una narrazione di Ironsworn è in sospeso, prima usa `/riprendi` per risolverla.
 
 ## Avventure da PDF
 
