@@ -1558,7 +1558,13 @@ function renderActive(allowAutoScroll = true) {
     const statName = statIcon && state.ironsworn.options.statistiche.find(stat => stat.key === suggestion.stat)?.nome;
     const label = suggestion && escapeHtml(statName ? `${suggestion.label} con ${statName}` : suggestion.label);
     const suggestionAction = suggestion?.requires_confirmation ? 'Rivedi la proposta' : 'Accetta la proposta';
-    const suggestionHtml = suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="${suggestionAction}: ${label}" aria-label="${suggestionAction}: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
+    const decision = suggestion?.alternative;
+    const disabled = actionActor.disabled ? ' disabled' : '';
+    const suggestionHtml = decision ? `<div class="asia-decision">
+      <strong>${escapeHtml(suggestion.track)} · ${suggestion.progress}/10</strong>
+      <button type="button" class="accept-suggestion"${disabled}>${label}</button>
+      <button type="button" class="secondary continue-suggestion"${disabled}>${escapeHtml(decision.label)}</button>
+      <small>Puoi anche descrivere un’altra azione con ${escapeHtml(suggestion.actor)}.</small></div>` : suggestion ? `<div class="action-suggestion"><button type="button" class="secondary accept-suggestion" title="${suggestionAction}: ${label}" aria-label="${suggestionAction}: ${label}"${actionActor.disabled ? ' disabled' : ''}>${statIcon || '→'}</button><span>${label}<small>oppure digita come vuoi procedere</small></span></div>` : '';
     return `<div class="message ${isModel ? 'model' : 'user'}">${escapeHtml(m.text)}${showDiceLink ? ` ${diceLink}` : ''}${suggestionHtml}</div>`;
   }).join('');
   const pagination = document.getElementById('storyPagination');
@@ -1579,6 +1585,8 @@ function renderActive(allowAutoScroll = true) {
       if (suggestion.requires_confirmation) return confirmTrackSuggestion(suggestion, adv.id);
       return sendAction(suggestion);
     };
+    const more = messages.querySelector('.continue-suggestion');
+    if (more) more.onclick = () => sendAction(adv.storia.at(-1).suggestion.alternative);
     messages.querySelectorAll('.message-dice-link').forEach(link => link.addEventListener('click', openDicePopup));
     if (allowAutoScroll && (adventureChanged || storyChanged && wasOnLatestPage || wasAtBottom)) {
       requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });

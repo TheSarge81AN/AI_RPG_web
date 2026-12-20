@@ -93,6 +93,28 @@ Il server identifica l’avventura e verifica i permessi. Il motore del regolame
 
 [La memoria](memoria_narrativa.py) seleziona i fatti pertinenti e verifica le variazioni proposte. Per una contraddizione ammette una riscrittura. In Ironsworn, se il turno è già registrato e attende la narrazione, ASIA può generare la scena fino a tre volte in totale per richiesta. Se il primo tentativo supera il tempo di attesa o produce una scena vuota, ASIA riprova una volta. Eventuali ulteriori tentativi richiedono una contraddizione. Il recupero automatico riutilizza la regia senza eseguire di nuovo l’azione. L’orchestratore trasferisce alla partita il riepilogo e la memoria aggiornati solo dopo una risposta valida. Il server gestisce il salvataggio e gli effetti di gioco. Un errore del provider può lasciare un tiro già registrato in attesa di narrazione.
 
+### Soste durante il viaggio
+
+Durante un viaggio Ironsworn, `mondo.luogo` conserva il percorso, `mondo.sosta` indica il sito temporaneo e `mondo.situazione` descrive l’azione e il suo scopo. Il Narratore può aggiornare lo scontro senza cambiare la meta. Se propone un dettaglio locale come nuovo luogo senza spiegare lo spostamento, il controllo conserva il percorso e verifica le altre variazioni. Il riconoscimento automatico si applica ai turni in sospeso con posizione «In viaggio verso …». Un arrivo alla meta o un cambio verso un luogo già censito richiede ancora una transizione. Alla ripartenza il modello invia `{"mondo":{"sosta":null}}`. Un cambio di luogo confermato rimuove la vecchia sosta salvo indicazione di una nuova.
+
+### Decisioni sulle tracce Ironsworn
+
+Il [modulo decisioni](ASIA/decisioni.py) comunica al Regista la fascia di progresso e al Narratore le tracce proponibili per il personaggio. Le soglie 4, 7 e 9 cambiano il tono della scena. Una sosta o uno scontro interrompe le proposte di arrivo. Il Narratore valuta i giuramenti e può indicare una sola conclusione. Senza una proposta esplicita il server suggerisce solo una destinazione pertinente o un combattimento univoco. Costi e altre proposte del DM hanno precedenza.
+
+```mermaid
+flowchart TD
+    A[Scena e tracce] --> B[Regista e Narratore]
+    B --> C{Proposta valida per la scena?}
+    C -->|No| D[Azione libera]
+    C -->|Sì| E[Due pulsanti nella cronaca]
+    E -->|Prosegui| F[Azione narrativa senza tiro]
+    E -->|Concludi| G[Verifica scena, attore, traccia e progresso]
+    G --> H[Tiro di progresso e scelte del regolamento]
+    H --> I[Salvataggio degli effetti e narrazione]
+```
+
+Per un viaggio riuscito la posizione viene registrata con il tiro, anche mentre si attende la scelta del beneficio. La ripresa della narrazione conserva l’esito. Le proposte scadono quando cambia la scena o il progresso e il server rivaluta permessi e iniziativa ad ogni invio.
+
 ## Regista e Narratore
 
 Il [Regista](ASIA/regista.py) prepara un piano riservato all’apertura o al primo turno narrativo di un salvataggio precedente. Considera il modulo, i riepiloghi, la memoria pertinente, i giuramenti e fino a dodici messaggi recenti. Distingue il conflitto in corso dagli sviluppi possibili. Per esempio, se il gruppo si allea con un rivale, il piano può cambiare senza registrare come avvenuta la battaglia inizialmente prevista.

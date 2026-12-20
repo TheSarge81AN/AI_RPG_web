@@ -285,6 +285,10 @@ def adventure_view(
         story.append({"role": role, "text": web_suggestions.testo_cronaca(role, text, is_ironsworn, tracks)})
     choices = [] if is_ironsworn else web_suggestions.becmi_choices(adventure)
     suggestion = None if choices else web_suggestions.latest(adventure, is_ironsworn)
+    if suggestion and suggestion.get("alternative") and not any(
+        pg["nome"] == suggestion["actor"] and pg["owned_by_current_user"] for pg in schede
+    ):
+        suggestion = None
     if suggestion and story:
         story[-1]["suggestion"] = suggestion
     return {

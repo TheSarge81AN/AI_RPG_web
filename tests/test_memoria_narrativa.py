@@ -112,3 +112,45 @@ def test_ripresa_limitata_conserva_memoria(adventure):
     with pytest.raises(dm.Contradiction):
         dm.narrate(generate, adventure, "key", "prompt")
     assert generate.call_count == 3 and adventure == before
+
+
+def test_transizione_annidata_nel_mondo(adventure):
+    dm.extract(adventure, scene({"mondo": {"luogo": "Riva", "transizione": "Guadi il fiume."}}))
+    assert adventure["stato_dungeon"][dm.KEY]["mondo"]["luogo"] == "Riva"
+
+
+@pytest.mark.parametrize("luogo,testo", [
+    ("Valle Scura", "Le guardie ti cercano."),
+    ("Voldir", "La porta si apre."),
+    ("Porto", "Ti trovi al porto."),
+    ("Canalone", "Ulf ti sorride."),
+])
+def test_viaggio_non_accetta_salti_o_png_morti(adventure, luogo, testo):
+    state = adventure["stato_dungeon"]
+    state[dm.KEY]["mondo"] = {"luogo": "In viaggio verso Valle Scura"}
+    state["ironsworn"] = {"narrazione_in_sospeso": {"riga": 1}}
+    before = deepcopy(adventure)
+    generate = Mock(return_value=testo + '\n[MEMORIA] ' + json.dumps({"mondo": {"luogo": luogo}}))
+    with pytest.raises(dm.Contradiction):
+        dm.narrate(generate, adventure, None, "DM")
+    assert adventure == before
+
+
+def test_sosta_durante_viaggio_e_ripartenza(adventure):
+    state = adventure["stato_dungeon"]
+    percorso = "In viaggio verso Valle Scura"
+    state[dm.KEY]["mondo"] = {"luogo": percorso}
+    state["ironsworn"] = {"narrazione_in_sospeso": {"riga": 1}}
+    generate = Mock(side_effect=[
+        scene({"mondo": {"luogo": "Accampamento", "situazione": "Attacco per ottenere informazioni"}}),
+        scene({"mondo": {"luogo": "Canalone"}}),
+        scene({"mondo": {"sosta": None, "situazione": "Ripresa del viaggio"}}),
+    ])
+    for _ in range(2):
+        dm.narrate(generate, adventure, None, "DM")
+        assert state[dm.KEY]["mondo"] == {"luogo": percorso, "sosta": "Accampamento",
+                                         "situazione": "Attacco per ottenere informazioni"}
+        assert "Accampamento" in dm.context(adventure) and "Accampamento" in dm.describe(adventure)
+    dm.narrate(generate, adventure, None, "DM")
+    assert state[dm.KEY]["mondo"] == {"luogo": percorso, "situazione": "Ripresa del viaggio"}
+    assert generate.call_count == 3

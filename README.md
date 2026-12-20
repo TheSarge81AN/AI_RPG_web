@@ -340,6 +340,10 @@ In **Paga il Prezzo**, se la tabella indica danno (60–68) o stress (69–76), 
 
 Le Provviste sono condivise dai personaggi vivi del gruppo. Se i vecchi valori divergono, fa fede il primo personaggio vivo nell’ordine del gruppo. A zero si segna Impreparato. Con ulteriori perdite ogni giocatore sceglie come compensarle nel pannello, riapribile con `/sceltamossa`. In una comunità usa `/mossa Soggiorna cuore` e scegli Equipaggiarsi per rimuovere Impreparato.
 
+**Suggerimenti di ASIA sulle tracce.** Da 0 a 3 caselle il DM introduce ostacoli e incontri. Da 4 a 6 mostra indizi. Da 7 a 8 può suggerire la conclusione e da 9 a 10 la propone esplicitamente quando la scena lo consente. Puoi tentare il tiro prima da `/tracce`. Le soglie servono alla narrazione.
+
+Nella cronaca scegli **Raggiungi la destinazione** per tirare i due dadi sfida oppure **Prosegui il viaggio** per esplorare senza tirare e senza aggiungere progresso. Puoi anche scrivere liberamente. Durante una sosta o uno scontro ASIA segue la scena locale. Con un successo forte o debole il motore aggiorna la posizione, con un fallimento scegli se continuare o abbandonare. Per un giuramento il DM valuta se hai mantenuto la promessa. Per porre fine allo scontro servono l’iniziativa e un successo forte nella mossa precedente.
+
 Dal menu **Comandi → /mosse** puoi inviare una mossa per il personaggio selezionato. Se la mossa richiede una statistica, un grado o un valore, completa prima i campi accanto al nome. **Tracce** apre gli obiettivi e **Avanza** apre la finestra degli XP. Le mosse automatiche o prive di un comando dedicato mostrano una nota. I tiri manuali e le scelte dopo il tiro seguono lo stesso flusso dei comandi digitati.
 
 Ogni abilità sbloccata con XP aggiunge un segno `+` al nome del vantaggio. Puoi scegliere le abilità in qualsiasi ordine. Con la terza abilità di **Arciere**, apri **Vantaggi e abilità → Arciere → Rifornisciti cacciando** o digita `/mossa rifornisciti cacciando`. Ottieni +1 al tiro con Ingegno e +1 Slancio con un successo forte o debole. Con Impreparato il pulsante resta visibile e indica come ripristinare le Provviste.

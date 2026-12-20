@@ -21,7 +21,9 @@ Ricostruisci l'ultima posizione effettiva, la situazione e i PNG presenti alla f
 In viaggio indica la tappa o il cammino verso la meta, mai la meta come già raggiunta.
 Aggiorna i rapporti cambiati e registra le conseguenze durature. Ignora intenzioni, ipotesi,
 domande e proposte. Non inventare nomi o presenze. Se non ci sono variazioni restituisci {}.
-Campi ammessi: mondo (luogo, situazione, presenti come lista completa di PNG), transizione
+Durante una sosta mantieni il percorso e registra il sito in mondo.sosta. Alla ripartenza
+azzera sosta con null. Conserva lo scopo immediato in situazione finché resta attuale.
+Campi ammessi: mondo (luogo, sosta, situazione, presenti come lista completa di PNG), transizione
 (motivo obbligatorio per un cambio di luogo), conseguenze (titolo e testo), fazioni e png
 (dizionari per nome). Per i PNG che si spostano aggiorna anche luogo. Testi brevi senza comandi.
 Schede ammesse: """ + json.dumps({k: memoria.CARDS[k] for k in ("png", "fazioni")})

@@ -5,6 +5,7 @@ import json
 import re
 import shlex
 
+from ASIA import decisioni
 from IRONSWORN import ironsworn_avventura, ironsworn_dati, ironsworn_mosse, ironsworn_tracce
 from rpg_core import CONFERMA_RIASSUNTO
 
@@ -167,6 +168,20 @@ def latest(adventure, ironsworn):
     text = "".join(part.get("text", "") for part in story[-1].get("parts", []))
     _, action = separate(text, ironsworn)
     signature = f"{len(story)}\n{text}"
+    if ironsworn:
+        state = adventure.get("stato_dungeon", {})
+        decision = state.get("ironsworn", {}).get("decisione_asia", {})
+        if decision.get("riga") == len(story):
+            actor = decision["attore"]
+            track = next((t for t in decisioni.candidati(state, actor)
+                          if t["id"] == decision["id"] and t["tacche"] == decision["tacche"]), None)
+            if track and ironsworn_tracce.caselle_piene(track) >= 7:
+                label, more, continuation = decisioni.AZIONI[track["tipo"]]
+                signature += json.dumps([adventure.get("id"), decision, track], sort_keys=True)
+                token = hashlib.sha256(signature.encode()).hexdigest()
+                return {"id": token, "actor": actor, "action": "/completa " + track["id"], "label": label,
+                        "track": track["nome"], "progress": ironsworn_tracce.caselle_piene(track),
+                        "alternative": {"id": token, "actor": actor, "action": continuation, "label": more}}
     suggestion = _validate(action, ironsworn)
     if not suggestion and ironsworn and action:
         tracks = adventure.get("stato_dungeon", {}).get(ironsworn_avventura.CHIAVE_STATO, {}).get("tracce", [])

@@ -650,7 +650,10 @@ def perform_action(
         if suggestion_id is not None:
             choices = [] if is_ironsworn else web_suggestions.becmi_choices(adventure)
             proposals = choices or [web_suggestions.latest(adventure, is_ironsworn)]
+            if is_ironsworn and proposals[0] and proposals[0].get("alternative"):
+                proposals.append(proposals[0]["alternative"])
             suggestion = next((option for option in proposals if option and
+                               option.get("actor", actor) == actor and
                                option["id"] == suggestion_id and option["action"] == action), None)
             if suggestion is None:
                 return 409, {"error": "La scena è cambiata. Scegli come procedere dalla narrazione aggiornata."}

@@ -6,6 +6,7 @@ import re
 
 import memoria_narrativa
 from rpg_core import memoria_automatica
+from .decisioni import fasi
 from .cronaca import righe_da_omettere
 
 KEY = "asia_regia"
@@ -23,6 +24,9 @@ L'ultima azione può essere una semplice intenzione. Non risolverla, non tirare 
 assegnare oggetti o ricompense. Aggiorna il piano anche se i giocatori abbandonano la pista
 prevista. Mantieni le conseguenze e i fili aperti. Ammetti una conclusione senza forzare
 nuovi conflitti. Segna il passaggio di fase solo quando giustificato dalla cronaca.
+Quando ricevi fasi_tracce, calibra lo spunto sulla fase della traccia pertinente. Durante una
+sosta segui lo scopo locale. Non anticipare un arrivo, una vittoria o un giuramento adempiuto.
+Lascia al Narratore la proposta delle mosse e al motore la loro risoluzione.
 Restituisci SOLO un oggetto JSON completo con questa struttura:
 {"fase":"fase attuale","conflitto":"posta in gioco e motivazioni",
 "segreti":["verità nascoste del mondo"],"sviluppi":[{"se":"scelta possibile","allora":"conseguenza futura"}],
@@ -128,6 +132,9 @@ def _segnale(avventura):
     }
     dati["giuramenti"] = _giuramenti(stato)
     dati["viaggi"] = _viaggi(stato)
+    if "ironsworn" in stato:
+        dati["sosta"] = memoria.get("mondo", {}).get("sosta")
+        dati["fasi_tracce"] = fasi(stato)
     dati["copertura"] = memoria_automatica(avventura).get("righe_cronaca_coperte", 0)
     return hashlib.sha256(json.dumps(dati, sort_keys=True).encode()).hexdigest()
 
@@ -148,6 +155,8 @@ def _richiesta(avventura, precedente):
         "cronaca": [{"ruolo": r["role"], "testo": r["parts"][0]["text"][-3000:]} for r in cronaca],
         "piano_precedente": precedente,
     }
+    if "ironsworn" in stato:
+        dati["fasi_tracce"] = fasi(stato)
     return [{"role": "user", "parts": [{"text": json.dumps(dati, ensure_ascii=False)}]}]
 
 

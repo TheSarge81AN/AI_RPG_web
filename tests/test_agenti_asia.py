@@ -311,3 +311,22 @@ def test_solo_intenzione_non_sposta_il_gruppo(asia):
     asia.esegui(genera, adv, [], None, Turno.AZIONE)
     assert genera.call_count == 2
     assert adv["stato_dungeon"]["memoria_narrativa"]["mondo"]["luogo"] == "Voldir"
+
+
+def test_scontro_durante_viaggio_non_rigenera_la_scena(asia):
+    adv = partita("ironsworn")
+    adv["storia"] = [messaggio("[Erding] Mando Arduo all’attacco.")]
+    stato = adv["stato_dungeon"]
+    stato["ironsworn"] = {"narrazione_in_sospeso": {"riga": 1}}
+    luogo = "In viaggio verso Valle Scura"
+    stato[memoria_narrativa.KEY] = {"mondo": {"luogo": luogo, "presenti": ["Arduo"]},
+                                    "png": {"Arduo": {"luogo": luogo}}}
+    patch = {"mondo": {"luogo": "Canalone", "situazione": "Scontro nel canalone"},
+             "png": {"Arduo": {"luogo": "Canalone", "stato": "vivo"}}}
+    scena = "Arduo balza sulle guardie mentre lasci partire una freccia."
+    genera = Mock(side_effect=[json.dumps(PIANO), scena + "\n[MEMORIA] " + json.dumps(patch)])
+    assert asia.esegui(genera, adv, [], None, Turno.AZIONE) == scena
+    assert genera.call_count == 2
+    memoria = stato[memoria_narrativa.KEY]
+    assert memoria["mondo"] == {"luogo": luogo, "presenti": ["Arduo"], "situazione": "Scontro nel canalone"}
+    assert memoria["png"]["Arduo"] == {"luogo": luogo, "stato": "vivo"}

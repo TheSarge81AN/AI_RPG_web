@@ -388,6 +388,38 @@ script = """
     await sent;
     check(!doc.body.classList.contains('inventory-open'), 'ripresa conclusa ' + drawer.textContent);
   }
+  async function checkJourney(doc) {
+    const page = doc.defaultView;
+    page.closeInventory();
+    const drawer = doc.getElementById('inventoryContent');
+    const dice = doc.getElementById('manualDiceDialog');
+    const endCombat = page.sendAction({action:'/mossa combat/battle iron'});
+    for (let n = 0; n < 100 && !dice.open; n++) await new Promise(resolve => setTimeout(resolve, 20));
+    check(dice.open, 'tiro per uscire dal combattimento');
+    [...dice.querySelectorAll('input')].forEach((input, i) => { input.value = [6, 1, 2][i]; });
+    dice.querySelector('button[type="submit"]').click();
+    await endCombat;
+    for (const action of ['/traccia viaggio problematico Costa', '/segna Costa 3', 'Osservo la Costa.']) {
+      await page.sendAction({action});
+      page.closeInventory();
+    }
+    const choice = doc.querySelector('.asia-decision');
+    check(choice?.textContent.includes('Costa · 9/10'), 'proposta di arrivo ' + doc.getElementById('output').textContent);
+    check(choice.scrollWidth <= choice.clientWidth + 1, 'larghezza proposta di arrivo');
+    await choice.querySelector('.continue-suggestion').onclick();
+    check(!doc.querySelector('.asia-decision') && doc.getElementById('messages').textContent.includes('Proseguo il viaggio'),
+          'nessun tiro o ripetizione dopo il rinvio');
+    await page.sendAction({action:'Osservo la Costa.'});
+    const attempt = doc.querySelector('.asia-decision .accept-suggestion').onclick();
+    for (let n = 0; n < 100 && !dice.open; n++) await new Promise(resolve => setTimeout(resolve, 20));
+    check(dice.open && dice.querySelectorAll('input').length === 2, 'due dadi sfida per arrivo');
+    [...dice.querySelectorAll('input')].forEach((input, i) => { input.value = [1, 10][i]; });
+    dice.querySelector('button[type="submit"]').click();
+    await attempt;
+    await page.sendAction({action:'/memoria'});
+    check(drawer.textContent.includes('luogo — Costa'), 'arrivo debole ' + drawer.textContent);
+    page.closeInventory();
+  }
   async function checkRecap(doc, adventureId, otherAdventureId) {
 	const page = doc.defaultView;
 	const recap = 'Mara ha visto i predoni partire.';
@@ -521,6 +553,7 @@ script = """
 	  await checkCorrection(doc);
 	  await checkRecap(doc, 'momentum-mobile', 'momentum-wide');
 	  await checkAdvancement(doc, 'momentum-mobile');
+	  await checkJourney(doc);
 	  frame.remove();
 	}
 	await checkBecmiChoices(document, 'becmi-wide');
@@ -528,6 +561,7 @@ script = """
 	await checkCorrection(document);
 	await checkRecap(document, 'momentum-wide', 'momentum-mobile');
 	await checkAdvancement(document, 'momentum-wide');
+	await checkJourney(document);
 	document.body.dataset.testResult = 'PASS';
   } catch (error) {
 	document.body.dataset.testResult = 'FAIL: ' + error.message;

@@ -37,6 +37,8 @@ def fake_gemini(storia, key, system_prompt, pdf_path=None, desc_attesa="", **opt
 	action = storia[-1]["parts"][0]["text"]
 	if "Verifica continuità alla rocca" in action:
 		continuity_checks.append(web.game.prepara_storia_gemini(storia, options["righe_coperte"]))
+	if action == "[Aela] Studio la Costa.":
+		return "Scorgi le luci del porto. Vuoi tentare l’arrivo?"
 	if action == "[Aela] Ho già giurato di recuperare la mappa.":
 		assert "giurato esplicitamente" in system_prompt
 		return "Registriamo il voto?\n[AZIONE PROPOSTA: /traccia voto pericoloso Recuperare la mappa]"
@@ -346,10 +348,18 @@ with web.ThreadingHTTPServer(('127.0.0.1', 0), web.WebHandler) as server:
 		assert coast['progress'] == 10 and coast['can_complete'] and not coast['can_mark']
 		assert manual('/completa Costa fulfill_your_vow')[0] == 400
 		xp_before_arrival = web.IRONSWORN_DB.carica('Aela')['xp_guadagnata']
-		status, data = manual('/completa Costa')
+		status, data = manual('Studio la Costa.')
+		proposal = data['adventure']['storia'][-1]['suggestion']
+		assert proposal['progress'] == 10 and proposal['action'] == '/completa ' + coast['id']
+		arrival = {'adventure_id':manual_id, 'action':proposal['action'], 'actor':'Aela', 'suggestion_id':proposal['id']}
+		assert request('/api/action', a, dict(arrival, action='Altro'))[0] == 409
+		status, data = request('/api/action', a, arrival)[:2]
 		roll = data['roll_required']
 		assert status == 200 and roll['faces'] == [10, 10], data
-		status, data = manual('/completa Costa', roll, [1, 2])
+		arrival['manual_roll'] = {'id':roll['id'], 'values':[1, 2]}
+		status, data = request('/api/action', a, arrival)[:2]
+		assert web.safe_adventures()[manual_id]['stato_dungeon']['memoria_narrativa']['mondo']['luogo'] == 'Costa'
+		assert request('/api/action', a, arrival)[0] == 409
 		assert status == 200 and 'contro dadi sfida 1 e 2' in data['output'] and 'd6' not in data['output'], data
 		assert manual(f"/sceltamossa slancio {data['danger_choice']['id']}")[0] == 200
 		assert web.IRONSWORN_DB.carica('Aela')['xp_guadagnata'] == xp_before_arrival

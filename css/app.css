@@ -143,6 +143,9 @@ label { display:block; font-size:12px; margin:8px 0 4px; color:var(--label); fon
 .message-dice-link svg { width:23px; height:23px; }
 .action-suggestion { display:flex; align-items:center; gap:10px; margin-top:12px; white-space:normal; }
 .action-suggestion button { flex:none; min-width:44px; min-height:44px; padding:4px; font-size:1.35rem; }
+.asia-decision { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; white-space:normal; overflow-wrap:anywhere; }
+.asia-decision strong, .asia-decision small { flex-basis:100%; }
+.asia-decision button { flex:1 1 12rem; min-height:44px; white-space:normal; }
 .action-suggestion small { display:block; color:var(--label); }
 .ironsworn-stat-icon { display:inline-grid; place-items:center; width:1.35em; line-height:1; vertical-align:middle; }
 label > .ironsworn-stat-icon, dt > .ironsworn-stat-icon { margin-inline-end:.3em; }

@@ -20,7 +20,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import quote as url_quote, urlsplit
 
-from ASIA import correzione
+from ASIA import correzione, decisioni
 from ASIA.moduli import allegato_pdf, carica_modulo
 from ASIA.orchestratore import Orchestratore, Turno
 import db_backend
@@ -315,12 +315,28 @@ def ironsworn_narrate(adventure, party, key, text, turno, *, user_saved=False,
                 "iniziale; rispetta la dotazione già presente e i vantaggi scelti.\n"
             )
 
+    stato = adventure["stato_dungeon"]
+    pending = stato.get("ironsworn", {}).get("narrazione_in_sospeso", {})
+    actor = pending.get("attore")
+    if suggest and actor and not (pending.get("arrivo") or pending.get("mancato_arrivo")):
+        inventory_prompt += decisioni.istruzioni(stato, actor)
     response = orchestratore.esegui(
         game.chiama_gemini, adventure, party, key, turno,
         inventory_prompt + (web_suggestions.IRONSWORN_PROMPT if suggest else "") + esito_prompt,
     )
     objects = {}
     if suggest:
+        session = stato["ironsworn"]
+        session.pop("decisione_asia", None)
+        visible, action = web_suggestions.separate(response, True)
+        if actor and not (pending.get("arrivo") or pending.get("mancato_arrivo")):
+            ultima = adventure["storia"][-1]["parts"][0]["text"]
+            scelta = decisioni.scegli(stato, actor, action, ultima)
+            if scelta:
+                session["decisione_asia"] = {"riga": len(adventure["storia"]) + 1, "attore": actor,
+                                             "id": scelta["id"], "tacche": scelta["tacche"]}
+        if action and action.startswith("/completa "):
+            response = visible
         for marker in web_actions.LOOT_OBJECT_MARKER.finditer(response):
             name, item = (part.strip() for part in marker.groups())
             if name.casefold() in living_names and item:
@@ -589,6 +605,11 @@ def perform_ironsworn_action(
         return 200, {"ok": True, "roll_required": required}
     if rng is not None and rng.usati != len(values):
         return 400, {"error": "Il comando ha ricevuto più dadi del previsto."}
+    viaggio = {}
+    if command == "completa" and narrative:
+        viaggio = decisioni.esito_viaggio(adventure["stato_dungeon"], track)
+    elif resumed_choice and original_command == "completa":
+        viaggio = resumed_choice.get("esito_viaggio", {})
     if resumed_choice and resumed_choice.get("gruppo") and any(
         name != actor and choice.get("gruppo") == resumed_choice["gruppo"]
         for name, choice in session["costo_pericolo_in_sospeso"].items()
@@ -613,6 +634,8 @@ def perform_ironsworn_action(
             }
         pending_choice = ironsworn_sessione.scelta_mossa_in_attesa(session, actor)
         if pending_choice:
+            if viaggio:
+                pending_choice["esito_viaggio"] = viaggio
             if narration:
                 pending_choice["narrazione_giuramento"] = narration
             if command not in choice_commands or len(shlex.split(action)) > 1:
@@ -650,8 +673,13 @@ def perform_ironsworn_action(
         esito_prompt = "\nNarra il soggiorno rispettando la scelta già fatta e gli effetti registrati sulla scheda."
     if command == "sceltamossa":
         esito_prompt = "\nNarra la scelta già confermata e gli effetti registrati. Non chiedere di scegliere di nuovo."
+    if viaggio.get("arrivo"):
+        esito_prompt += "\nArrivo confermato dal motore a " + viaggio["arrivo"] + ". Narra l’arrivo e rispetta la posizione già aggiornata."
+    elif viaggio.get("mancato_arrivo"):
+        esito_prompt += "\nViaggio fallito. Non narrare né registrare l’arrivo a " + viaggio["mancato_arrivo"] + "."
     if narrative and key:
         session["narrazione_in_sospeso"] = {
+            **viaggio,
             "attore": actor, "riga": len(adventure["storia"]) + 1, "istruzioni": esito_prompt,
         }
     user_saved = narrative and (bool(key) or bool(values) or command in ("danno", "stress", "slancio", "ritiroarciere", "esitogiuramento", *choice_commands))
